@@ -1,0 +1,62 @@
+{
+ "name": "hayro-syntax",
+ "versions": {
+  "0.10.0": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/object/array.rs|973d04520bd9aa88",
+    "yara|capability_network_outbound|src/object/dict.rs|3ea3279b69bfcaa3",
+    "yara|capability_network_outbound|src/object/ref.rs|cdf11f06f173128e",
+    "yara|capability_network_outbound|src/object/tuple.rs|1b6a6d057b0a211c"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 59,
+    "links": "",
+    "manifest": "511d61a238ffe554313ff64d092f8b12cdec26eadf5e83db6720f31118c2d840",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "c55fe29b7de834c2dd0f248c06ac6f2d67e6943ddfecfc409bdba7d58fdc4f9e",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-syntax"
+    }
+   },
+   "crates_io": {
+    "checksum": "c55fe29b7de834c2dd0f248c06ac6f2d67e6943ddfecfc409bdba7d58fdc4f9e",
+    "crate_size": 102553,
+    "created_at": "2026-12-07T20:30:09.339107Z",
+    "description": "A low-level crate for reading PDF files.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-syntax",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/object/array.rs|973d04520bd9aa88",
+     "yara|capability_network_outbound|src/object/dict.rs|3ea3279b69bfcaa3",
+     "yara|capability_network_outbound|src/object/ref.rs|cdf11f06f173128e",
+     "yara|capability_network_outbound|src/object/tuple.rs|1b6a6d057b0a211c"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/object/array.rs",
+     "capability_network_outbound:capability_network_outbound src/object/dict.rs",
+     "capability_network_outbound:capability_network_outbound src/object/ref.rs",
+     "capability_network_outbound:capability_network_outbound src/object/tuple.rs"
+    ]
+   },
+   "version": "0.10.0"
+  }
+ }
+}

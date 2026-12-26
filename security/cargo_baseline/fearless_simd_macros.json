@@ -1,0 +1,47 @@
+{
+ "name": "fearless_simd_macros",
+ "versions": {
+  "0.1.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 8,
+    "links": "",
+    "manifest": "7bb45dc0f246b0ceff4f442343051de3241cd6a57a5f3d70f64c374d84b80854",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": true,
+    "sha256": "3e91d94c6885390b81782d7ee60fd6583b33907333a8b340de25ccf468353315",
+    "vcs": {
+     "git": {
+      "sha1": "dcbd824a897a098ec0124c088f971ac6d890d0cd"
+     },
+     "path_in_vcs": "fearless_simd_macros"
+    }
+   },
+   "crates_io": {
+    "checksum": "3e91d94c6885390b81782d7ee60fd6583b33907333a8b340de25ccf468353315",
+    "crate_size": 13935,
+    "created_at": "2026-09-21T19:27:37.152088Z",
+    "description": "Procedural macros for fearless_simd",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/linebender/fearless_simd",
+    "rust_version": "1.89"
+   },
+   "name": "fearless_simd_macros",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.1.0"
+  }
+ }
+}

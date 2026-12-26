@@ -1,0 +1,49 @@
+{
+ "name": "hayro-cmap",
+ "versions": {
+  "0.1.2": {
+   "accepted_findings": [
+    "rs-include-bytes|src/bcmap/embedded.rs|88da0dadd9107c05"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 17,
+    "links": "",
+    "manifest": "fed759d5bfe50fd97479f3fd200f7c658e255a1aefe3e5e442d9d3cf41fb97d1",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "06be914cba56425c59b792fcfbb8af6ffa1e9c75c8bdb0fbca56037459c182e3",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-cmap"
+    }
+   },
+   "crates_io": {
+    "checksum": "06be914cba56425c59b792fcfbb8af6ffa1e9c75c8bdb0fbca56037459c182e3",
+    "crate_size": 277035,
+    "created_at": "2026-12-07T20:30:03.96022Z",
+    "description": "A parser for CMap files.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-cmap",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.1.2"
+  }
+ }
+}

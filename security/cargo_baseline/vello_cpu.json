@@ -52,6 +52,57 @@
     ]
    },
    "version": "0.2.0"
+  },
+  "0.4.0": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/fine/mod.rs|447e66633013ddbb",
+    "yara|capability_network_outbound|src/render.rs|cb1c7a28b5fcddc5"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 52,
+    "links": "",
+    "manifest": "f0e67f8240108e2d25502866e7741e7f77a3af900dd0210a36b102d2dcf2c2e0",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf",
+    "vcs": {
+     "git": {
+      "sha1": "b7e8f523b45c07a5edb806bb7241ef5afe34a882"
+     },
+     "path_in_vcs": "vello_cpu"
+    }
+   },
+   "crates_io": {
+    "checksum": "5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf",
+    "crate_size": 132188,
+    "created_at": "2026-11-11T18:03:38.724686Z",
+    "description": "A CPU-based renderer for Vello, optimized for SIMD and multithreaded execution.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/linebender/vello",
+    "rust_version": "1.89"
+   },
+   "name": "vello_cpu",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/fine/mod.rs|447e66633013ddbb",
+     "yara|capability_network_outbound|src/render.rs|cb1c7a28b5fcddc5"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/fine/mod.rs",
+     "capability_network_outbound:capability_network_outbound src/render.rs"
+    ]
+   },
+   "version": "0.4.0"
   }
  }
 }

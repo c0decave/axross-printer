@@ -1,0 +1,49 @@
+{
+ "name": "alloc-no-stdlib",
+ "versions": {
+  "2.0.4": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 20,
+    "links": "",
+    "manifest": "38d7f8af388b1c187a7b612c7dec6d597775b9942eb62f8aac9f6b0cc703d53c",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3",
+    "vcs": {
+     "git": {
+      "sha1": "6032b6a9b20e03737135c55a0270ccffcc1438ef"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "bin_names": [
+     "example"
+    ],
+    "checksum": "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3",
+    "crate_size": 10105,
+    "created_at": "2022-09-12T05:29:48.261627Z",
+    "description": "A dynamic allocator that may be used with or without the stdlib. This allows a package with nostd to allocate memory dynamically and be used either with a custom allocator, items on the stack, or by a package that wishes to simply use Box<>. It also provides options to use calloc or a mutable global",
+    "license": "BSD-3-Clause",
+    "published_by": "danielrh",
+    "repository": "https://github.com/dropbox/rust-alloc-no-stdlib"
+   },
+   "name": "alloc-no-stdlib",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "pure Rust compression (hayro-cmap dependency); the bin targets are not built; include-bytes hits are static dictionaries; no network/process/fs in lib."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "2.0.4"
+  }
+ }
+}

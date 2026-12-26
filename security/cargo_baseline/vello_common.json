@@ -51,6 +51,72 @@
     ]
    },
    "version": "0.2.0"
+  },
+  "0.4.0": {
+   "accepted_findings": [
+    "rs-include-bytes|src/probe.rs|06522a823be0cf2a",
+    "rs-include-bytes|src/probe.rs|224ed6cd8cb62394",
+    "rs-include-bytes|src/probe.rs|25a21ee4483e3ee4",
+    "rs-include-bytes|src/probe.rs|27fe7b908df764a5",
+    "rs-include-bytes|src/probe.rs|36bb95e1e8ca2efd",
+    "rs-include-bytes|src/probe.rs|37bba8c065e89670",
+    "rs-include-bytes|src/probe.rs|43d0560a29ebac92",
+    "rs-include-bytes|src/probe.rs|6c1bcddb1c2ca0a7",
+    "rs-include-bytes|src/probe.rs|70128fc657d5a872",
+    "rs-include-bytes|src/probe.rs|815aeb9a458c9dbc",
+    "rs-include-bytes|src/probe.rs|a8987516a1c3b8af",
+    "rs-include-bytes|src/probe.rs|a9efe40559c9749c",
+    "rs-include-bytes|src/probe.rs|b084a690e55e598d",
+    "rs-include-bytes|src/probe.rs|ce4c909e55aa1a18",
+    "rs-include-bytes|src/probe.rs|ff9c02ff7be97ff0",
+    "yara|capability_network_outbound|src/paint.rs|feb306a896635afd",
+    "yara|capability_process_spawn|src/flatten_simd.rs|680f1e6efba5809a"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 71,
+    "links": "",
+    "manifest": "7440579b84eebf3ea12d7c4e00aed53275d02a3e0faa355e2d02e768da10a565",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6d9447018538224861c1bd825471dcc67ffa973c97de666bf6296b72dbb2f166",
+    "vcs": {
+     "git": {
+      "sha1": "b7e8f523b45c07a5edb806bb7241ef5afe34a882"
+     },
+     "path_in_vcs": "vello_common"
+    }
+   },
+   "crates_io": {
+    "checksum": "6d9447018538224861c1bd825471dcc67ffa973c97de666bf6296b72dbb2f166",
+    "crate_size": 147256,
+    "created_at": "2026-11-11T18:03:21.812482Z",
+    "description": "Core data structures and utilities shared across the Vello rendering, including geometry processing and tiling logic.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/linebender/vello",
+    "rust_version": "1.89"
+   },
+   "name": "vello_common",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/paint.rs|feb306a896635afd",
+     "yara|capability_process_spawn|src/flatten_simd.rs|680f1e6efba5809a"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/paint.rs",
+     "capability_process_spawn:capability_process_spawn src/flatten_simd.rs"
+    ]
+   },
+   "version": "0.4.0"
   }
  }
 }

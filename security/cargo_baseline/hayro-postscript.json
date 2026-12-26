@@ -1,0 +1,47 @@
+{
+ "name": "hayro-postscript",
+ "versions": {
+  "0.2.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 20,
+    "links": "",
+    "manifest": "005f59fdd621b40f54675c1e0ce0a5568a6093b1314831236874afc36fa34f9f",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "bc2d80da85f31c3fdc0366431f44cfd645a9da1e242ed1f4a61f213d9765660f",
+    "vcs": {
+     "git": {
+      "sha1": "3f3825c3e50bb41ed6ec6c3f4b6007978bd13def"
+     },
+     "path_in_vcs": "hayro-postscript"
+    }
+   },
+   "crates_io": {
+    "checksum": "bc2d80da85f31c3fdc0366431f44cfd645a9da1e242ed1f4a61f213d9765660f",
+    "crate_size": 16889,
+    "created_at": "2026-11-02T21:23:21.379479Z",
+    "description": "A lightweight PostScript scanner.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-postscript",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.2.0"
+  }
+ }
+}

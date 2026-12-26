@@ -1,0 +1,135 @@
+{
+ "name": "brotli",
+ "versions": {
+  "8.0.4": {
+   "accepted_findings": [
+    "rs-include-bytes|src/bin/integration_tests.rs|0ac7d5868409a34a",
+    "rs-include-bytes|src/bin/integration_tests.rs|0e04d603e7e90b34",
+    "rs-include-bytes|src/bin/integration_tests.rs|0f98068c151e4872",
+    "rs-include-bytes|src/bin/integration_tests.rs|114e5fa35ecb7e26",
+    "rs-include-bytes|src/bin/integration_tests.rs|20e32a6041e9dcdc",
+    "rs-include-bytes|src/bin/integration_tests.rs|29b31dcde4475a45",
+    "rs-include-bytes|src/bin/integration_tests.rs|311dd41510452107",
+    "rs-include-bytes|src/bin/integration_tests.rs|314c1fe8d8239a0a",
+    "rs-include-bytes|src/bin/integration_tests.rs|3745ae95f7ef3d70",
+    "rs-include-bytes|src/bin/integration_tests.rs|3d42cf9a739e9d5e",
+    "rs-include-bytes|src/bin/integration_tests.rs|3dde09f6389cabe7",
+    "rs-include-bytes|src/bin/integration_tests.rs|3e7500b85b72c2e4",
+    "rs-include-bytes|src/bin/integration_tests.rs|4122562be52585f8",
+    "rs-include-bytes|src/bin/integration_tests.rs|4810b1d5f22ad0c3",
+    "rs-include-bytes|src/bin/integration_tests.rs|48c7cd4531d25490",
+    "rs-include-bytes|src/bin/integration_tests.rs|49daa5dcd1e77dae",
+    "rs-include-bytes|src/bin/integration_tests.rs|62fdbd19bd426518",
+    "rs-include-bytes|src/bin/integration_tests.rs|67617680c9c63611",
+    "rs-include-bytes|src/bin/integration_tests.rs|6e247b672cf8bb6d",
+    "rs-include-bytes|src/bin/integration_tests.rs|719c8d0e81a3053e",
+    "rs-include-bytes|src/bin/integration_tests.rs|71bf1bc5733aaf79",
+    "rs-include-bytes|src/bin/integration_tests.rs|73ffe7dc6d9ea912",
+    "rs-include-bytes|src/bin/integration_tests.rs|7604effede093605",
+    "rs-include-bytes|src/bin/integration_tests.rs|78e9bd9db087eece",
+    "rs-include-bytes|src/bin/integration_tests.rs|7c032ad3fc289dc5",
+    "rs-include-bytes|src/bin/integration_tests.rs|7e38c704a3cc8da5",
+    "rs-include-bytes|src/bin/integration_tests.rs|86f7a3d95c75a98c",
+    "rs-include-bytes|src/bin/integration_tests.rs|88ab1b2198d3cd7b",
+    "rs-include-bytes|src/bin/integration_tests.rs|8f9aa329c413c530",
+    "rs-include-bytes|src/bin/integration_tests.rs|96e4f77d84783080",
+    "rs-include-bytes|src/bin/integration_tests.rs|98f9ab68923fe441",
+    "rs-include-bytes|src/bin/integration_tests.rs|9a46bf63615081df",
+    "rs-include-bytes|src/bin/integration_tests.rs|9e51423766b0c0b0",
+    "rs-include-bytes|src/bin/integration_tests.rs|a4f873be67d20c48",
+    "rs-include-bytes|src/bin/integration_tests.rs|b14e07ebc32c07a9",
+    "rs-include-bytes|src/bin/integration_tests.rs|b2bf33935bb710c2",
+    "rs-include-bytes|src/bin/integration_tests.rs|bf76893c97afd6b9",
+    "rs-include-bytes|src/bin/integration_tests.rs|c0e1caa20537f74a",
+    "rs-include-bytes|src/bin/integration_tests.rs|c378f22affea439d",
+    "rs-include-bytes|src/bin/integration_tests.rs|c46d62881a7a5fd5",
+    "rs-include-bytes|src/bin/integration_tests.rs|d28ebc86a6005e3b",
+    "rs-include-bytes|src/bin/integration_tests.rs|dc9f8b950e57727f",
+    "rs-include-bytes|src/bin/integration_tests.rs|e218a90b09d7daea",
+    "rs-include-bytes|src/bin/integration_tests.rs|e3e13a3a50968f8d",
+    "rs-include-bytes|src/bin/integration_tests.rs|ea8087b62ca700af",
+    "rs-include-bytes|src/bin/integration_tests.rs|ec2e3c7742f8417b",
+    "rs-include-bytes|src/bin/integration_tests.rs|f5712782098ad5e0",
+    "rs-include-bytes|src/bin/integration_tests.rs|fb564a8644038cbc",
+    "rs-include-bytes|src/bin/tests.rs|7781221a3faa639f",
+    "rs-include-bytes|src/bin/tests.rs|ffcdd5706a683f05",
+    "rs-include-bytes|src/enc/encode.rs|ab4c79b0a987bdce",
+    "rs-include-bytes|src/enc/test.rs|0f98068c151e4872",
+    "rs-include-bytes|src/enc/test.rs|1cc1fff0872a6786",
+    "rs-include-bytes|src/enc/test.rs|3dde09f6389cabe7",
+    "rs-include-bytes|src/enc/test.rs|43d8c7c1c71ef0c3",
+    "rs-include-bytes|src/enc/test.rs|4810b1d5f22ad0c3",
+    "rs-include-bytes|src/enc/test.rs|502a15aeb370b798",
+    "rs-include-bytes|src/enc/test.rs|5c60d02eb75dc7ee",
+    "rs-include-bytes|src/enc/test.rs|6bc1012a0d64c7f5",
+    "rs-include-bytes|src/enc/test.rs|9a46bf63615081df",
+    "rs-include-bytes|src/enc/test.rs|d19c5ced45735757",
+    "rs-include-bytes|src/enc/test.rs|d28ebc86a6005e3b",
+    "rs-include-bytes|src/enc/test.rs|e290407431306824",
+    "yara|capability_process_spawn|src/bin/util.rs|94b2aa3ecaa4155e",
+    "yara|capability_process_spawn|src/enc/multithreading.rs|88969383589ce669",
+    "yara|capability_process_spawn|src/enc/singlethreading.rs|e5c8c4c802c5fc3b",
+    "yara|capability_process_spawn|src/enc/threading/mod.rs|5f393c366c772722",
+    "yara|capability_process_spawn|src/enc/threading/test.rs|04df419b166424fd",
+    "yara|capability_process_spawn|src/enc/worker_pool.rs|5e1706a45b345f99"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 76,
+    "links": "",
+    "manifest": "eb24caf116841e70a7c77ad594de210597e72732e48e46858b53730b3b6f8daa",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "5cc91aac060a7a1e25823bdccbfb6af1875b88f17c6daac97894eed8207166b3",
+    "vcs": {
+     "git": {
+      "sha1": "9651aa3ebfd23be83ca14d914fba2d7c12b32d2f"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "bin_names": [
+     "brotli",
+     "catbrotli"
+    ],
+    "checksum": "5cc91aac060a7a1e25823bdccbfb6af1875b88f17c6daac97894eed8207166b3",
+    "crate_size": 751794,
+    "created_at": "2026-06-14T19:26:42.108285Z",
+    "description": "A brotli compressor and decompressor that with an interface avoiding the rust stdlib. This makes it suitable for embedded devices and kernels. It is designed with a pluggable allocator so that the standard lib's allocator may be employed. The default build also includes a stdlib allocator and stream",
+    "license": "BSD-3-Clause AND MIT",
+    "published_by": "danielrh",
+    "repository": "https://github.com/dropbox/rust-brotli",
+    "rust_version": "1.59.0"
+   },
+   "name": "brotli",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "pure Rust compression (hayro-cmap dependency); the bin targets are not built; include-bytes hits are static dictionaries; no network/process/fs in lib."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/bin/util.rs|94b2aa3ecaa4155e",
+     "yara|capability_process_spawn|src/enc/multithreading.rs|88969383589ce669",
+     "yara|capability_process_spawn|src/enc/singlethreading.rs|e5c8c4c802c5fc3b",
+     "yara|capability_process_spawn|src/enc/threading/mod.rs|5f393c366c772722",
+     "yara|capability_process_spawn|src/enc/threading/test.rs|04df419b166424fd",
+     "yara|capability_process_spawn|src/enc/worker_pool.rs|5e1706a45b345f99"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/bin/util.rs",
+     "capability_process_spawn:capability_process_spawn src/enc/multithreading.rs",
+     "capability_process_spawn:capability_process_spawn src/enc/singlethreading.rs",
+     "capability_process_spawn:capability_process_spawn src/enc/threading/mod.rs",
+     "capability_process_spawn:capability_process_spawn src/enc/threading/test.rs",
+     "capability_process_spawn:capability_process_spawn src/enc/worker_pool.rs"
+    ]
+   },
+   "version": "8.0.4"
+  }
+ }
+}

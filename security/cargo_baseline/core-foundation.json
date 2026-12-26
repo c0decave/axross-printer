@@ -1,6 +1,57 @@
 {
  "name": "core-foundation",
  "versions": {
+  "0.10.1": {
+   "accepted_findings": [
+    "yara|capability_process_spawn|src/runloop.rs|0476dcac0a46300b",
+    "yara|capability_process_spawn|src/timezone.rs|1930ae99f2553d35"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 28,
+    "links": "",
+    "manifest": "93255f336f5e35610128949d2e65a2ab47c8aedaf77c122895fac66390be7818",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6",
+    "vcs": {
+     "git": {
+      "sha1": "548b65cd3046bb46fc5cebb9f39e7bfd56eaeaa2"
+     },
+     "path_in_vcs": "core-foundation"
+    }
+   },
+   "crates_io": {
+    "checksum": "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6",
+    "crate_size": 28886,
+    "created_at": "2025-05-26T12:40:41.787847Z",
+    "description": "Bindings to Core Foundation for macOS",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "jdm",
+    "repository": "https://github.com/servo/core-foundation-rs",
+    "rust_version": "1.65"
+   },
+   "name": "core-foundation",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/runloop.rs|0476dcac0a46300b",
+     "yara|capability_process_spawn|src/timezone.rs|1930ae99f2553d35"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/runloop.rs",
+     "capability_process_spawn:capability_process_spawn src/timezone.rs"
+    ]
+   },
+   "version": "0.10.1"
+  },
   "0.9.4": {
    "accepted_findings": [
     "yara|capability_process_spawn|src/runloop.rs|ff5bbb8a145befa7",

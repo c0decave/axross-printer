@@ -1,0 +1,61 @@
+{
+ "name": "socket2",
+ "versions": {
+  "0.6.7": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/sockref.rs|0dbb3de3b6fb4573",
+    "yara|capability_process_spawn|src/sockref.rs|0dbb3de3b6fb4573"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 13,
+    "links": "",
+    "manifest": "1ac84e9ac5376b4569d659dbe4733de943c35c6aaa3f44fbfb9520ca42340509",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b",
+    "vcs": {
+     "git": {
+      "sha1": "4104b6ab46442f9de31bb8452b2d78143b0cb3ee"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b",
+    "crate_size": 61162,
+    "created_at": "2026-12-11T21:31:17.191231Z",
+    "description": "Utilities for handling networking sockets with a maximal amount of configuration\npossible intended.\n",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/rust-lang/socket2",
+    "rust_version": "1.70",
+    "trustpub": {
+     "provider": "github",
+     "repository": "rust-lang/socket2",
+     "run_id": "48879992015",
+     "sha": "4104b6ab46442f9de31bb8452b2d78143b0cb3ee"
+    }
+   },
+   "name": "socket2",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/sockref.rs|0dbb3de3b6fb4573",
+     "yara|capability_process_spawn|src/sockref.rs|0dbb3de3b6fb4573"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/sockref.rs",
+     "capability_process_spawn:capability_process_spawn src/sockref.rs"
+    ]
+   },
+   "version": "0.6.7"
+  }
+ }
+}

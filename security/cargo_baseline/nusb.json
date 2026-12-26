@@ -1,0 +1,73 @@
+{
+ "name": "nusb",
+ "versions": {
+  "0.2.9": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/enumeration.rs|6acc0021cfcf90b6",
+    "yara|capability_network_outbound|src/platform/mod.rs|33ff54e027f3bbca",
+    "yara|capability_network_outbound|src/platform/windows_winusb/enumeration.rs|b0a596f3a97b4815",
+    "yara|capability_process_spawn|src/maybe_future.rs|b0ffdd4b9b6bbd38",
+    "yara|capability_process_spawn|src/platform/linux_usbfs/events.rs|41bb15c95986744c",
+    "yara|capability_process_spawn|src/platform/macos_iokit/events.rs|3504d9bb500cb166"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 70,
+    "links": "",
+    "manifest": "63de46f7e9376069fd0f28360970eabd4fb1a026846ab430ab2972d9f5a87ce8",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "1de8b6d15f559f50760dad6c1b56fde4041f99dc96a08e55c2b41f44c7417ad9",
+    "vcs": {
+     "git": {
+      "sha1": "5dfee4c1f82a1fdf019c3b5935ee4cd887908093"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "1de8b6d15f559f50760dad6c1b56fde4041f99dc96a08e55c2b41f44c7417ad9",
+    "crate_size": 118374,
+    "created_at": "2026-10-24T21:54:30.725294Z",
+    "description": "Cross-platform low-level access to USB devices in pure Rust",
+    "license": "Apache-2.0 OR MIT",
+    "repository": "https://github.com/kevinmehall/nusb",
+    "rust_version": "1.85",
+    "trustpub": {
+     "provider": "github",
+     "repository": "kevinmehall/nusb",
+     "run_id": "40135989126",
+     "sha": "5dfee4c1f82a1fdf019c3b5935ee4cd887908093"
+    }
+   },
+   "name": "nusb",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "USB access crate (usbfs/IOKit/WinUSB), unsafe FFI by nature; no network, no process spawn, no build script; published 2026-10-24; used only to enumerate/open printer-class devices."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/enumeration.rs|6acc0021cfcf90b6",
+     "yara|capability_network_outbound|src/platform/mod.rs|33ff54e027f3bbca",
+     "yara|capability_network_outbound|src/platform/windows_winusb/enumeration.rs|b0a596f3a97b4815",
+     "yara|capability_process_spawn|src/maybe_future.rs|b0ffdd4b9b6bbd38",
+     "yara|capability_process_spawn|src/platform/linux_usbfs/events.rs|41bb15c95986744c",
+     "yara|capability_process_spawn|src/platform/macos_iokit/events.rs|3504d9bb500cb166"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/enumeration.rs",
+     "capability_network_outbound:capability_network_outbound src/platform/mod.rs",
+     "capability_network_outbound:capability_network_outbound src/platform/windows_winusb/enumeration.rs",
+     "capability_process_spawn:capability_process_spawn src/maybe_future.rs",
+     "capability_process_spawn:capability_process_spawn src/platform/linux_usbfs/events.rs",
+     "capability_process_spawn:capability_process_spawn src/platform/macos_iokit/events.rs"
+    ]
+   },
+   "version": "0.2.9"
+  }
+ }
+}

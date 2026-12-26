@@ -1,0 +1,55 @@
+{
+ "name": "hayro-jpeg2000",
+ "versions": {
+  "0.6.0": {
+   "accepted_findings": [
+    "rs-include-bytes|src/lib.rs|2ceba700bf0eb446",
+    "rs-include-bytes|src/lib.rs|76bec266f127f2f9",
+    "yara|capability_process_spawn|src/lib.rs|dcb184d23b98940b"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 41,
+    "links": "",
+    "manifest": "45e2c411f65151bf63676bbacd30747046a20a9f02f9033eeefcd7ce76cd909a",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-jpeg2000"
+    }
+   },
+   "crates_io": {
+    "checksum": "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776",
+    "crate_size": 77065,
+    "created_at": "2026-12-07T20:30:04.721888Z",
+    "description": "A memory-safe, pure-Rust JPEG 2000 decoder.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-jpeg2000",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/lib.rs|dcb184d23b98940b"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/lib.rs"
+    ]
+   },
+   "version": "0.6.0"
+  }
+ }
+}

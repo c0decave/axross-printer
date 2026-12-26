@@ -1,0 +1,47 @@
+{
+ "name": "socket-pktinfo",
+ "versions": {
+  "0.4.3": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 16,
+    "links": "",
+    "manifest": "efd938677b653d2fb01889e519168b147e714b68982c341877a7eff3c7c12531",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "ebed71a43801aa9e62b6d9a28c5b22802537920532af04b57138973e82961d26",
+    "vcs": {
+     "git": {
+      "sha1": "a9a355af64c84a5d00c7661de442b147d8324e25"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "ebed71a43801aa9e62b6d9a28c5b22802537920532af04b57138973e82961d26",
+    "crate_size": 16043,
+    "created_at": "2026-12-03T23:03:43.736387Z",
+    "description": "Small library to allow cross-platform handling of IP_PKTINFO and IPV6_PKTINFO with socket2 crate",
+    "license": "MIT",
+    "published_by": "pixsperdavid",
+    "repository": "https://github.com/pixsper/socket-pktinfo",
+    "rust_version": "1.71.0"
+   },
+   "name": "socket-pktinfo",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.4.3"
+  }
+ }
+}

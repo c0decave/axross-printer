@@ -1,0 +1,112 @@
+{
+ "name": "flume",
+ "versions": {
+  "0.12.0": {
+   "accepted_findings": [
+    "yara|capability_process_spawn|benches/basic.rs|90d95462cc02e920",
+    "yara|capability_process_spawn|examples/async.rs|b1918a542bcc4b7e",
+    "yara|capability_process_spawn|examples/perf.rs|52b67c619932a283",
+    "yara|capability_process_spawn|examples/select.rs|1490d4b25d2cf806",
+    "yara|capability_process_spawn|examples/simple.rs|f96d308b808b5fd6",
+    "yara|capability_process_spawn|src/select.rs|75e5e6ac0f0aa0a2",
+    "yara|capability_process_spawn|tests/after.rs|53e17263eab8eb73",
+    "yara|capability_process_spawn|tests/array.rs|84a8d680b22b70e2",
+    "yara|capability_process_spawn|tests/async.rs|ede9fc5f3b8d8287",
+    "yara|capability_process_spawn|tests/basic.rs|de47a492a5c97f62",
+    "yara|capability_process_spawn|tests/golang.rs|9e821cefd322a235",
+    "yara|capability_process_spawn|tests/iter.rs|052154989f6c1f0f",
+    "yara|capability_process_spawn|tests/list.rs|8ff1496b8551af67",
+    "yara|capability_process_spawn|tests/mpsc.rs|16e1a295eee45ea3",
+    "yara|capability_process_spawn|tests/ready.rs|5e1234ce49e8cbf8",
+    "yara|capability_process_spawn|tests/select.rs|67f8a647a7976f0d",
+    "yara|capability_process_spawn|tests/select_macro.rs|32793ac9775879e7",
+    "yara|capability_process_spawn|tests/stream.rs|daca15b71bea4b6a",
+    "yara|capability_process_spawn|tests/thread_locals.rs|ad92e07a4ef5c3dd",
+    "yara|capability_process_spawn|tests/tick.rs|35fabd118073decf",
+    "yara|capability_process_spawn|tests/zero.rs|782c9e537a2dc922"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 37,
+    "links": "",
+    "manifest": "4aba40ea2757d1c3f243921a6ae28685031ea5f75fd6e7cea471a7b9a2d5db7a",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be",
+    "vcs": {
+     "git": {
+      "sha1": "58e0c09b7af2c135d13017c1fd56b8ed9d0c76a5"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be",
+    "crate_size": 68700,
+    "created_at": "2025-12-08T17:22:31.630716Z",
+    "description": "A blazingly fast multi-producer channel",
+    "license": "Apache-2.0/MIT",
+    "published_by": "zesterer",
+    "repository": "https://github.com/zesterer/flume"
+   },
+   "name": "flume",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|benches/basic.rs|90d95462cc02e920",
+     "yara|capability_process_spawn|examples/async.rs|b1918a542bcc4b7e",
+     "yara|capability_process_spawn|examples/perf.rs|52b67c619932a283",
+     "yara|capability_process_spawn|examples/select.rs|1490d4b25d2cf806",
+     "yara|capability_process_spawn|examples/simple.rs|f96d308b808b5fd6",
+     "yara|capability_process_spawn|src/select.rs|75e5e6ac0f0aa0a2",
+     "yara|capability_process_spawn|tests/after.rs|53e17263eab8eb73",
+     "yara|capability_process_spawn|tests/array.rs|84a8d680b22b70e2",
+     "yara|capability_process_spawn|tests/async.rs|ede9fc5f3b8d8287",
+     "yara|capability_process_spawn|tests/basic.rs|de47a492a5c97f62",
+     "yara|capability_process_spawn|tests/golang.rs|9e821cefd322a235",
+     "yara|capability_process_spawn|tests/iter.rs|052154989f6c1f0f",
+     "yara|capability_process_spawn|tests/list.rs|8ff1496b8551af67",
+     "yara|capability_process_spawn|tests/mpsc.rs|16e1a295eee45ea3",
+     "yara|capability_process_spawn|tests/ready.rs|5e1234ce49e8cbf8",
+     "yara|capability_process_spawn|tests/select.rs|67f8a647a7976f0d",
+     "yara|capability_process_spawn|tests/select_macro.rs|32793ac9775879e7",
+     "yara|capability_process_spawn|tests/stream.rs|daca15b71bea4b6a",
+     "yara|capability_process_spawn|tests/thread_locals.rs|ad92e07a4ef5c3dd",
+     "yara|capability_process_spawn|tests/tick.rs|35fabd118073decf",
+     "yara|capability_process_spawn|tests/zero.rs|782c9e537a2dc922"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn benches/basic.rs",
+     "capability_process_spawn:capability_process_spawn examples/async.rs",
+     "capability_process_spawn:capability_process_spawn examples/perf.rs",
+     "capability_process_spawn:capability_process_spawn examples/select.rs",
+     "capability_process_spawn:capability_process_spawn examples/simple.rs",
+     "capability_process_spawn:capability_process_spawn src/select.rs",
+     "capability_process_spawn:capability_process_spawn tests/after.rs",
+     "capability_process_spawn:capability_process_spawn tests/array.rs",
+     "capability_process_spawn:capability_process_spawn tests/async.rs",
+     "capability_process_spawn:capability_process_spawn tests/basic.rs",
+     "capability_process_spawn:capability_process_spawn tests/golang.rs",
+     "capability_process_spawn:capability_process_spawn tests/iter.rs",
+     "capability_process_spawn:capability_process_spawn tests/list.rs",
+     "capability_process_spawn:capability_process_spawn tests/mpsc.rs",
+     "capability_process_spawn:capability_process_spawn tests/ready.rs",
+     "capability_process_spawn:capability_process_spawn tests/select.rs",
+     "capability_process_spawn:capability_process_spawn tests/select_macro.rs",
+     "capability_process_spawn:capability_process_spawn tests/stream.rs",
+     "capability_process_spawn:capability_process_spawn tests/thread_locals.rs",
+     "capability_process_spawn:capability_process_spawn tests/tick.rs",
+     "capability_process_spawn:capability_process_spawn tests/zero.rs"
+    ]
+   },
+   "version": "0.12.0"
+  }
+ }
+}

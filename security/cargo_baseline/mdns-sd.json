@@ -1,0 +1,62 @@
+{
+ "name": "mdns-sd",
+ "versions": {
+  "0.22.1": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/service_daemon.rs|2229a09035f0d787",
+    "yara|capability_process_spawn|src/lib.rs|60903625a2e90612",
+    "yara|capability_process_spawn|src/service_daemon.rs|2229a09035f0d787",
+    "yara|capability_process_spawn|tests/shutdown_test.rs|edc9ed4a70dd32b3"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 22,
+    "links": "",
+    "manifest": "76a81ae5d1dd616d92e4fed231a9aaf09688f09979be4aaf05f2de8b7c1a3935",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "ce8fbcff05ecc0559801370d5813fb22a1ea673631c8198b6d9eee45216303d1",
+    "vcs": {
+     "git": {
+      "sha1": "0328e7387b9111441bd9f7cafdba068e425f791f"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "ce8fbcff05ecc0559801370d5813fb22a1ea673631c8198b6d9eee45216303d1",
+    "crate_size": 192155,
+    "created_at": "2026-12-02T06:49:11.36102Z",
+    "description": "mDNS Service Discovery library with no async runtime dependency",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "keepsimple1",
+    "repository": "https://github.com/keepsimple1/mdns-sd",
+    "rust_version": "1.71.0"
+   },
+   "name": "mdns-sd",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "read: no process spawn, no file access; UDP multicast sockets on 5353 only (socket2/socket-pktinfo/if-addrs); env/fs hits none; threads + flume channel; published by keepsimple1 2026-12-02 (14+ days). Browse-only use in axross-printer."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/service_daemon.rs|2229a09035f0d787",
+     "yara|capability_process_spawn|src/lib.rs|60903625a2e90612",
+     "yara|capability_process_spawn|src/service_daemon.rs|2229a09035f0d787",
+     "yara|capability_process_spawn|tests/shutdown_test.rs|edc9ed4a70dd32b3"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/service_daemon.rs",
+     "capability_process_spawn:capability_process_spawn src/lib.rs",
+     "capability_process_spawn:capability_process_spawn src/service_daemon.rs",
+     "capability_process_spawn:capability_process_spawn tests/shutdown_test.rs"
+    ]
+   },
+   "version": "0.22.1"
+  }
+ }
+}

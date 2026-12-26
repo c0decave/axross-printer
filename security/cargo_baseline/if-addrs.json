@@ -1,0 +1,52 @@
+{
+ "name": "if-addrs",
+ "versions": {
+  "0.15.0": {
+   "accepted_findings": [
+    "yara|capability_process_spawn|src/lib.rs|2515f6177231474d"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 17,
+    "links": "",
+    "manifest": "5da3807f4cebb7d249dfc83cfc467081417eedeacf34603002210ab2fb590616",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b",
+    "vcs": {
+     "git": {
+      "sha1": "3cdbc8b7cfc70a328102bd8b1efdd3408c5d75b2"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b",
+    "crate_size": 16314,
+    "created_at": "2026-02-08T05:55:03.911864Z",
+    "description": "Return interface IP addresses on Posix and windows systems",
+    "license": "MIT OR BSD-3-Clause",
+    "published_by": "messense",
+    "repository": "https://github.com/messense/if-addrs"
+   },
+   "name": "if-addrs",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/lib.rs|2515f6177231474d"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/lib.rs"
+    ]
+   },
+   "version": "0.15.0"
+  }
+ }
+}

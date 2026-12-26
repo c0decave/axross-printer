@@ -1,0 +1,46 @@
+{
+ "name": "pdf-writer",
+ "versions": {
+  "0.15.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 47,
+    "links": "",
+    "manifest": "88b0dd290ff301498438492c0d0b7b44339932298436a34115b2d48f1578ba30",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753",
+    "vcs": {
+     "git": {
+      "sha1": "639214e1745f2b1ff29ad0621da151807118d7bc"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753",
+    "crate_size": 1949465,
+    "created_at": "2026-05-27T16:12:00.835379Z",
+    "description": "A step-by-step PDF writer.",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "laurmaedje",
+    "repository": "https://github.com/typst/pdf-writer"
+   },
+   "name": "pdf-writer",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.15.0"
+  }
+ }
+}

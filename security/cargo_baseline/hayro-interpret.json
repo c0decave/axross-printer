@@ -1,0 +1,82 @@
+{
+ "name": "hayro-interpret",
+ "versions": {
+  "0.10.0": {
+   "accepted_findings": [
+    "rs-include-bytes|src/color/device_cmyk.rs|13d9d30b191cb332",
+    "rs-include-bytes|src/color/lab.rs|b89a4e8fd47108c3",
+    "yara|capability_process_spawn|src/color/device_n.rs|78cd1dee559f6e3c",
+    "yara|capability_process_spawn|src/color/separation.rs|9fe4d889c2f27ffe",
+    "yara|capability_process_spawn|src/encode.rs|b545127489db2132",
+    "yara|capability_process_spawn|src/function/mod.rs|d43b0e11ee0c82a0",
+    "yara|capability_process_spawn|src/function/type0.rs|5937b87aa903f4d1",
+    "yara|capability_process_spawn|src/function/type2.rs|f5dab8ead3d7d67b",
+    "yara|capability_process_spawn|src/function/type3.rs|401472385c56179c",
+    "yara|capability_process_spawn|src/function_shading.rs|3b53c5eb361aa6dd",
+    "yara|capability_process_spawn|src/gradient.rs|c2ef00c9ccf9526d",
+    "yara|capability_process_spawn|src/shading.rs|fe40948d75503851"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 60,
+    "links": "",
+    "manifest": "319f0f5cc3df84cd2e32576b49dcb177334b314d617d9d63c14b27c88e44fcd1",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "dfbe7770c59913e595be4ac3b3b05b1330d3dd9a36506f79aa38f6d42bf87d5b",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-interpret"
+    }
+   },
+   "crates_io": {
+    "checksum": "dfbe7770c59913e595be4ac3b3b05b1330d3dd9a36506f79aa38f6d42bf87d5b",
+    "crate_size": 96771,
+    "created_at": "2026-12-07T20:30:15.227484Z",
+    "description": "A crate for interpreting PDF files.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-interpret",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/color/device_n.rs|78cd1dee559f6e3c",
+     "yara|capability_process_spawn|src/color/separation.rs|9fe4d889c2f27ffe",
+     "yara|capability_process_spawn|src/encode.rs|b545127489db2132",
+     "yara|capability_process_spawn|src/function/mod.rs|d43b0e11ee0c82a0",
+     "yara|capability_process_spawn|src/function/type0.rs|5937b87aa903f4d1",
+     "yara|capability_process_spawn|src/function/type2.rs|f5dab8ead3d7d67b",
+     "yara|capability_process_spawn|src/function/type3.rs|401472385c56179c",
+     "yara|capability_process_spawn|src/function_shading.rs|3b53c5eb361aa6dd",
+     "yara|capability_process_spawn|src/gradient.rs|c2ef00c9ccf9526d",
+     "yara|capability_process_spawn|src/shading.rs|fe40948d75503851"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/color/device_n.rs",
+     "capability_process_spawn:capability_process_spawn src/color/separation.rs",
+     "capability_process_spawn:capability_process_spawn src/encode.rs",
+     "capability_process_spawn:capability_process_spawn src/function/mod.rs",
+     "capability_process_spawn:capability_process_spawn src/function/type0.rs",
+     "capability_process_spawn:capability_process_spawn src/function/type2.rs",
+     "capability_process_spawn:capability_process_spawn src/function/type3.rs",
+     "capability_process_spawn:capability_process_spawn src/function_shading.rs",
+     "capability_process_spawn:capability_process_spawn src/gradient.rs",
+     "capability_process_spawn:capability_process_spawn src/shading.rs"
+    ]
+   },
+   "version": "0.10.0"
+  }
+ }
+}

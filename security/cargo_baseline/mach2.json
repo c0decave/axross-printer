@@ -1,0 +1,48 @@
+{
+ "name": "mach2",
+ "versions": {
+  "0.5.0": {
+   "accepted_findings": [
+    "rs-exec-memory|src/vm.rs|2a633530c56d8d05"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 50,
+    "links": "",
+    "manifest": "49fde4d9b954be865c35f2a0e63a8a864a3b6b3b7195c3b7cd7d2f0d97df5f61",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6a1b95cd5421ec55b445b5ae102f5ea0e768de1f82bd3001e11f426c269c3aea",
+    "vcs": {
+     "git": {
+      "sha1": "d623c364252ce4dd9d7731bf0ca2d842c5252d1e"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "6a1b95cd5421ec55b445b5ae102f5ea0e768de1f82bd3001e11f426c269c3aea",
+    "crate_size": 24405,
+    "created_at": "2025-08-04T13:00:21.021411Z",
+    "description": "A Rust interface to the user-space API of the Mach 3.0 kernel that underlies OSX.",
+    "license": "BSD-2-Clause OR MIT OR Apache-2.0",
+    "published_by": "JohnTitor",
+    "repository": "https://github.com/JohnTitor/mach2"
+   },
+   "name": "mach2",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "macOS-only FFI bindings for Mach APIs; the exec-memory finding is an assert in a test; no build script."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.5.0"
+  }
+ }
+}

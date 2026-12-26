@@ -1,0 +1,52 @@
+{
+ "name": "pic-scale",
+ "versions": {
+  "0.7.16": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 240,
+    "links": "",
+    "manifest": "7d74a0cede4157a38ad023f12e3eeadf7c94646072585dba97c75c4d0ece9d64",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6be16df0714c597074c31b3af11047bda1e9ec51a561af389317e05f3f79dd16",
+    "vcs": {
+     "git": {
+      "sha1": "20db9f0789f65d79edcd1a7716f1350e445b2afd"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "6be16df0714c597074c31b3af11047bda1e9ec51a561af389317e05f3f79dd16",
+    "crate_size": 271175,
+    "created_at": "2026-12-10T09:16:57.003094Z",
+    "description": "High performance image scaling",
+    "license": "BSD-3-Clause OR Apache-2.0",
+    "repository": "https://github.com/awxkee/pic-scale",
+    "rust_version": "1.89.0",
+    "trustpub": {
+     "provider": "github",
+     "repository": "awxkee/pic-scale",
+     "run_id": "48512752250",
+     "sha": "20db9f0789f65d79edcd1a7716f1350e445b2afd"
+    }
+   },
+   "name": "pic-scale",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.7.16"
+  }
+ }
+}

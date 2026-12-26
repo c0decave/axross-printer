@@ -1,0 +1,49 @@
+{
+ "name": "alloc-stdlib",
+ "versions": {
+  "0.2.4": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 12,
+    "links": "",
+    "manifest": "41369f787483bc9bc0050a40fcefab1b6f69a5b8a6905df5e74cb14b26504e6e",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195",
+    "vcs": {
+     "git": {
+      "sha1": "ae42d22078b98549e987d2f03d12df7b984fde47"
+     },
+     "path_in_vcs": "alloc-stdlib"
+    }
+   },
+   "crates_io": {
+    "bin_names": [
+     "example"
+    ],
+    "checksum": "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195",
+    "crate_size": 6730,
+    "created_at": "2026-06-14T17:59:00.828151Z",
+    "description": "A dynamic allocator example that may be used with the stdlib",
+    "license": "BSD-3-Clause",
+    "published_by": "danielrh",
+    "repository": "https://github.com/dropbox/rust-alloc-no-stdlib"
+   },
+   "name": "alloc-stdlib",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "pure Rust compression (hayro-cmap dependency); the bin targets are not built; include-bytes hits are static dictionaries; no network/process/fs in lib."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.2.4"
+  }
+ }
+}

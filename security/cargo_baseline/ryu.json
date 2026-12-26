@@ -1,0 +1,53 @@
+{
+ "name": "ryu",
+ "versions": {
+  "1.0.23": {
+   "accepted_findings": [
+    "yara|capability_process_spawn|tests/exhaustive.rs|9b54ee69d695ac31"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 38,
+    "links": "",
+    "manifest": "1d8a44c63139532227069ee6875f42103787a2e31cc26720d9649efc5ebfdb68",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f",
+    "vcs": {
+     "git": {
+      "sha1": "f0b52bb194befe6fd242154f2182fafd43a819b8"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f",
+    "crate_size": 52823,
+    "created_at": "2026-02-08T20:34:03.456199Z",
+    "description": "Fast floating point to string conversion",
+    "license": "Apache-2.0 OR BSL-1.0",
+    "published_by": "dtolnay",
+    "repository": "https://github.com/dtolnay/ryu",
+    "rust_version": "1.71"
+   },
+   "name": "ryu",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|tests/exhaustive.rs|9b54ee69d695ac31"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn tests/exhaustive.rs"
+    ]
+   },
+   "version": "1.0.23"
+  }
+ }
+}

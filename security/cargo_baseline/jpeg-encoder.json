@@ -1,0 +1,47 @@
+{
+ "name": "jpeg-encoder",
+ "versions": {
+  "0.7.1": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 22,
+    "links": "",
+    "manifest": "a2af4a73614d4a79518350e5403570d579c9c800fc05400c07e06de71ac8cafe",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6",
+    "vcs": {
+     "git": {
+      "sha1": "baf40191ae25a32e56a884fa6e001c4fe938d451"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6",
+    "crate_size": 41296,
+    "created_at": "2026-07-27T10:18:00.833905Z",
+    "description": "JPEG encoder",
+    "license": "(MIT OR Apache-2.0) AND IJG",
+    "published_by": "vstroebel",
+    "repository": "https://github.com/vstroebel/jpeg-encoder",
+    "rust_version": "1.87"
+   },
+   "name": "jpeg-encoder",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.7.1"
+  }
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "name": "hayro",
+ "versions": {
+  "0.10.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 18,
+    "links": "",
+    "manifest": "629f2e18113ef8d7b37bb52b3931f7220d872be13e4fc70e3a2a8e1cd16f99f6",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6bedb47ffdb2c83fcd15defb207cec51560fdc3bb00a69b971d367bb0756a4c5",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro"
+    }
+   },
+   "crates_io": {
+    "checksum": "6bedb47ffdb2c83fcd15defb207cec51560fdc3bb00a69b971d367bb0756a4c5",
+    "crate_size": 32099,
+    "created_at": "2026-12-07T20:30:17.709464Z",
+    "description": "A rasterizer for PDF files.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.10.0"
+  }
+ }
+}

@@ -51,6 +51,126 @@
     ]
    },
    "version": "0.44.0"
+  },
+  "0.49.0": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/color/instance.rs|fda368aa8db663b7",
+    "yara|capability_network_outbound|src/outline/autohint/context.rs|4af584bbff594b8c",
+    "yara|capability_network_outbound|src/outline/glyf/hint/cleartype.rs|075c2f64124394a1",
+    "yara|capability_network_outbound|src/scaler/truetype.rs|3616d1920d7f27dd",
+    "yara|capability_process_spawn|src/outline/mod.rs|35b16798a07e287f"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 96,
+    "links": "",
+    "manifest": "7e457217cda62146a822125a256e6d8b9c38001fe2d528c638675a994baa59b6",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "a7459fb60888ad9a5f367dd293fa2fb9df142cb451aa6bfd6cd66a7d6a9b739d",
+    "vcs": {
+     "git": {
+      "sha1": "47a301615fd95acf0da9fb7dbcd0ea7c7df36943"
+     },
+     "path_in_vcs": "skrifa"
+    }
+   },
+   "crates_io": {
+    "checksum": "a7459fb60888ad9a5f367dd293fa2fb9df142cb451aa6bfd6cd66a7d6a9b739d",
+    "crate_size": 349449,
+    "created_at": "2026-10-21T23:46:43.146778Z",
+    "description": "Metadata reader and glyph scaler for OpenType fonts.",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "dfrg",
+    "repository": "https://github.com/googlefonts/fontations",
+    "rust_version": "1.85"
+   },
+   "name": "skrifa",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/color/instance.rs|fda368aa8db663b7",
+     "yara|capability_network_outbound|src/outline/autohint/context.rs|4af584bbff594b8c",
+     "yara|capability_network_outbound|src/outline/glyf/hint/cleartype.rs|075c2f64124394a1",
+     "yara|capability_network_outbound|src/scaler/truetype.rs|3616d1920d7f27dd",
+     "yara|capability_process_spawn|src/outline/mod.rs|35b16798a07e287f"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/color/instance.rs",
+     "capability_network_outbound:capability_network_outbound src/outline/autohint/context.rs",
+     "capability_network_outbound:capability_network_outbound src/outline/glyf/hint/cleartype.rs",
+     "capability_network_outbound:capability_network_outbound src/scaler/truetype.rs",
+     "capability_process_spawn:capability_process_spawn src/outline/mod.rs"
+    ]
+   },
+   "version": "0.49.0"
+  },
+  "0.50.0": {
+   "accepted_findings": [
+    "yara|capability_network_outbound|src/color/instance.rs|fda368aa8db663b7",
+    "yara|capability_network_outbound|src/outline/autohint/context.rs|09375344826ed4d1",
+    "yara|capability_network_outbound|src/outline/glyf/hint/cleartype.rs|075c2f64124394a1",
+    "yara|capability_network_outbound|src/scaler/truetype.rs|30e3f7ace4ef1e9d",
+    "yara|capability_process_spawn|src/outline/mod.rs|35b16798a07e287f"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 96,
+    "links": "",
+    "manifest": "fc30dcaca9c695a03b303a4d1db041b9e4b5c3debdca261daf758a6afc51abdb",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe",
+    "vcs": {
+     "git": {
+      "sha1": "73fab6938e44c6bd9f3afe2f4eda1cd66a603eec"
+     },
+     "path_in_vcs": "skrifa"
+    }
+   },
+   "crates_io": {
+    "checksum": "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe",
+    "crate_size": 350239,
+    "created_at": "2026-11-10T20:31:36.143134Z",
+    "description": "Metadata reader and glyph scaler for OpenType fonts.",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "dfrg",
+    "repository": "https://github.com/googlefonts/fontations",
+    "rust_version": "1.85"
+   },
+   "name": "skrifa",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/color/instance.rs|fda368aa8db663b7",
+     "yara|capability_network_outbound|src/outline/autohint/context.rs|09375344826ed4d1",
+     "yara|capability_network_outbound|src/outline/glyf/hint/cleartype.rs|075c2f64124394a1",
+     "yara|capability_network_outbound|src/scaler/truetype.rs|30e3f7ace4ef1e9d",
+     "yara|capability_process_spawn|src/outline/mod.rs|35b16798a07e287f"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/color/instance.rs",
+     "capability_network_outbound:capability_network_outbound src/outline/autohint/context.rs",
+     "capability_network_outbound:capability_network_outbound src/outline/glyf/hint/cleartype.rs",
+     "capability_network_outbound:capability_network_outbound src/scaler/truetype.rs",
+     "capability_process_spawn:capability_process_spawn src/outline/mod.rs"
+    ]
+   },
+   "version": "0.50.0"
   }
  }
 }

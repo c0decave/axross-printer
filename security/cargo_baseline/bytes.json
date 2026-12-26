@@ -1,0 +1,59 @@
+{
+ "name": "bytes",
+ "versions": {
+  "1.12.2": {
+   "accepted_findings": [
+    "yara|capability_process_spawn|src/bytes.rs|3df7710f9f9ae787",
+    "yara|capability_process_spawn|src/bytes_mut.rs|601bf4ef25552606",
+    "yara|capability_process_spawn|tests/test_bytes.rs|44523ad41e260b08"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 41,
+    "links": "",
+    "manifest": "5ca45754fc5a7f76acbd2db687cf4048f3e2ad961b017923aa79deb3b3d1f81a",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c",
+    "vcs": {
+     "git": {
+      "sha1": "67edc2b999d669eb4f471aff576e213dbcb58871"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c",
+    "crate_size": 79024,
+    "created_at": "2026-11-17T20:58:59.774443Z",
+    "description": "Types and traits for working with bytes",
+    "license": "MIT",
+    "published_by": "Darksonn",
+    "repository": "https://github.com/tokio-rs/bytes",
+    "rust_version": "1.57"
+   },
+   "name": "bytes",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|src/bytes.rs|3df7710f9f9ae787",
+     "yara|capability_process_spawn|src/bytes_mut.rs|601bf4ef25552606",
+     "yara|capability_process_spawn|tests/test_bytes.rs|44523ad41e260b08"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn src/bytes.rs",
+     "capability_process_spawn:capability_process_spawn src/bytes_mut.rs",
+     "capability_process_spawn:capability_process_spawn tests/test_bytes.rs"
+    ]
+   },
+   "version": "1.12.2"
+  }
+ }
+}

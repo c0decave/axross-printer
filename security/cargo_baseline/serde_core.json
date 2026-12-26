@@ -1,0 +1,57 @@
+{
+ "name": "serde_core",
+ "versions": {
+  "1.0.230": {
+   "accepted_findings": [
+    "rs-command|build.rs|a6a61c5c15299c38",
+    "rs-fs-write|build.rs|dcc34fe1c9237941",
+    "yara|capability_process_spawn|build.rs|c3dff961dafbd3c5"
+   ],
+   "archive": {
+    "build_scripts": {
+     "build.rs": "c3dff961dafbd3c57b57667b3a0305c8e2bae648699cbf2db672eec7bbd02944"
+    },
+    "files": 27,
+    "links": "",
+    "manifest": "09efec7a3ebe2499272e131a2ca1a1f26b425e8ed2d4b4188a44a685db620034",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+    "vcs": {
+     "git": {
+      "sha1": "0233d417233589e5429d6235cacdb93d738d543a"
+     },
+     "path_in_vcs": "serde_core"
+    }
+   },
+   "crates_io": {
+    "checksum": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+    "crate_size": 62430,
+    "created_at": "2026-12-08T22:29:27.932164Z",
+    "description": "Serde traits only, with no support for derive -- use the `serde` crate instead",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "dtolnay",
+    "repository": "https://github.com/serde-rs/serde",
+    "rust_version": "1.71"
+   },
+   "name": "serde_core",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "build script (build.rs) reviewed: probes rustc --version, writes only into OUT_DIR, no network (same as 1.0.229, diffed findings identical); published by dtolnay 2026-12-08, 1.0.229 yanked."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_process_spawn|build.rs|c3dff961dafbd3c5"
+    ],
+    "yara": [
+     "capability_process_spawn:capability_process_spawn build.rs"
+    ]
+   },
+   "version": "1.0.230"
+  }
+ }
+}

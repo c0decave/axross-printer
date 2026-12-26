@@ -1,0 +1,47 @@
+{
+ "name": "hayro-jbig2",
+ "versions": {
+  "0.5.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 35,
+    "links": "",
+    "manifest": "374f8051ed108e49b21f52b46019c7c4fa2f53ff9ca23cf7d422e96556c94e69",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "6401fb0161ebf988b07b23e5b65589f130b3aa4cc812d474af5792729f468af6",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-jbig2"
+    }
+   },
+   "crates_io": {
+    "checksum": "6401fb0161ebf988b07b23e5b65589f130b3aa4cc812d474af5792729f468af6",
+    "crate_size": 59251,
+    "created_at": "2026-12-07T20:30:07.033331Z",
+    "description": "A memory-safe, pure-Rust JBIG2 decoder.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-jbig2",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.5.0"
+  }
+ }
+}

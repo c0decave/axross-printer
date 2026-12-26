@@ -1,0 +1,47 @@
+{
+ "name": "hayro-ccitt",
+ "versions": {
+  "0.6.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 18,
+    "links": "",
+    "manifest": "d70478f1a43d8dd343bae04a014d0d3de7ddea0d5c720021ae0516dec294a2d9",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "7386a71562102ab9cdf8c0d48b30112f0fcd44660539c6b671a1d48a91c58833",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-ccitt"
+    }
+   },
+   "crates_io": {
+    "checksum": "7386a71562102ab9cdf8c0d48b30112f0fcd44660539c6b671a1d48a91c58833",
+    "crate_size": 15372,
+    "created_at": "2026-12-07T20:30:02.818825Z",
+    "description": "A decoder for group 3 and group 4 CCITT images.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-ccitt",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.6.0"
+  }
+ }
+}

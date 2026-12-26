@@ -1,0 +1,50 @@
+{
+ "name": "io-kit-sys",
+ "versions": {
+  "0.5.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {
+     "build.rs": "c8619135a3c7096af06bb694d551682a3ab93286555812f432d7dd68cd9cd599"
+    },
+    "files": 30,
+    "links": "IOKit",
+    "manifest": "f341c4bf14c2ff4f8db02ae33dc34d0ad43bb8f803454ae5f6da672e40fcf8e0",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "06d3a048d09fbb6597dbf7c69f40d14df4a49487db1487191618c893fc3b1c26",
+    "vcs": {
+     "git": {
+      "sha1": "1c969a9d17b9d98ae7fe2d3f958c7547e4380a74"
+     },
+     "path_in_vcs": "io-kit-sys"
+    }
+   },
+   "crates_io": {
+    "checksum": "06d3a048d09fbb6597dbf7c69f40d14df4a49487db1487191618c893fc3b1c26",
+    "crate_size": 40313,
+    "created_at": "2025-10-31T05:21:59.942991Z",
+    "description": "Bindings to IOKit for macOS",
+    "lib_links": "IOKit",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "jtakakura",
+    "repository": "https://github.com/jtakakura/io-kit-rs",
+    "rust_version": "1.65"
+   },
+   "name": "io-kit-sys",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "macOS-only FFI bindings; build.rs only emits the IOKit link directive; no process/network/fs use in src."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.5.0"
+  }
+ }
+}

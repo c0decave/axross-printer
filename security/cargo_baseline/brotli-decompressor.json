@@ -1,0 +1,137 @@
+{
+ "name": "brotli-decompressor",
+ "versions": {
+  "5.0.3": {
+   "accepted_findings": [
+    "rs-include-bytes|src/bin/integration_tests.rs|03214d829b532735",
+    "rs-include-bytes|src/bin/integration_tests.rs|0e04d603e7e90b34",
+    "rs-include-bytes|src/bin/integration_tests.rs|0f98068c151e4872",
+    "rs-include-bytes|src/bin/integration_tests.rs|107303ab090b545d",
+    "rs-include-bytes|src/bin/integration_tests.rs|1441a957ca6144c2",
+    "rs-include-bytes|src/bin/integration_tests.rs|155ff67c3da173b6",
+    "rs-include-bytes|src/bin/integration_tests.rs|15680d9f47f54661",
+    "rs-include-bytes|src/bin/integration_tests.rs|15b45825dd97fbc7",
+    "rs-include-bytes|src/bin/integration_tests.rs|18b7924ac6e3aa16",
+    "rs-include-bytes|src/bin/integration_tests.rs|1bf5be12d4c77986",
+    "rs-include-bytes|src/bin/integration_tests.rs|1cc1fff0872a6786",
+    "rs-include-bytes|src/bin/integration_tests.rs|20584d2a27b7945a",
+    "rs-include-bytes|src/bin/integration_tests.rs|23b5f7baac41de4b",
+    "rs-include-bytes|src/bin/integration_tests.rs|2490a9db8e478010",
+    "rs-include-bytes|src/bin/integration_tests.rs|2af656bc0a2f1547",
+    "rs-include-bytes|src/bin/integration_tests.rs|33c5849b8d3fc23b",
+    "rs-include-bytes|src/bin/integration_tests.rs|38fd39494e87486c",
+    "rs-include-bytes|src/bin/integration_tests.rs|3ba6f89d69135b21",
+    "rs-include-bytes|src/bin/integration_tests.rs|3dde09f6389cabe7",
+    "rs-include-bytes|src/bin/integration_tests.rs|40f579fe8e16707a",
+    "rs-include-bytes|src/bin/integration_tests.rs|438093f16e04984d",
+    "rs-include-bytes|src/bin/integration_tests.rs|4402f07d379480c6",
+    "rs-include-bytes|src/bin/integration_tests.rs|4810b1d5f22ad0c3",
+    "rs-include-bytes|src/bin/integration_tests.rs|4e0cf4da0a81f028",
+    "rs-include-bytes|src/bin/integration_tests.rs|532306f2d412be08",
+    "rs-include-bytes|src/bin/integration_tests.rs|54bd9b06f44e9df6",
+    "rs-include-bytes|src/bin/integration_tests.rs|5672e44287cc16df",
+    "rs-include-bytes|src/bin/integration_tests.rs|595729776da00fd9",
+    "rs-include-bytes|src/bin/integration_tests.rs|59c2fb3ee631211f",
+    "rs-include-bytes|src/bin/integration_tests.rs|5adc7b66549e4eac",
+    "rs-include-bytes|src/bin/integration_tests.rs|5c60d02eb75dc7ee",
+    "rs-include-bytes|src/bin/integration_tests.rs|6096515a4ec8c427",
+    "rs-include-bytes|src/bin/integration_tests.rs|60db9f6f3df60af6",
+    "rs-include-bytes|src/bin/integration_tests.rs|63149d957daabcbf",
+    "rs-include-bytes|src/bin/integration_tests.rs|6510093904602285",
+    "rs-include-bytes|src/bin/integration_tests.rs|655440845bda5eb7",
+    "rs-include-bytes|src/bin/integration_tests.rs|68b9c27203a627ad",
+    "rs-include-bytes|src/bin/integration_tests.rs|729de7933164e40e",
+    "rs-include-bytes|src/bin/integration_tests.rs|775f7243ae447d7d",
+    "rs-include-bytes|src/bin/integration_tests.rs|7c032ad3fc289dc5",
+    "rs-include-bytes|src/bin/integration_tests.rs|8230705adf23017e",
+    "rs-include-bytes|src/bin/integration_tests.rs|8340fd165f35c3b5",
+    "rs-include-bytes|src/bin/integration_tests.rs|868dba7a0a84becc",
+    "rs-include-bytes|src/bin/integration_tests.rs|87f6ca623d565c69",
+    "rs-include-bytes|src/bin/integration_tests.rs|89eb34bff3a70c2a",
+    "rs-include-bytes|src/bin/integration_tests.rs|8c878f7ea110e396",
+    "rs-include-bytes|src/bin/integration_tests.rs|8e26ebfe96ad6da7",
+    "rs-include-bytes|src/bin/integration_tests.rs|97f7dd50cc649b62",
+    "rs-include-bytes|src/bin/integration_tests.rs|9a001486019c30d0",
+    "rs-include-bytes|src/bin/integration_tests.rs|9e24aa135608121a",
+    "rs-include-bytes|src/bin/integration_tests.rs|9f257f27bc6d1cd5",
+    "rs-include-bytes|src/bin/integration_tests.rs|a416d440828dab54",
+    "rs-include-bytes|src/bin/integration_tests.rs|a5806d5d771665fd",
+    "rs-include-bytes|src/bin/integration_tests.rs|ac282c120092cc4c",
+    "rs-include-bytes|src/bin/integration_tests.rs|b667420e83fabc78",
+    "rs-include-bytes|src/bin/integration_tests.rs|b69b3305ce2452fb",
+    "rs-include-bytes|src/bin/integration_tests.rs|b7935e8cd58dd235",
+    "rs-include-bytes|src/bin/integration_tests.rs|c8085db0f1b8e89e",
+    "rs-include-bytes|src/bin/integration_tests.rs|cd89e36894ef4db7",
+    "rs-include-bytes|src/bin/integration_tests.rs|ce3f777efce2db46",
+    "rs-include-bytes|src/bin/integration_tests.rs|d02eb9edd61863af",
+    "rs-include-bytes|src/bin/integration_tests.rs|d238217ab36588c5",
+    "rs-include-bytes|src/bin/integration_tests.rs|d262edc3961f81c6",
+    "rs-include-bytes|src/bin/integration_tests.rs|d28ebc86a6005e3b",
+    "rs-include-bytes|src/bin/integration_tests.rs|d43c862d0156d1a3",
+    "rs-include-bytes|src/bin/integration_tests.rs|d54c9a8a28b4149c",
+    "rs-include-bytes|src/bin/integration_tests.rs|dbc1d24b2bb389f1",
+    "rs-include-bytes|src/bin/integration_tests.rs|de6555f3358e6cd4",
+    "rs-include-bytes|src/bin/integration_tests.rs|e128f8b26bbc9e1b",
+    "rs-include-bytes|src/bin/integration_tests.rs|e179f5a9afc38637",
+    "rs-include-bytes|src/bin/integration_tests.rs|e17c47deaa09d88f",
+    "rs-include-bytes|src/bin/integration_tests.rs|e2d216c683ff0e9e",
+    "rs-include-bytes|src/bin/integration_tests.rs|e602fa87ac786e34",
+    "rs-include-bytes|src/bin/integration_tests.rs|ed8c6e91051ee82e",
+    "rs-include-bytes|src/bin/integration_tests.rs|f0f3beeb36014036",
+    "rs-include-bytes|src/bin/integration_tests.rs|f25213c9f80c4cf3",
+    "rs-include-bytes|src/bin/integration_tests.rs|f5712782098ad5e0",
+    "rs-include-bytes|src/bin/integration_tests.rs|f868ac9bd357c5c6",
+    "rs-include-bytes|src/bin/integration_tests.rs|fdad5ade0d94f8a8",
+    "rs-include-bytes|src/bin/integration_tests.rs|ffdcc02605cb63a5",
+    "rs-include-bytes|src/bin/tests.rs|7781221a3faa639f",
+    "rs-include-bytes|src/bin/tests.rs|ffcdd5706a683f05",
+    "yara|capability_filesystem_read|src/bin/ipsum_gen.py|9b4824588a75449a"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 37,
+    "links": "",
+    "manifest": "656030c45541c9d7817029523d1e58e4cf7d8a5444cdecb93ab2a19bcf1de531",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583",
+    "vcs": {
+     "git": {
+      "sha1": "b56177b8eb3d2440536281397e5ffe06eedf1a5c"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "bin_names": [
+     "brotli-decompressor"
+    ],
+    "checksum": "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583",
+    "crate_size": 197262,
+    "created_at": "2026-06-14T18:10:09.204091Z",
+    "description": "A brotli decompressor that with an interface avoiding the rust stdlib. This makes it suitable for embedded devices and kernels. It is designed with a pluggable allocator so that the standard lib's allocator may be employed. The default build also includes a stdlib allocator and stream interface. Dis",
+    "license": "BSD-3-Clause/MIT",
+    "published_by": "danielrh",
+    "repository": "https://github.com/dropbox/rust-brotli-decompressor"
+   },
+   "name": "brotli-decompressor",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "pure Rust compression (hayro-cmap dependency); the bin targets are not built; include-bytes hits are static dictionaries; no network/process/fs in lib."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_filesystem_read|src/bin/ipsum_gen.py|9b4824588a75449a"
+    ],
+    "yara": [
+     "capability_filesystem_read:capability_filesystem_read src/bin/ipsum_gen.py"
+    ]
+   },
+   "version": "5.0.3"
+  }
+ }
+}

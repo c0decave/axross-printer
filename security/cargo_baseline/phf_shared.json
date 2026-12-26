@@ -1,0 +1,47 @@
+{
+ "name": "phf_shared",
+ "versions": {
+  "0.13.1": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 8,
+    "links": "",
+    "manifest": "1865d74762df4af0738e3b42a5c50dc6bbb20e2281f2a21a751a5fc6dc14f6ed",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266",
+    "vcs": {
+     "git": {
+      "sha1": "1e518a6e94a2444b8df7d89078cfc69859537971"
+     },
+     "path_in_vcs": "phf_shared"
+    }
+   },
+   "crates_io": {
+    "checksum": "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266",
+    "crate_size": 16141,
+    "created_at": "2025-08-23T11:05:56.874671Z",
+    "description": "Support code shared by PHF libraries",
+    "license": "MIT",
+    "published_by": "JohnTitor",
+    "repository": "https://github.com/rust-phf/rust-phf",
+    "rust_version": "1.66"
+   },
+   "name": "phf_shared",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.13.1"
+  }
+ }
+}

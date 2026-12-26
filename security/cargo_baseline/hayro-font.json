@@ -1,0 +1,73 @@
+{
+ "name": "hayro-font",
+ "versions": {
+  "0.6.0": {
+   "accepted_findings": [
+    "rs-include-bytes|src/standard_font.rs|02385d000b01eb29",
+    "rs-include-bytes|src/standard_font.rs|15473ac6eb0c829d",
+    "rs-include-bytes|src/standard_font.rs|1825541a05348a3b",
+    "rs-include-bytes|src/standard_font.rs|25abfdf6728f38c4",
+    "rs-include-bytes|src/standard_font.rs|3dd41e73eded81c9",
+    "rs-include-bytes|src/standard_font.rs|46fffe1592570d8e",
+    "rs-include-bytes|src/standard_font.rs|67c131a10f681d47",
+    "rs-include-bytes|src/standard_font.rs|6fdab5df9dfdca9a",
+    "rs-include-bytes|src/standard_font.rs|a4cd1c7a17715743",
+    "rs-include-bytes|src/standard_font.rs|b58490e771ec0255",
+    "rs-include-bytes|src/standard_font.rs|d1cea920ae900a45",
+    "rs-include-bytes|src/standard_font.rs|f195e4dc690f26d4",
+    "rs-include-bytes|src/standard_font.rs|f1c97773cbacdc02",
+    "rs-include-bytes|src/standard_font.rs|f7e040ebe287cca7",
+    "yara|capability_network_outbound|src/cid.rs|4f214a1632947047",
+    "yara|capability_network_outbound|src/lib.rs|dee760f20ebb1d9c",
+    "yara|capability_network_outbound|src/standard_font.rs|a3690443da59d4b1"
+   ],
+   "archive": {
+    "build_scripts": {},
+    "files": 45,
+    "links": "",
+    "manifest": "7af220e566060b922842b2c39477c2145ef2db911ff0652c9d31e2f722da35fc",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "7280853684e279fa21a972f6d7da39df7a4833a055c27fa5af95412b721a6c08",
+    "vcs": {
+     "git": {
+      "sha1": "3edadef18b22fa36c9e836306beac99282fa1ff7"
+     },
+     "path_in_vcs": "hayro-font"
+    }
+   },
+   "crates_io": {
+    "checksum": "7280853684e279fa21a972f6d7da39df7a4833a055c27fa5af95412b721a6c08",
+    "crate_size": 336710,
+    "created_at": "2026-12-07T20:30:12.43016Z",
+    "description": "A crate for parsing the fonts of PDF files.",
+    "license": "Apache-2.0 OR MIT",
+    "published_by": "LaurenzV",
+    "repository": "https://github.com/LaurenzV/hayro",
+    "rust_version": "1.92"
+   },
+   "name": "hayro-font",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "PDF/graphics pure-Rust renderer stack (hayro 0.10.0 family, linebender vello, fontations); grep of src for process/network/env/fs-write: only debug-only PNG dumps in vello_cpu (cfg debug_assertions+png, not enabled) and test env vars in pic-scale; include_bytes are font/data tables; no build scripts; SIMD/unsafe by nature. Input PDFs are untrusted: rendered in a worker with a time/memory budget."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [
+     "yara|capability_network_outbound|src/cid.rs|4f214a1632947047",
+     "yara|capability_network_outbound|src/lib.rs|dee760f20ebb1d9c",
+     "yara|capability_network_outbound|src/standard_font.rs|a3690443da59d4b1"
+    ],
+    "yara": [
+     "capability_network_outbound:capability_network_outbound src/cid.rs",
+     "capability_network_outbound:capability_network_outbound src/lib.rs",
+     "capability_network_outbound:capability_network_outbound src/standard_font.rs"
+    ]
+   },
+   "version": "0.6.0"
+  }
+ }
+}

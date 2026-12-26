@@ -1,0 +1,48 @@
+{
+ "name": "walkdir",
+ "versions": {
+  "2.5.1": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 21,
+    "links": "",
+    "manifest": "c4fbc8433f70498fd478e5415ced517d479e21323f2d5310482f30ac19af4cfc",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {
+     "compare": 1
+    },
+    "proc_macro": false,
+    "sha256": "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403",
+    "vcs": {
+     "git": {
+      "sha1": "c00aa730c3e58ebe9677052c5f123f80d53fc9ff"
+     },
+     "path_in_vcs": ""
+    }
+   },
+   "crates_io": {
+    "checksum": "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403",
+    "crate_size": 25486,
+    "created_at": "2026-11-21T03:06:27.622382Z",
+    "description": "Recursively walk a directory.",
+    "license": "Unlicense/MIT",
+    "published_by": "BurntSushi",
+    "repository": "https://github.com/BurntSushi/walkdir"
+   },
+   "name": "walkdir",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "2.5.1"
+  }
+ }
+}
