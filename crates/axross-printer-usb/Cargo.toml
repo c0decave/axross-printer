@@ -12,5 +12,6 @@ authors.workspace = true
 axross-printer-core.workspace = true
 log.workspace = true
 nusb = "=0.2.9"
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_System_IO"] }

@@ -237,9 +237,9 @@ name = "axross-printer-usb"
 version = "0.1.0"
 dependencies = [
  "axross-printer-core",
- "libc",
  "log",
  "nusb",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

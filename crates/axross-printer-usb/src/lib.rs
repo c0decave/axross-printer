@@ -1,1 +1,281 @@
-//! axross-printer: USB printers (Linux lp and nusb, Windows usbprint)
+//! axross-printer USB: find USB printers and send them a job, without the
+//! system print queue.
+//!
+//! - Linux: `/dev/usb/lp*` (the `usblp` driver; identity from sysfs) or
+//!   `nusb` with the kernel driver detached.
+//! - Windows: the `usbprint` device interface (`GUID_DEVINTERFACE_USBPRINT`),
+//!   opened like a file. UNVERIFIED on hardware.
+//! - macOS: `nusb` (IOKit). UNVERIFIED on hardware.
+//!
+//! A device write can block for ever on a stuck printer and cannot be
+//! interrupted, so it runs on its own thread and the caller waits with a
+//! deadline and a cancel token ([`send`]).
+#![deny(unsafe_op_in_unsafe_fn)]
+
+pub mod deviceid;
+pub mod lp;
+pub mod nusb_backend;
+#[cfg(windows)]
+pub mod windows;
+
+use axross_printer_core::{CancelToken, Deadline, Error, Language, PrinterUri, Result, Scheme};
+use std::io::Write;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+pub use deviceid::DeviceId;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// `/dev/usb/lpN` (Linux) or a `usbprint` device path (Windows).
+    DevicePath(String),
+    /// Opened through nusb: vendor, product, bus id and device address.
+    Nusb { vid: u16, pid: u16, bus: String, addr: u8, interface: u8 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsbPrinter {
+    pub make: String,
+    pub model: String,
+    pub serial: String,
+    /// The raw IEEE 1284 Device ID.
+    pub device_id: String,
+    /// Languages from the Device ID's `CMD:` field.
+    pub languages: Vec<Language>,
+    pub backend: Backend,
+}
+
+impl UsbPrinter {
+    /// `usb://Make/Model?serial=..` (plus the device node for lp devices).
+    pub fn uri(&self) -> PrinterUri {
+        PrinterUri {
+            scheme: Scheme::Usb,
+            host: self.make.clone(),
+            port: 0,
+            path: self.model.clone(),
+            serial: (!self.serial.is_empty()).then(|| self.serial.clone()),
+            device: match &self.backend {
+                Backend::DevicePath(p) => Some(p.clone()),
+                _ => None,
+            },
+        }
+    }
+
+    pub fn from_id(id: &DeviceId, serial: &str, backend: Backend) -> UsbPrinter {
+        UsbPrinter {
+            make: axross_printer_core::text::sanitize(&id.mfg, 60),
+            model: axross_printer_core::text::sanitize(&id.mdl, 80),
+            serial: axross_printer_core::text::sanitize(if id.sn.is_empty() { serial } else { &id.sn }, 60),
+            device_id: axross_printer_core::text::sanitize(&id.raw, 500),
+            languages: id.languages(),
+            backend,
+        }
+    }
+}
+
+/// All USB printers this machine can reach. Never blocks for long: the
+/// sysfs reads are local files and nusb's enumeration is a bus listing.
+pub fn list() -> Vec<UsbPrinter> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "linux")]
+    out.extend(lp::list(std::path::Path::new("/")));
+    #[cfg(windows)]
+    out.extend(windows::list());
+    // nusb finds the devices the lp driver does not hold (and all on macOS)
+    for p in nusb_backend::list() {
+        let dup = out.iter().any(|o| !o.serial.is_empty() && o.serial == p.serial && o.model == p.model);
+        if !dup {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Which saved/entered USB address is which printer now.
+pub fn find(uri: &PrinterUri) -> Result<UsbPrinter> {
+    if uri.scheme != Scheme::Usb {
+        return Err(Error::Usage("not a usb:// address".into()));
+    }
+    let all = list();
+    let by_serial = |p: &&UsbPrinter| uri.serial.as_ref().is_some_and(|s| *s == p.serial);
+    let by_model = |p: &&UsbPrinter| p.make.eq_ignore_ascii_case(&uri.host) && p.model.eq_ignore_ascii_case(&uri.path);
+    all.iter()
+        .find(|p| by_model(p) && (uri.serial.is_none() || by_serial(p)))
+        .or_else(|| all.iter().find(|p| uri.device.is_some() && matches!(&p.backend, Backend::DevicePath(d) if Some(d) == uri.device.as_ref())))
+        .cloned()
+        .ok_or_else(|| Error::Unreachable(format!("no USB printer {} {} is connected (or no permission: see docs/USB.md)", uri.host, uri.path)))
+}
+
+/// Run a blocking device write on its own thread; wait with a deadline and a
+/// cancel token. `make` opens the device (on that thread, so a blocking
+/// open cannot hang the caller either).
+pub fn write_budgeted(
+    make: impl FnOnce() -> Result<Box<dyn Write>> + Send + 'static,
+    data: Arc<Vec<u8>>,
+    deadline: Deadline,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(u64),
+) -> Result<u64> {
+    let done = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let written = Arc::new(AtomicU64::new(0));
+    let (tx, rx) = std::sync::mpsc::channel::<Result<()>>();
+    {
+        let (done, stop, written, data) = (done.clone(), stop.clone(), written.clone(), data.clone());
+        std::thread::Builder::new()
+            .name("usb-write".into())
+            .spawn(move || {
+                let r = (|| -> Result<()> {
+                    let mut w = make()?;
+                    for chunk in data.chunks(64 * 1024) {
+                        if stop.load(Ordering::SeqCst) {
+                            return Err(Error::Cancelled);
+                        }
+                        w.write_all(chunk).map_err(|e| Error::Unreachable(format!("USB write: {e}")))?;
+                        written.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+                    }
+                    w.flush().map_err(|e| Error::Unreachable(format!("USB write: {e}")))?;
+                    Ok(())
+                })();
+                done.store(true, Ordering::SeqCst);
+                let _ = tx.send(r);
+            })
+            .map_err(|e| Error::Local(e.to_string()))?;
+    }
+    let mut last_progress = 0;
+    // the printer may take a long time per page: only a stall of 90 s fails the job
+    let mut last_change = std::time::Instant::now();
+    loop {
+        let w = written.load(Ordering::SeqCst);
+        if w != last_progress {
+            last_progress = w;
+            last_change = std::time::Instant::now();
+            progress(w);
+        }
+        if cancel.is_cancelled() {
+            stop.store(true, Ordering::SeqCst);
+            return Err(Error::Cancelled);
+        }
+        if deadline.expired() || last_change.elapsed() > Duration::from_secs(90) {
+            stop.store(true, Ordering::SeqCst);
+            return Err(Error::Timeout("the USB printer does not take data".into()));
+        }
+        match rx.recv_timeout(deadline.slice(Duration::from_millis(50))) {
+            Ok(r) => {
+                r?;
+                progress(data.len() as u64);
+                return Ok(data.len() as u64);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return Err(Error::Unreachable("the USB writer stopped".into())),
+        }
+    }
+}
+
+/// Send one job to a USB printer.
+pub fn send(
+    printer: &UsbPrinter,
+    data: Arc<Vec<u8>>,
+    deadline: Deadline,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(u64),
+) -> Result<u64> {
+    let backend = printer.backend.clone();
+    write_budgeted(
+        move || match backend {
+            Backend::DevicePath(p) => {
+                let f = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&p)
+                    .map_err(|e| Error::Unreachable(format!("{p}: {e} (is the printer on, and may you write to it? see docs/USB.md)")))?;
+                Ok(Box::new(f) as Box<dyn Write>)
+            }
+            Backend::Nusb { vid, pid, bus, addr, interface } => nusb_backend::open_writer(vid, pid, &bus, addr, interface),
+        },
+        data,
+        deadline,
+        cancel,
+        progress,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    struct Slow(Arc<AtomicU64>);
+    impl Write for Slow {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(30));
+            self.0.fetch_add(b.len() as u64, Ordering::SeqCst);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct Stuck;
+    impl Write for Stuck {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            std::thread::sleep(Duration::from_secs(30));
+            Ok(0)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_normal_write_reports_progress() {
+        let sink = Arc::new(AtomicU64::new(0));
+        let s2 = sink.clone();
+        let data = Arc::new(vec![1u8; 300_000]);
+        let mut seen = Vec::new();
+        let n = write_budgeted(move || Ok(Box::new(Slow(s2)) as Box<dyn Write>), data, Deadline::after(Duration::from_secs(10)), &CancelToken::new(), &mut |p| seen.push(p)).unwrap();
+        assert_eq!(n, 300_000);
+        assert_eq!(sink.load(Ordering::SeqCst), 300_000);
+        assert_eq!(*seen.last().unwrap(), 300_000);
+    }
+
+    #[test]
+    fn a_stuck_device_times_out_in_time() {
+        let t = std::time::Instant::now();
+        let e = write_budgeted(|| Ok(Box::new(Stuck) as Box<dyn Write>), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(1)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+        assert!(matches!(e, Error::Timeout(_)));
+        assert!(t.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn cancel_works_and_open_errors_pass_through() {
+        let c = CancelToken::new();
+        let c2 = c.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            c2.cancel()
+        });
+        let t = std::time::Instant::now();
+        let e = write_budgeted(|| Ok(Box::new(Stuck) as Box<dyn Write>), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(20)), &c, &mut |_| {}).unwrap_err();
+        assert_eq!(e, Error::Cancelled);
+        assert!(t.elapsed() < Duration::from_secs(3));
+        let e = write_budgeted(|| Err(Error::Unreachable("no device".into())), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(5)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+        assert!(matches!(e, Error::Unreachable(_)));
+    }
+
+    #[test]
+    fn find_without_a_printer_is_a_clear_error() {
+        let u = PrinterUri::parse("usb://Nobody/Nothing%20999?serial=XYZ").unwrap();
+        let e = find(&u).unwrap_err();
+        assert!(matches!(e, Error::Unreachable(_)), "{e:?}");
+    }
+
+    #[test]
+    fn uri_of_a_printer() {
+        let id = DeviceId::parse("MFG:HP;MDL:LaserJet P1102;CMD:PCL,PJL,POSTSCRIPT;SN:ABC123;");
+        let p = UsbPrinter::from_id(&id, "", Backend::DevicePath("/dev/usb/lp0".into()));
+        assert_eq!(p.uri().to_string(), "usb://HP/LaserJet%20P1102?serial=ABC123&path=/dev/usb/lp0");
+        assert_eq!(p.languages, vec![Language::Pcl, Language::PostScript]);
+    }
+}
