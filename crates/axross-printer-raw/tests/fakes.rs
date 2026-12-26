@@ -129,9 +129,10 @@ fn lpd_refusal_and_stall() {
         lpd::send_lpd(&uri, b"x", "j", "u", Deadline::after(Duration::from_secs(2)), &CancelToken::new()).unwrap_err();
     assert!(matches!(e, Error::Timeout(_)), "{e:?}");
     assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(PrinterUri::parse("lpd://127.0.0.1:1/").is_err(), "an LPD address needs a queue");
     assert!(
         lpd::send_lpd(
-            &PrinterUri::parse("lpd://127.0.0.1:1/").unwrap(),
+            &PrinterUri::parse("lpd://127.0.0.1:1/q").unwrap(),
             b"x",
             "j",
             "u",
@@ -140,4 +141,42 @@ fn lpd_refusal_and_stall() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn lpd_never_prints_twice_after_the_data_file() {
+    // the whole data file arrived, the last ack was lost: the old code saw
+    // "closed" and sent the job again from a reserved port
+    let f = FakeLpd::start();
+    f.state.lock().unwrap().close_before_final_ack = true;
+    let uri = PrinterUri::parse(&f.uri("raw")).unwrap();
+    let e = lpd::send_lpd(&uri, b"job data", "j", "u", Deadline::after(Duration::from_secs(5)), &CancelToken::new())
+        .unwrap_err();
+    assert!(matches!(e, Error::Unreachable(_) | Error::Timeout(_)), "{e:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    let st = f.state.lock().unwrap();
+    assert_eq!(st.connections, 1, "no second try after the data file");
+    assert_eq!(st.data_files, 1, "the job went over exactly once");
+}
+
+#[test]
+fn lpd_retries_only_before_the_data_file() {
+    let f = FakeLpd::start();
+    f.state.lock().unwrap().close_at_start = true;
+    let uri = PrinterUri::parse(&f.uri("raw")).unwrap();
+    let _ = lpd::send_lpd(&uri, b"job data", "j", "u", Deadline::after(Duration::from_secs(8)), &CancelToken::new());
+    std::thread::sleep(Duration::from_millis(300));
+    let st = f.state.lock().unwrap();
+    // a second try from a reserved port is made when this process may bind
+    // one (root); never more than one retry, and never any data file
+    assert!((1..=2).contains(&st.connections), "{}", st.connections);
+    assert_eq!(st.data_files, 0);
+}
+
+#[test]
+fn lpd_status_checks_the_queue_name() {
+    let mut u = PrinterUri::parse("lpd://127.0.0.1:9/q").unwrap();
+    u.path = "q\n\x05evil".into();
+    let e = lpd::queue_status(&u, Deadline::after(Duration::from_secs(2)), &CancelToken::new()).unwrap_err();
+    assert!(matches!(e, Error::Usage(_)), "{e:?}");
 }

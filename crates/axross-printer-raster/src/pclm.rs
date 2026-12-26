@@ -66,6 +66,42 @@ pub fn run_length(data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// PWG 5102.4 / the PCLm specification: the first line is the PDF header
+/// (`%PDF-1.7`), the second line identifies the profile (`%PCLm 1.0`). The
+/// writer's own header (PDF line plus a binary-marker comment) is replaced by
+/// these two lines, and every absolute offset of the file (the entries of the
+/// cross-reference table, `startxref`) moves with it.
+fn pclm_header(bytes: Vec<u8>) -> Result<Vec<u8>> {
+    const NEW: &[u8] = b"%PDF-1.7\n%PCLm 1.0\n";
+    // the header ends where the first object begins (objects are written in
+    // the order they were added, not in numerical order)
+    let at = bytes.windows(6).position(|w| w == b" 0 obj").ok_or("no object")?;
+    let first = bytes[..at].iter().rposition(|&b| b == b'\n').ok_or("no header")? + 1;
+    let delta = NEW.len() as i64 - first as i64;
+    let xref = bytes.windows(6).rposition(|w| w == b"\nxref\n").ok_or("no cross-reference table")? + 1;
+    let start = bytes.windows(10).rposition(|w| w == b"startxref\n").ok_or("no startxref")?;
+    let mut out = Vec::with_capacity(bytes.len() + 16);
+    out.extend_from_slice(NEW);
+    out.extend_from_slice(&bytes[first..xref]);
+    // the table: `0000000015 00000 n \n` entries move, the free entry stays
+    let table = String::from_utf8_lossy(&bytes[xref..start]).into_owned();
+    for line in table.split_inclusive('\n') {
+        let b = line.as_bytes();
+        if b.len() == 20 && b[10] == b' ' && b[16] == b' ' && b[17] == b'n' {
+            let off: i64 = line[..10].trim().parse().map_err(|_| "bad xref entry".to_string())?;
+            out.extend_from_slice(format!("{:010}{}", off + delta, &line[10..]).as_bytes());
+        } else {
+            out.extend_from_slice(b);
+        }
+    }
+    let tail = String::from_utf8_lossy(&bytes[start..]).into_owned();
+    let (head, rest) = tail.split_once('\n').ok_or("bad startxref")?;
+    let (num, rest) = rest.split_once('\n').ok_or("bad startxref")?;
+    let off: i64 = num.trim().parse().map_err(|_| "bad startxref offset".to_string())?;
+    out.extend_from_slice(format!("{head}\n{}\n{rest}", off + delta).as_bytes());
+    Ok(out)
+}
+
 pub fn write_pclm<W: Write>(
     w: &mut W,
     job: &JobSpec,
@@ -160,11 +196,7 @@ pub fn write_pclm<W: Write>(
     }
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree).kids(page_refs.iter().copied()).count(page_refs.len() as i32);
-    let mut bytes = pdf.finish();
-    // PCLm identifies itself in the first line
-    if bytes.starts_with(b"%PDF-1.7") {
-        bytes.splice(0..8, b"%PCLm 1.0".iter().copied());
-    }
+    let bytes = pclm_header(pdf.finish())?;
     w.write_all(&bytes).map_err(|e| e.to_string())
 }
 
@@ -227,7 +259,13 @@ mod tests {
                 &PclmOptions { strip_height: 16, compression: comp, jpeg_quality: 80 },
             )
             .unwrap();
-            assert!(out.starts_with(b"%PCLm 1.0\n"), "{:?}", &out[..12]);
+            assert!(out.starts_with(b"%PDF-1.7\n%PCLm 1.0\n"), "{:?}", &out[..30]);
+            assert!(
+                out[20..].starts_with(b"3 0 obj")
+                    || out[20..].starts_with(b"4 0 obj")
+                    || out[20..].windows(6).take(40).any(|w| w == b" 0 obj")
+            );
+            check_xref(&out);
             let s = String::from_utf8_lossy(&out);
             assert_eq!(
                 s.matches("/Type /Page\n").count()
@@ -246,6 +284,26 @@ mod tests {
             assert!(s.contains("/Image0 Do") && s.contains("/Image2 Do"));
             assert!(s.contains("/MediaBox [0 0 595 842]"));
             assert!(s.contains("0.24 0 0 0.24 0 0 cm"), "72/300 scale");
+        }
+    }
+
+    /// Every in-use entry of the cross-reference table points at `N 0 obj`,
+    /// and `startxref` points at the table.
+    fn check_xref(pdf: &[u8]) {
+        let find_last = |n: &[u8]| pdf.windows(n.len()).rposition(|w| w == n).unwrap();
+        let sx = find_last(b"startxref\n");
+        let tail = std::str::from_utf8(&pdf[sx + 10..]).unwrap();
+        let off: usize = tail.lines().next().unwrap().trim().parse().unwrap();
+        assert_eq!(&pdf[off..off + 5], b"xref\n", "startxref");
+        let table = std::str::from_utf8(&pdf[off + 5..sx]).unwrap();
+        let mut lines = table.lines();
+        let n: usize = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        for (num, line) in lines.take(n).enumerate() {
+            if line.ends_with(" n") || line.ends_with(" n ") {
+                let o: usize = line[..10].parse().unwrap_or_else(|_| panic!("{line:?}"));
+                let want = format!("{num} 0 obj");
+                assert_eq!(&pdf[o..o + want.len()], want.as_bytes(), "object {num} at {o}");
+            }
         }
     }
 

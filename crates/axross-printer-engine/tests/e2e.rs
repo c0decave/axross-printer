@@ -322,7 +322,10 @@ fn jobs_and_cancel_through_the_engine() {
 fn raw_printer_info_probes_languages_without_guessing() {
     let e = env("probe");
     let f = Fake9100::start();
-    e.save("rp", &f.uri(), |p| p.snmp = false);
+    e.save("rp", &f.uri(), |p| {
+        p.snmp = false;
+        p.pjl = true;
+    });
     let spec = resolve(&e.store, "rp").unwrap();
     let info = printer_info(&spec, &e.ctx).unwrap();
     // the fake answers INFO CONFIG with LANGUAGES=PCL PCLXL POSTSCRIPT
@@ -424,4 +427,123 @@ fn dry_planning_and_preview() {
     assert_eq!(total, 3);
     assert_eq!((page.width, page.height), (212, 300));
     assert!(page.data.as_chunks::<3>().0.iter().any(|c| c[2] > 180 && c[0] < 90));
+}
+
+#[test]
+fn status_polling_sends_pjl_only_when_the_profile_says_pjl() {
+    let e = env("pjl-gate");
+    let f = Fake9100::start();
+    e.save("nopjl", &f.uri(), |p| p.snmp = false);
+    let spec = resolve(&e.store, "nopjl").unwrap();
+    for _ in 0..3 {
+        printer_status(&spec, &e.ctx).unwrap();
+    }
+    printer_info(&spec, &e.ctx).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(f.state.lock().unwrap().pjl_connections, 0, "no PJL text for a printer without the pjl flag");
+    // an explicit probe by the user (add, info) does ask, to learn what the printer speaks
+    let probed = axross_printer_engine::probe_printer(&spec, &e.ctx).unwrap();
+    assert!(probed.languages.iter().any(|(_, s)| *s == "pjl"));
+    assert!(f.state.lock().unwrap().pjl_connections >= 1);
+    f.state.lock().unwrap().pjl_connections = 0;
+    // with the flag, the query is made
+    e.save("withpjl", &f.uri(), |p| {
+        p.snmp = false;
+        p.pjl = true;
+    });
+    let spec = resolve(&e.store, "withpjl").unwrap();
+    let st = printer_status(&spec, &e.ctx).unwrap();
+    assert_eq!(st.message, "Ready");
+    assert!(f.state.lock().unwrap().pjl_connections >= 1);
+}
+
+fn raw_xl(e: &Env, name: &str) -> axross_printer_engine::PrinterSpec {
+    e.save(name, "socket://127.0.0.1:9", |p| {
+        p.language = Some(Language::Pclxl);
+        p.snmp = false;
+    });
+    resolve(&e.store, name).unwrap()
+}
+
+#[test]
+fn a_job_has_one_budget_for_pages_time_and_output() {
+    let e = env("budgets");
+    let spec = raw_xl(&e, "xl");
+    let path = e.file("many.pdf", &sample_pdf(30));
+    let mut o = JobOptions { dpi: Some(150), ..Default::default() };
+    o.format = Some(Language::Pclxl);
+    // the page count of the whole job
+    let mut ctx = e.ctx.clone();
+    ctx.max_pages = 5;
+    let err = run::prepare(&spec, None, &path, &o, &ctx, &mut no_events).err().unwrap();
+    assert!(
+        matches!(&err, Error::Conversion(m) if m.contains("30 pages selected") && m.contains("limit of 5")),
+        "{err:?}"
+    );
+    // ... and a page range brings it under the limit
+    let mut o5 = o.clone();
+    o5.ranges = PageRanges::parse("1-5").unwrap();
+    let p = run::prepare(&spec, None, &path, &o5, &ctx, &mut no_events).unwrap();
+    assert_eq!(p.pages, 5);
+    // the total output of the job
+    let mut ctx = e.ctx.clone();
+    ctx.max_output = 3000;
+    let err = run::prepare(&spec, None, &path, &o, &ctx, &mut no_events).err().unwrap();
+    assert!(matches!(&err, Error::Conversion(m) if m.contains("encoded job is larger")), "{err:?}");
+    // one deadline for the whole job, not one per page
+    let mut ctx = e.ctx.clone();
+    ctx.job_budget = Duration::ZERO;
+    let t = Instant::now();
+    let err = run::prepare(&spec, None, &path, &o, &ctx, &mut no_events).err().unwrap();
+    assert!(matches!(err, Error::Timeout(_)), "{err:?}");
+    assert!(t.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_pdf_with_printer_control_is_refused_in_passthrough_too() {
+    let e = env("pdf-uel");
+    let f = FakeIpp::start(false);
+    e.save("laser", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "laser").unwrap();
+    // a PDF that carries a PJL file-system command after its end
+    let mut evil = sample_pdf(1);
+    evil.extend_from_slice(b"\n\x1b%-12345X@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n");
+    let path = e.file("evil.pdf", &evil);
+    let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    assert!(matches!(&err, Error::Conversion(m) if m.contains("refused") && m.contains("heuristic")), "{err:?}");
+    assert!(f.jobs().is_empty());
+    // the explicit override sends it
+    let mut ctx = e.ctx.clone();
+    ctx.allow_printer_control = true;
+    print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut no_events).unwrap();
+    assert_eq!(f.jobs().len(), 1);
+    // a normal PDF is not slowed down or refused
+    let ok = e.file("ok.pdf", &sample_pdf(2));
+    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+}
+
+#[test]
+fn the_review_bypasses_are_refused_end_to_end() {
+    let e = env("bypass");
+    let f = Fake9100::start();
+    e.save("ps", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "ps").unwrap();
+    let mut pcl_then_ps = b"\x1bE".to_vec();
+    pcl_then_ps.extend(std::iter::repeat_n(b'.', 6000));
+    pcl_then_ps
+        .extend_from_slice(b"\x1b%-12345X@PJL ENTER LANGUAGE=POSTSCRIPT\r\n%!PS\n<< /Password 0 >> setsystemparams\n");
+    for (name, data) in [
+        ("hex.ps", b"%!PS\n<7365747379737465 6d706172616d73> cvn cvx exec\n".to_vec()),
+        ("filter.ps", b"%!PS\ncurrentfile /ASCIIHexDecode filter cvx exec\n7365>\n".to_vec()),
+        ("late.prn", pcl_then_ps),
+        ("pass.ps", b"%!PS\n(x) setpassword\n".to_vec()),
+    ] {
+        let path = e.file(name, &data);
+        let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+        assert!(matches!(&err, Error::Conversion(m) if m.contains("refused")), "{name}: {err:?}");
+    }
+    assert!(f.jobs().is_empty());
 }

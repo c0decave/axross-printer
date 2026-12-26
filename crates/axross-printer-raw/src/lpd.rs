@@ -44,6 +44,12 @@ fn connect_privileged(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken
         *addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).ok_or_else(|| Error::Unreachable("no address".into()))?;
     let mut denied = false;
     for port in (721..=731).rev() {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if deadline.expired() {
+            return Err(Error::Timeout("connecting from a reserved source port".into()));
+        }
         let domain = if addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
         let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None).map_err(Error::from)?;
         let local: SocketAddr =
@@ -79,21 +85,60 @@ pub fn send_lpd(
     deadline: Deadline,
     cancel: &CancelToken,
 ) -> Result<()> {
-    if uri.path.is_empty() || uri.path.len() > 64 || uri.path.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err(Error::Usage("an LPD queue name is needed: lpd://host/queue".into()));
-    }
-    match attempt(uri, data, job_name, user, deadline, cancel, false) {
-        Err(Error::Unreachable(m))
-            if !cancel.is_cancelled()
-                && (m.contains("reset") || m.contains("closed") || m.contains("Broken") || m.contains("eof")) =>
-        {
-            log::info!("LPD printer closed the first try ({m}); trying a reserved source port");
-            attempt(uri, data, job_name, user, deadline, cancel, true)
+    check_queue(uri)?;
+    let mut phase = Phase::Connect;
+    match attempt(uri, data, job_name, user, deadline, cancel, false, &mut phase) {
+        Err(e) if may_retry(phase, &e, cancel) => {
+            log::info!("LPD printer closed the first try ({e}); trying a reserved source port");
+            let mut phase2 = Phase::Connect;
+            attempt(uri, data, job_name, user, deadline, cancel, true, &mut phase2)
         }
         r => r,
     }
 }
 
+/// How far a try got. The retry from a reserved source port is only allowed
+/// before the data file was announced.
+///
+/// Why that is safe: in RFC 1179 a job exists for the printer once its data
+/// file has been received completely (a control file alone prints nothing and
+/// is dropped by every daemon when the connection ends). Up to the moment we
+/// send the data file's subcommand (`\x03 count name`) the printer has
+/// received at most the queue name and a control file, so a second try cannot
+/// print a second copy. From the data file header on, a failure may have come
+/// after the printer took the whole file (a lost last ack), and the user has
+/// to decide to send again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Connect,
+    Control,
+    Data,
+}
+
+/// The retry policy: only a closed or reset connection, only before the data
+/// file, never after a cancel or a refusal (a nack means the queue name is
+/// wrong: another source port will not change it).
+pub fn may_retry(phase: Phase, e: &Error, cancel: &CancelToken) -> bool {
+    phase != Phase::Data && !cancel.is_cancelled() && matches!(e, Error::Unreachable(_))
+}
+
+/// An LPD queue name: printable ASCII without spaces, slashes or control
+/// characters, at most 64 bytes (RFC 1179 allows no more in a command line
+/// than a name without whitespace).
+pub fn valid_queue(q: &str) -> bool {
+    axross_printer_core::uri::valid_queue_name(q)
+}
+
+fn check_queue(uri: &PrinterUri) -> Result<()> {
+    if !valid_queue(&uri.path) {
+        return Err(Error::Usage(
+            "an LPD queue name is needed: lpd://host/queue (letters, digits and . _ - only)".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn attempt(
     uri: &PrinterUri,
     data: &[u8],
@@ -102,6 +147,7 @@ fn attempt(
     deadline: Deadline,
     cancel: &CancelToken,
     privileged: bool,
+    phase: &mut Phase,
 ) -> Result<()> {
     let sock = if privileged {
         connect_privileged(uri, deadline, cancel)?
@@ -116,12 +162,14 @@ fn attempt(
     let io = |e: std::io::Error| net::map_io(e, "sending to the printer");
     s.write_all(format!("\x02{}\n", uri.path).as_bytes()).map_err(io)?;
     ack(&mut s, "the queue")?;
+    *phase = Phase::Control;
     let ctl = control_file(&host, &clean(user, 31), &clean(job_name, 99), &df);
     s.write_all(format!("\x02{} {cf}\n", ctl.len()).as_bytes()).map_err(io)?;
     ack(&mut s, "the control file header")?;
     s.write_all(ctl.as_bytes()).map_err(io)?;
     s.write_all(&[0]).map_err(io)?;
     ack(&mut s, "the control file")?;
+    *phase = Phase::Data;
     s.write_all(format!("\x03{} {df}\n", data.len()).as_bytes()).map_err(io)?;
     ack(&mut s, "the data file header")?;
     s.write_all(data).map_err(io)?;
@@ -132,6 +180,7 @@ fn attempt(
 
 /// Short queue state (`\x03`), read-only. The answer is plain text, capped.
 pub fn queue_status(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken) -> Result<String> {
+    check_queue(uri)?;
     let sock = net::connect(&uri.host, uri.port, deadline, cancel)?;
     let mut s = TimedStream::new(sock, deadline, cancel.clone());
     s.idle = Some(Duration::from_secs(5));
@@ -144,6 +193,30 @@ pub fn queue_status(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_policy() {
+        let c = CancelToken::new();
+        let closed = Error::Unreachable("connection closed".into());
+        assert!(may_retry(Phase::Connect, &closed, &c));
+        assert!(may_retry(Phase::Control, &closed, &c));
+        // the data file was announced: the printer may have the whole job
+        assert!(!may_retry(Phase::Data, &closed, &c));
+        assert!(!may_retry(Phase::Data, &Error::Unreachable("reset".into()), &c));
+        let nack = Error::Rejected { status: "lpd-nack-1".into(), message: "x".into() };
+        assert!(!may_retry(Phase::Connect, &nack, &c));
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        assert!(!may_retry(Phase::Connect, &closed, &cancelled));
+    }
+
+    #[test]
+    fn queue_names() {
+        assert!(valid_queue("raw") && valid_queue("lp0") && valid_queue("PASSTHRU.1"));
+        for bad in ["", "a b", "a\nb", "a\x05b", "../x", "q/x", "é", &"x".repeat(65)] {
+            assert!(!valid_queue(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn control_file_shape() {

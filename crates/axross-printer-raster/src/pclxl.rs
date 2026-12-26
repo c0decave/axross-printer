@@ -50,6 +50,7 @@ const A_BLOCK_HEIGHT: u8 = 0x63;
 const A_COLOR_MAPPING: u8 = 0x64;
 const A_COMPRESS: u8 = 0x65;
 const A_DEST_SIZE: u8 = 0x67;
+const A_PAD_BYTES_MULTIPLE: u8 = 0x6e;
 const A_SRC_HEIGHT: u8 = 0x6b;
 const A_SRC_WIDTH: u8 = 0x6c;
 const A_START_LINE: u8 = 0x6d;
@@ -166,6 +167,8 @@ pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<
             uint16(&mut o, A_START_LINE, y as u16);
             uint16(&mut o, A_BLOCK_HEIGHT, n as u16);
             ubyte(&mut o, A_COMPRESS, 0);
+            // rows are padded to 4 bytes: said, not left to the default
+            ubyte(&mut o, A_PAD_BYTES_MULTIPLE, 4);
             o.push(READ_IMAGE);
             if block.len() < 256 {
                 o.extend_from_slice(&[EMBED_LEN8, block.len() as u8]);

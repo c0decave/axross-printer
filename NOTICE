@@ -1,0 +1,14 @@
+axross-printer
+Copyright the axross-printer authors. Licensed under the Apache License 2.0
+(see LICENSE).
+
+Bundled third-party fonts (the default fonts of egui, shown in the window of
+axross-printer-gui): Ubuntu-Light (Ubuntu Font Licence 1.0, Copyright
+Canonical Ltd.), Noto Emoji (SIL Open Font License 1.1, Copyright Google Inc.),
+Hack Regular (MIT, Copyright 2018 Source Foundry Authors; DejaVu public domain;
+Bitstream Vera License, Copyright 2003 Bitstream Inc.) and emoji-icon-font
+(MIT, Copyright 2014 John Slegers). The licence texts are in LICENSE-FONTS.txt.
+Fonts under the OFL and the Ubuntu Font Licence stay under those licences when
+redistributed; they are not part of the Apache-2.0 licensed work.
+
+Dependencies are listed with their licences in security/cargo_baseline.

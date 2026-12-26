@@ -24,6 +24,10 @@ pub struct Ctx {
     /// `--allow-printer-control`: passthrough files may carry PJL/PS control.
     pub allow_printer_control: bool,
     pub snmp_community: String,
+    /// Most bytes of encoded output one job may produce (rendered jobs).
+    pub max_output: u64,
+    /// Most pages one rendered job may have.
+    pub max_pages: usize,
 }
 
 /// A store path (the `Store` itself holds only a path, but is not `Clone`).
@@ -48,6 +52,8 @@ impl Ctx {
             auth: None,
             allow_printer_control: false,
             snmp_community: "public".into(),
+            max_output: 1 << 30,
+            max_pages: 2000,
         }
     }
 
@@ -112,7 +118,11 @@ impl PrinterSpec {
         let (c, to_pin) = self.ipp_client(ctx)?;
         let r = f(&c)?;
         if let Some(fp) = to_pin {
-            ctx.store().set_pin(&self.uri.authority(), &fp)?;
+            // the job went through: failing to write the pin must not make the
+            // caller print it again; the next job asks for trust once more
+            if let Err(e) = ctx.store().set_pin(&self.uri.authority(), &fp) {
+                log::warn!("the certificate was accepted but could not be saved: {e}");
+            }
         }
         Ok(r)
     }

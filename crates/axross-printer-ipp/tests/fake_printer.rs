@@ -42,7 +42,7 @@ fn print_list_cancel() {
             attrs,
             "application/pdf",
             "test.pdf",
-            Box::new(std::io::Cursor::new(pdf.clone())),
+            &reader_of(pdf.clone()),
             Some(pdf.len() as u64),
             Deadline::after(Duration::from_secs(5)),
         )
@@ -72,12 +72,115 @@ fn streamed_chunked_document() {
         vec![],
         "application/pdf",
         "chunked",
-        Box::new(std::io::Cursor::new(pdf.clone())),
+        &reader_of(pdf.clone()),
         None,
         Deadline::after(Duration::from_secs(5)),
     )
     .unwrap();
     assert_eq!(f.jobs()[0].data, pdf);
+}
+
+fn reader_of(data: Vec<u8>) -> impl Fn() -> Box<dyn std::io::Read + Send> + Send + Sync {
+    move || Box::new(std::io::Cursor::new(data.clone()))
+}
+
+#[test]
+fn print_job_retried_with_ipp_1_1_resends_the_document() {
+    // no Validate-Job first: the Print-Job itself gets "version not supported"
+    let f = FakeIpp::start(false);
+    f.state.lock().unwrap().only_v11 = true;
+    let c = client(&f, TrustMode::Pinned(None));
+    let pdf = sample_pdf(3);
+    let id = c
+        .print_job(
+            vec![],
+            "application/pdf",
+            "retry.pdf",
+            &reader_of(pdf.clone()),
+            Some(pdf.len() as u64),
+            Deadline::after(Duration::from_secs(5)),
+        )
+        .unwrap();
+    assert_eq!(id, 1);
+    let v = f.state.lock().unwrap().versions.clone();
+    assert_eq!(v, vec![(2, 0), (1, 1)]);
+    let jobs = f.jobs();
+    assert_eq!(jobs.len(), 1, "one job, not two");
+    assert_eq!(jobs[0].data, pdf, "the document came with the retry");
+    // chunked (unknown length) as well
+    let g = FakeIpp::start(false);
+    g.state.lock().unwrap().only_v11 = true;
+    client(&g, TrustMode::Pinned(None))
+        .print_job(
+            vec![],
+            "application/pdf",
+            "retry2.pdf",
+            &reader_of(pdf.clone()),
+            None,
+            Deadline::after(Duration::from_secs(5)),
+        )
+        .unwrap();
+    assert_eq!(g.jobs()[0].data, pdf);
+}
+
+#[test]
+fn ipv6_host_header_has_brackets() {
+    use axross_printer_ipp::host_header;
+    let h = |s: &str| host_header(&PrinterUri::parse(s).unwrap());
+    assert_eq!(h("ipp://[2001:db8::1]/ipp/print"), "[2001:db8::1]");
+    assert_eq!(h("ipps://[fd00::5]:8631/x"), "[fd00::5]:8631");
+    assert_eq!(h("ipp://10.0.0.5/ipp/print"), "10.0.0.5");
+    assert_eq!(h("ipp://10.0.0.5:8631/ipp/print"), "10.0.0.5:8631");
+    assert_eq!(h("ipp://printer.local/ipp/print"), "printer.local");
+    // on the wire, against an IPv6 listener (skipped where the host has no ::1)
+    let Ok(l) = std::net::TcpListener::bind("[::1]:0") else { return };
+    let port = l.local_addr().unwrap().port();
+    let t = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let (mut s, _) = l.accept().unwrap();
+        let mut buf = vec![0u8; 4096];
+        let mut n = 0;
+        while !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+            let k = s.read(&mut buf[n..]).unwrap();
+            if k == 0 {
+                break;
+            }
+            n += k;
+        }
+        let _ = s.write_all(b"HTTP/1.1 500 no\r\nContent-Length: 0\r\n\r\n");
+        String::from_utf8_lossy(&buf[..n]).to_string()
+    });
+    let c = IppClient::new(
+        PrinterUri::parse(&format!("ipp://[::1]:{port}/ipp/print")).unwrap(),
+        TrustMode::Pinned(None),
+        true,
+    )
+    .unwrap();
+    let _ = c.status();
+    let head = t.join().unwrap();
+    assert!(head.contains(&format!("\r\nHost: [::1]:{port}\r\n")), "{head}");
+}
+
+#[test]
+fn long_job_names_are_cut_at_255_bytes_on_a_character_boundary() {
+    let f = FakeIpp::start(false);
+    let c = client(&f, TrustMode::Pinned(None));
+    let pdf = sample_pdf(1);
+    for name in ["日本語".repeat(100), "😀".repeat(100), "n".repeat(1000)] {
+        c.print_job(
+            vec![],
+            "application/pdf",
+            &name,
+            &reader_of(pdf.clone()),
+            None,
+            Deadline::after(Duration::from_secs(5)),
+        )
+        .unwrap();
+    }
+    for j in f.jobs() {
+        assert!(j.name.len() <= 255, "{} bytes", j.name.len());
+        assert!(j.name.ends_with('…'));
+    }
 }
 
 #[test]
@@ -144,6 +247,34 @@ fn tls_first_use_unknown_then_accept_then_pinned_then_changed() {
     assert_eq!(e_code(&client(&g, TrustMode::Pinned(Some(fp))).status().unwrap_err()), 5);
     // insecure accepts anything
     client(&g, TrustMode::Insecure).status().unwrap();
+}
+
+#[test]
+fn pinned_certificate_replayed_without_its_key_is_a_handshake_failure_not_unknown() {
+    // the server presents CERT1 (the pinned one) but signs with KEY2
+    let f = FakeIpp::start_replaying(CERT1, KEY2);
+    let fp = sha_hex(CERT1);
+    for mode in [TrustMode::Pinned(Some(fp.clone())), TrustMode::Accept(fp.clone())] {
+        let e = client(&f, mode).status().unwrap_err();
+        match &e {
+            Error::Unreachable(m) => {
+                assert!(m.contains("certificate matches"), "{m}");
+                assert!(m.contains("handshake failed"), "{m}");
+            }
+            o => panic!("expected a handshake failure, got {o:?}"),
+        }
+        // never an offer to trust the same pin again
+        assert!(!matches!(e, Error::Trust(_)));
+    }
+    assert_eq!(f.state.lock().unwrap().requests, 0);
+}
+
+#[test]
+fn a_different_key_under_the_same_name_is_a_changed_certificate() {
+    // another certificate (and key) at the address of the pinned printer
+    let g = FakeIpp::start_with(true, CERT2, KEY2);
+    let e = client(&g, TrustMode::Pinned(Some(sha_hex(CERT1)))).status().unwrap_err();
+    assert!(matches!(e, Error::Trust(TrustError::Changed { .. })), "{e:?}");
 }
 
 fn e_code(e: &Error) -> i32 {
@@ -245,4 +376,14 @@ fn black_hole_address_returns_within_the_budget() {
     let t = Instant::now();
     assert!(c.status().is_err());
     assert!(t.elapsed() < Duration::from_secs(4), "took {:?}", t.elapsed());
+}
+
+#[test]
+fn a_password_is_never_sent_without_a_checked_certificate() {
+    let f = FakeIpp::start(true);
+    let mut c = client(&f, TrustMode::Insecure);
+    c.auth = Some(("user".into(), "secret".into()));
+    let e = c.status().unwrap_err();
+    assert!(matches!(&e, Error::Usage(m) if m.contains("insecure-tls")), "{e:?}");
+    assert_eq!(f.state.lock().unwrap().requests, 0);
 }

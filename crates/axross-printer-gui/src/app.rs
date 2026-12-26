@@ -131,6 +131,12 @@ pub struct App {
     pub print: Option<PrintDialog>,
     pub add: Option<AddDialog>,
     pub trust: Option<TrustDialog>,
+    /// The About window is open.
+    pub about: bool,
+    /// Certificate questions that arrived while one was open: asked in turn,
+    /// each with its own retry (a job is never left waiting for a question
+    /// that was dropped).
+    pub trust_queue: std::collections::VecDeque<TrustDialog>,
     pub toast: Option<(bool, String, Instant)>,
     pub history: Vec<Entry>,
     pub show_history: bool,
@@ -161,6 +167,8 @@ impl App {
             print: None,
             add: None,
             trust: None,
+            about: false,
+            trust_queue: std::collections::VecDeque::new(),
             toast: None,
             history: Vec::new(),
             show_history: false,
@@ -223,45 +231,75 @@ impl App {
 
     /// A certificate question from any answer opens the dialog; everything
     /// else is shown as a message.
-    fn failure(&mut self, e: Error, retry: Retry, what: &str) {
-        if matches!(e, Error::Trust(_)) && self.trust.is_some() {
-            // one question at a time
+    pub(crate) fn failure(&mut self, e: Error, retry: Retry, what: &str) {
+        let dialog = match e {
+            Error::Trust(TrustError::Unknown(cert)) => TrustDialog { cert: *cert, old: None, confirmed: false, retry },
+            Error::Trust(TrustError::Changed { old_sha256, new }) => {
+                TrustDialog { cert: *new, old: Some(old_sha256), confirmed: false, retry }
+            }
+            Error::Cancelled => return,
+            e => {
+                self.say(false, format!("{what}: {e}"));
+                return;
+            }
+        };
+        if self.trust.is_none() {
+            self.trust = Some(dialog);
             return;
         }
-        match e {
-            Error::Trust(TrustError::Unknown(cert)) => {
-                self.trust = Some(TrustDialog { cert: *cert, old: None, confirmed: false, retry });
+        // one question at a time: the others wait their turn. The same
+        // question for the same kind of background refresh is not asked twice;
+        // a job (or anything the user started) always gets its turn.
+        let background = matches!(dialog.retry, Retry::Info(_) | Retry::Jobs(_));
+        let same = |d: &TrustDialog| {
+            d.cert.sha256 == dialog.cert.sha256
+                && std::mem::discriminant(&d.retry) == std::mem::discriminant(&dialog.retry)
+        };
+        if background && (self.trust.as_ref().is_some_and(same) || self.trust_queue.iter().any(same)) {
+            // the next refresh asks again if the answer was "no"
+            self.release(&dialog.retry, "the printer's certificate is waiting for your answer");
+            return;
+        }
+        if self.trust_queue.len() >= 16 {
+            self.release(&dialog.retry, "too many certificate questions are waiting: answer them, then try again");
+            return;
+        }
+        self.trust_queue.push_back(dialog);
+    }
+
+    /// A request that will not be retried: stop its spinner and say why and
+    /// what to do next.
+    fn release(&mut self, retry: &Retry, why: &str) {
+        match retry {
+            Retry::Print(_) => {
+                if let Some(p) = self.print.as_mut() {
+                    p.job = None;
+                    p.fraction = None;
+                    p.error = Some(format!("{why}. Print again after answering the question."));
+                }
             }
-            Error::Trust(TrustError::Changed { old_sha256, new }) => {
-                self.trust = Some(TrustDialog { cert: *new, old: Some(old_sha256), confirmed: false, retry });
+            Retry::Probe { .. } => {
+                if let Some(a) = self.add.as_mut() {
+                    a.probing = false;
+                    a.error = Some(format!("{why}. Press Check again after answering the question."));
+                }
             }
-            Error::Cancelled => {}
-            e => self.say(false, format!("{what}: {e}")),
+            Retry::Info(n) => {
+                if let Some(r) = self.row_mut(n) {
+                    r.loading = false;
+                    r.error = Some(why.to_string());
+                }
+            }
+            Retry::Jobs(_) => {}
+            Retry::Cancel { .. } | Retry::Identify(_) => self.say(false, why.to_string()),
         }
     }
 
     pub fn trust_decided(&mut self, accept: bool) {
         let Some(d) = self.trust.take() else { return };
+        self.trust = self.trust_queue.pop_front();
         if !accept {
-            if let Retry::Print(req) = &d.retry
-                && let Some(p) = self.print.as_mut()
-            {
-                p.job = None;
-                p.error = Some("the printer's certificate was not trusted".into());
-                let _ = req;
-            }
-            if let Retry::Probe { .. } = &d.retry
-                && let Some(a) = self.add.as_mut()
-            {
-                a.probing = false;
-                a.error = Some("the printer's certificate was not trusted".into());
-            }
-            if let Retry::Info(n) = &d.retry
-                && let Some(r) = self.row_mut(n)
-            {
-                r.loading = false;
-                r.error = Some("certificate not trusted".into());
-            }
+            self.release(&d.retry, "the printer's certificate was not trusted");
             return;
         }
         let trust = Trust { fingerprint: Some(d.cert.sha256.clone()), replace: d.old.is_some() };

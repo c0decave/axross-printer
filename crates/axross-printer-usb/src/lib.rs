@@ -44,6 +44,9 @@ pub struct UsbPrinter {
     /// Languages from the Device ID's `CMD:` field.
     pub languages: Vec<Language>,
     pub backend: Backend,
+    /// Where the printer is plugged in: the bus and port path (`1-2.3`, as in
+    /// sysfs). It tells two identical printers apart; empty when unknown.
+    pub port: String,
 }
 
 impl UsbPrinter {
@@ -55,15 +58,22 @@ impl UsbPrinter {
             port: 0,
             path: self.model.clone(),
             serial: (!self.serial.is_empty()).then(|| self.serial.clone()),
+            // the device node when there is one, else the port path
             device: match &self.backend {
                 Backend::DevicePath(p) => Some(p.clone()),
+                _ if !self.port.is_empty() => Some(self.port.clone()),
                 _ => None,
             },
         }
     }
 
     pub fn from_id(id: &DeviceId, serial: &str, backend: Backend) -> UsbPrinter {
+        Self::from_id_at(id, serial, backend, "")
+    }
+
+    pub fn from_id_at(id: &DeviceId, serial: &str, backend: Backend, port: &str) -> UsbPrinter {
         UsbPrinter {
+            port: axross_printer_core::text::sanitize(port, 40),
             make: axross_printer_core::text::sanitize(&id.mfg, 60),
             model: axross_printer_core::text::sanitize(&id.mdl, 80),
             serial: axross_printer_core::text::sanitize(if id.sn.is_empty() { serial } else { &id.sn }, 60),
@@ -84,7 +94,15 @@ pub fn list() -> Vec<UsbPrinter> {
     out.extend(windows::list());
     // nusb finds the devices the lp driver does not hold (and all on macOS)
     for p in nusb_backend::list() {
-        let dup = out.iter().any(|o| !o.serial.is_empty() && o.serial == p.serial && o.model == p.model);
+        // the same device through the lp driver and through nusb: same port
+        // path; without one, same model and serial (never for an empty serial)
+        let dup = out.iter().any(|o| {
+            if !o.port.is_empty() && !p.port.is_empty() {
+                o.port == p.port
+            } else {
+                !o.serial.is_empty() && o.serial == p.serial && o.model == p.model
+            }
+        });
         if !dup {
             out.push(p);
         }
@@ -97,23 +115,65 @@ pub fn find(uri: &PrinterUri) -> Result<UsbPrinter> {
     if uri.scheme != Scheme::Usb {
         return Err(Error::Usage("not a usb:// address".into()));
     }
-    let all = list();
-    let by_serial = |p: &&UsbPrinter| uri.serial.as_ref().is_some_and(|s| *s == p.serial);
-    let by_model = |p: &&UsbPrinter| p.make.eq_ignore_ascii_case(&uri.host) && p.model.eq_ignore_ascii_case(&uri.path);
-    all.iter()
-        .find(|p| by_model(p) && (uri.serial.is_none() || by_serial(p)))
-        .or_else(|| {
-            all.iter().find(|p| {
-                uri.device.is_some() && matches!(&p.backend, Backend::DevicePath(d) if Some(d) == uri.device.as_ref())
-            })
-        })
-        .cloned()
-        .ok_or_else(|| {
-            Error::Unreachable(format!(
-                "no USB printer {} {} is connected (or no permission: see docs/USB.md)",
-                uri.host, uri.path
-            ))
-        })
+    select(&list(), uri)
+}
+
+fn at_device(p: &UsbPrinter, dev: &str) -> bool {
+    matches!(&p.backend, Backend::DevicePath(d) if d == dev) || (!p.port.is_empty() && p.port == dev)
+}
+
+/// Pick the printer an address names out of `all`. A job must never go to a
+/// printer by luck: when two printers fit the address (two identical models,
+/// especially ones without a serial number) the answer is an error that lists
+/// them by port path, and the address then needs `path=<port>`.
+pub fn select(all: &[UsbPrinter], uri: &PrinterUri) -> Result<UsbPrinter> {
+    let model_ok = |p: &&UsbPrinter| p.make.eq_ignore_ascii_case(&uri.host) && p.model.eq_ignore_ascii_case(&uri.path);
+    let serial_ok = |p: &&UsbPrinter| uri.serial.as_ref().is_none_or(|s| *s == p.serial);
+    let cands: Vec<&UsbPrinter> = all.iter().filter(model_ok).filter(serial_ok).collect();
+    // an explicit device node or port narrows the candidates, but a stale
+    // one (the printer was moved) does not select a different printer
+    if let Some(dev) = &uri.device {
+        let at: Vec<&&UsbPrinter> = cands.iter().filter(|p| at_device(p, dev)).collect();
+        if at.len() == 1 {
+            return Ok((**at[0]).clone());
+        }
+        if cands.is_empty()
+            && let Some(p) = all.iter().find(|p| at_device(p, dev))
+        {
+            return Ok(p.clone());
+        }
+    }
+    match cands.len() {
+        1 => Ok(cands[0].clone()),
+        0 => Err(Error::Unreachable(format!(
+            "no USB printer {} {} is connected (or no permission: see docs/USB.md)",
+            uri.host, uri.path
+        ))),
+        n => {
+            let list: Vec<String> = cands
+                .iter()
+                .map(|p| {
+                    let at = if !p.port.is_empty() {
+                        p.port.clone()
+                    } else if let Backend::DevicePath(d) = &p.backend {
+                        d.clone()
+                    } else {
+                        "unknown port".into()
+                    };
+                    format!("{} (serial {})", at, if p.serial.is_empty() { "none" } else { &p.serial })
+                })
+                .collect();
+            Err(Error::Usage(format!(
+                "{n} USB printers match {} {}: {}. Say which one with ?path=<port> in the address (usb://{}/{}?path={})",
+                uri.host,
+                uri.path,
+                list.join("; "),
+                uri.host,
+                uri.path.replace(' ', "%20"),
+                cands.iter().find_map(|p| (!p.port.is_empty()).then(|| p.port.clone())).unwrap_or_else(|| "1-2".into())
+            )))
+        }
+    }
 }
 
 /// Run a blocking device write on its own thread; wait with a deadline and a
@@ -309,6 +369,60 @@ mod tests {
         let u = PrinterUri::parse("usb://Nobody/Nothing%20999?serial=XYZ").unwrap();
         let e = find(&u).unwrap_err();
         assert!(matches!(e, Error::Unreachable(_)), "{e:?}");
+    }
+
+    fn fake(model: &str, serial: &str, port: &str, node: Option<&str>) -> UsbPrinter {
+        let id = DeviceId::parse(&format!("MFG:HP;MDL:{model};"));
+        let backend = match node {
+            Some(n) => Backend::DevicePath(n.into()),
+            None => Backend::Nusb { vid: 1, pid: 2, bus: "1".into(), addr: 5, interface: 0 },
+        };
+        UsbPrinter::from_id_at(&id, serial, backend, port)
+    }
+
+    #[test]
+    fn two_identical_printers_without_a_serial_are_an_ambiguity_not_a_guess() {
+        let all = vec![fake("P1102", "", "1-2", None), fake("P1102", "", "1-4.1", None)];
+        let u = PrinterUri::parse("usb://HP/P1102").unwrap();
+        let e = select(&all, &u).unwrap_err();
+        match &e {
+            Error::Usage(m) => {
+                assert!(m.contains("2 USB printers match"), "{m}");
+                assert!(m.contains("1-2") && m.contains("1-4.1"), "{m}");
+                assert!(m.contains("?path="), "{m}");
+            }
+            o => panic!("{o:?}"),
+        }
+        // the port path in the address picks one
+        let u = PrinterUri::parse("usb://HP/P1102?path=1-4.1").unwrap();
+        assert_eq!(select(&all, &u).unwrap().port, "1-4.1");
+        // the same printer later on another port: the stale path is not a guess either
+        let u = PrinterUri::parse("usb://HP/P1102?path=1-9").unwrap();
+        assert!(select(&all, &u).is_err());
+        // one printer only: found, even with a stale path
+        assert_eq!(select(&all[..1], &u).unwrap().port, "1-2");
+    }
+
+    #[test]
+    fn serials_tell_identical_models_apart_and_a_missing_one_is_not_a_match() {
+        let all = vec![fake("P1102", "AAA", "1-2", None), fake("P1102", "BBB", "1-3", None)];
+        assert_eq!(select(&all, &PrinterUri::parse("usb://HP/P1102?serial=BBB").unwrap()).unwrap().port, "1-3");
+        // no serial in the address and two printers: ambiguous
+        assert!(select(&all, &PrinterUri::parse("usb://HP/P1102").unwrap()).is_err());
+        // two clones that report the same serial
+        let same = vec![fake("P1102", "0000", "1-2", None), fake("P1102", "0000", "1-3", Some("/dev/usb/lp0"))];
+        assert!(select(&same, &PrinterUri::parse("usb://HP/P1102?serial=0000").unwrap()).is_err());
+        assert_eq!(
+            select(&same, &PrinterUri::parse("usb://HP/P1102?serial=0000&path=/dev/usb/lp0").unwrap()).unwrap().port,
+            "1-3"
+        );
+    }
+
+    #[test]
+    fn the_uri_of_a_printer_carries_its_port() {
+        let p = fake("P1102", "", "1-2.3", None);
+        assert_eq!(p.uri().to_string(), "usb://HP/P1102?path=1-2.3");
+        assert_eq!(select(std::slice::from_ref(&p), &p.uri()).unwrap(), p);
     }
 
     #[test]

@@ -23,6 +23,23 @@ pub fn sanitize(s: &str, max: usize) -> String {
     out
 }
 
+/// Like [`sanitize`], but the result is at most `max_bytes` bytes of UTF-8
+/// (IPP `name` and `text` values are limited in octets, not characters). The
+/// cut is made on a character boundary and marked with `…` (3 bytes).
+pub fn sanitize_bytes(s: &str, max_bytes: usize) -> String {
+    let clean = sanitize(s, usize::MAX);
+    if clean.len() <= max_bytes {
+        return clean;
+    }
+    let ellipsis = '…';
+    let room = max_bytes.saturating_sub(ellipsis.len_utf8());
+    let mut end = room.min(clean.len());
+    while end > 0 && !clean.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ellipsis}", &clean[..end])
+}
+
 /// `1.5 MiB` style sizes.
 pub fn human_bytes(n: u64) -> String {
     const U: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
@@ -44,6 +61,20 @@ mod tests {
         assert_eq!(sanitize("a\u{1b}[31mb\nc", 100), "a[31mb c");
         assert_eq!(sanitize("abcdef", 3), "abc…");
         assert_eq!(sanitize("x\u{202e}y", 10), "xy");
+    }
+
+    #[test]
+    fn byte_limit_is_utf8_safe() {
+        assert_eq!(sanitize_bytes("abc", 255), "abc");
+        for s in ["日本語".repeat(120), "😀".repeat(200), "é".repeat(300), "a".repeat(400)] {
+            let r = sanitize_bytes(&s, 255);
+            assert!(r.len() <= 255, "{} bytes", r.len());
+            assert!(r.ends_with('…'));
+            assert!(std::str::from_utf8(r.as_bytes()).is_ok());
+        }
+        // a name that fits exactly is untouched
+        assert_eq!(sanitize_bytes(&"a".repeat(255), 255).len(), 255);
+        assert_eq!(sanitize_bytes("a\u{1b}b", 255), "ab");
     }
 
     #[test]

@@ -66,6 +66,17 @@ pub const WANTED: &[&str] = &[
     "printer-impressions-completed",
 ];
 
+/// Where a document comes from: a function that makes a fresh reader of the
+/// whole document each time it is called (a retry sends it again).
+pub type DocSource<'a> = &'a (dyn Fn() -> Box<dyn Read + Send> + Send + Sync);
+
+/// The `Host` header: the host (IPv6 literals in brackets) with the port
+/// unless it is the default one.
+pub fn host_header(uri: &PrinterUri) -> String {
+    let host = if uri.host.contains(':') { format!("[{}]", uri.host) } else { uri.host.clone() };
+    if uri.port == uri.scheme.default_port() || uri.port == 80 { host } else { format!("{host}:{}", uri.port) }
+}
+
 pub struct IppClient {
     pub uri: PrinterUri,
     pub trust: TrustMode,
@@ -128,7 +139,10 @@ impl IppClient {
         g.attrs.push(Attribute::new("attributes-charset", Value::Charset("utf-8".into())));
         g.attrs.push(Attribute::new("attributes-natural-language", Value::NaturalLanguage("en".into())));
         g.attrs.push(Attribute::new("printer-uri", Value::Uri(uri.to_string())));
-        g.attrs.push(Attribute::new("requesting-user-name", Value::Name(self.user.clone())));
+        g.attrs.push(Attribute::new(
+            "requesting-user-name",
+            Value::Name(axross_printer_core::text::sanitize_bytes(&self.user, 255)),
+        ));
         Message {
             version: *self.version.lock().unwrap_or_else(|e| e.into_inner()),
             code,
@@ -140,7 +154,7 @@ impl IppClient {
 
     /// Send one request (with an optional document), return the decoded answer.
     /// IPP errors are returned as `Error::Rejected`.
-    pub fn send(&self, mut msg: Message, doc: Option<(Box<dyn Read + Send>, Option<u64>)>) -> Result<Message> {
+    pub fn send(&self, mut msg: Message, doc: Option<(DocSource<'_>, Option<u64>)>) -> Result<Message> {
         let deadline = Deadline::after(self.timeout);
         self.send_until(&mut msg, doc, deadline)
     }
@@ -148,12 +162,11 @@ impl IppClient {
     pub fn send_until(
         &self,
         msg: &mut Message,
-        doc: Option<(Box<dyn Read + Send>, Option<u64>)>,
+        doc: Option<(DocSource<'_>, Option<u64>)>,
         deadline: Deadline,
     ) -> Result<Message> {
-        // the document can be sent once; a version retry needs the bytes again,
-        // so a streamed document is sent without the retry
-        let mut doc = doc;
+        // a retry (IPP 1.1 after "version not supported") sends the document
+        // again: every attempt asks the source for a fresh reader
         let uri = self.uri.clone();
         let mut retried_version = false;
         loop {
@@ -166,22 +179,23 @@ impl IppClient {
                 if uri.scheme != Scheme::Ipps {
                     return Err(Error::Usage("a password is never sent over plain ipp://".into()));
                 }
+                if self.trust == TrustMode::Insecure {
+                    return Err(Error::Usage(
+                        "a password is never sent over a connection whose certificate is not checked (--insecure-tls): pin the printer's certificate first".into(),
+                    ));
+                }
                 headers.push(("Authorization".into(), format!("Basic {}", base64(format!("{u}:{p}").as_bytes()))));
             }
-            let body = match doc.take() {
+            let body = match &doc {
                 None => Body::Bytes(head),
-                Some((r, len)) => {
+                Some((source, len)) => {
                     let total = len.map(|l| l + head.len() as u64);
-                    Body::Stream(Box::new(Cursor::new(head).chain(r)), total)
+                    Body::Stream(Box::new(Cursor::new(head).chain(source())), total)
                 }
             };
             let mut conn = self.open(&uri, deadline)?;
             conn.set_idle(Some(Duration::from_secs(60)));
-            let host = if uri.port == uri.scheme.default_port() || uri.port == 80 {
-                uri.host.clone()
-            } else {
-                uri.authority()
-            };
+            let host = host_header(&uri);
             let resp =
                 http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body }, MAX_RESPONSE)?;
             match resp.head.status {
@@ -276,7 +290,7 @@ impl IppClient {
     fn job_op(&self, code: u16, job_attrs: Vec<Attribute>, format: Option<&str>, name: &str) -> Message {
         let mut m = self.base_request(code, &self.uri);
         let g = &mut m.groups[0];
-        g.attrs.push(Attribute::new("job-name", Value::Name(axross_printer_core::text::sanitize(name, 120))));
+        g.attrs.push(Attribute::new("job-name", Value::Name(axross_printer_core::text::sanitize_bytes(name, 255))));
         if let Some(f) = format {
             g.attrs.push(Attribute::new("document-format", Value::MimeType(f.to_string())));
         }
@@ -292,13 +306,14 @@ impl IppClient {
         self.send(m, None).map(|_| ())
     }
 
-    /// Print-Job with the document streamed from `doc`. Returns the job id.
+    /// Print-Job with the document streamed from a reader made by `doc` (called
+    /// again for a retry). Returns the job id.
     pub fn print_job(
         &self,
         job_attrs: Vec<Attribute>,
         format: &str,
         name: &str,
-        doc: Box<dyn Read + Send>,
+        doc: DocSource<'_>,
         len: Option<u64>,
         deadline: Deadline,
     ) -> Result<u32> {

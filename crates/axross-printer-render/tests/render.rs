@@ -175,11 +175,9 @@ fn pclm_written_by_us_renders_back_the_same() {
     )
     .unwrap();
     let b = Budget::default();
-    // (the PCLm header differs from "%PDF-": sniff by hand through a PDF-headed copy)
-    assert!(pdf.starts_with(b"%PCLm 1.0"));
-    let mut as_pdf = pdf.clone();
-    as_pdf.splice(0..9, b"%PDF-1.7".iter().copied());
-    let doc = open_bytes(as_pdf, (w, h), &b).unwrap();
+    // a PCLm file is a PDF file: `%PDF-1.7`, then the line `%PCLm 1.0`
+    assert!(pdf.starts_with(b"%PDF-1.7\n%PCLm 1.0\n"));
+    let doc = open_bytes(pdf.clone(), (w, h), &b).unwrap();
     assert_eq!(doc.pages.len(), 1);
     let out = &render_pages(&doc, &[0], &target(w, h, 72), &b).unwrap()[0];
     let mut err = 0u64;
@@ -208,4 +206,35 @@ fn image_wrapped_into_a_pdf_renders_back() {
     let red = p.data.as_chunks::<3>().0.iter().filter(|c| c[0] > 200 && c[1] < 60).count();
     let blue = p.data.as_chunks::<3>().0.iter().filter(|c| c[2] > 200 && c[0] < 60).count();
     assert!(red > 5000 && blue > 5000, "{red} {blue}");
+}
+
+#[test]
+fn a_streamed_render_has_one_deadline_a_page_deadline_and_a_page_cap() {
+    use axross_printer_render::page_stream;
+    let doc = open_bytes(sample_pdf(12), (595, 842), &Budget::default()).unwrap();
+    let idx: Vec<usize> = (0..12).collect();
+    let t = target(100, 140, 12);
+    // all pages come out in order from one worker
+    let got: Vec<_> = page_stream(&doc, &idx, &t, &Budget::default()).unwrap().collect();
+    assert_eq!(got.len(), 12);
+    assert!(got.iter().all(|p| p.is_ok()));
+    // the page cap of the whole job
+    let b = Budget { max_pages: 5, ..Default::default() };
+    let e = page_stream(&doc, &idx, &t, &b).err().unwrap();
+    assert!(matches!(e, Error::Conversion(ref m) if m.contains("12 pages selected")), "{e:?}");
+    // one total deadline
+    let b = Budget { time: Duration::ZERO, ..Default::default() };
+    let first = page_stream(&doc, &idx, &t, &b).unwrap().next().unwrap();
+    assert!(matches!(first, Err(Error::Timeout(_))), "{first:?}");
+    // and a deadline for each page
+    let b = Budget { page_time: Duration::ZERO, ..Default::default() };
+    let first = page_stream(&doc, &idx, &t, &b).unwrap().next().unwrap();
+    assert!(matches!(first, Err(Error::Timeout(ref m)) if m.contains("one page")), "{first:?}");
+    // dropping a stream early lets the worker end by itself
+    {
+        let mut s = page_stream(&doc, &idx, &t, &Budget::default()).unwrap();
+        let _ = s.next();
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(axross_printer_render::live_stragglers(), 0);
 }

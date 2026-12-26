@@ -141,6 +141,9 @@ impl App {
                     self.dark = !self.dark;
                     theme::apply(ui.ctx(), self.dark);
                 }
+                if ui.button("About").clicked() {
+                    self.about = true;
+                }
                 if ui.selectable_label(self.show_history, "History").clicked() {
                     self.show_history = !self.show_history;
                 }
@@ -244,7 +247,9 @@ impl App {
                         ui.add(egui::Label::new(RichText::new(&d.name).color(p.ink2)).truncate());
                         ui.add(
                             egui::Label::new(
-                                RichText::new(if d.make_model.is_empty() {
+                                RichText::new(if d.off_network {
+                                    format!("{} - global IPv6 address, check it is yours", best)
+                                } else if d.make_model.is_empty() {
                                     best.to_string()
                                 } else {
                                     d.make_model.clone()

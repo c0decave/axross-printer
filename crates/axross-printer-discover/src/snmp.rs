@@ -328,7 +328,7 @@ pub fn supplies_of(rows: &[(Vec<u32>, Value)]) -> Vec<Supply> {
         .map(|c| {
             let max = c.get(&8).and_then(|v| int(v)).unwrap_or(-2);
             let level = c.get(&9).and_then(|v| int(v)).unwrap_or(-2);
-            let pct = (max > 0 && level >= 0).then(|| ((level * 100 / max).clamp(0, 100)) as u8);
+            let pct = (max > 0 && level >= 0).then(|| ((level.saturating_mul(100) / max).clamp(0, 100)) as u8);
             Supply {
                 name: c.get(&6).map(|v| text(v)).unwrap_or_default(),
                 kind: match c.get(&5).and_then(|v| int(v)) {

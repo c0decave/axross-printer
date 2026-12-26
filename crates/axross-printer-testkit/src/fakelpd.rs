@@ -23,6 +23,14 @@ pub struct State {
     pub refuse: bool,
     /// Never ack (stall).
     pub stall: bool,
+    /// Close the connection at once, without a word (a printer that insists
+    /// on a reserved source port does this).
+    pub close_at_start: bool,
+    /// Take the whole data file, then close without the last ack (a lost ack).
+    pub close_before_final_ack: bool,
+    /// Connections seen, and data files taken completely.
+    pub connections: usize,
+    pub data_files: usize,
     pub errors: Vec<String>,
 }
 
@@ -101,6 +109,13 @@ fn read_line(s: &mut TcpStream) -> std::io::Result<Vec<u8>> {
 fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(10)))?;
     let peer = s.peer_addr().map(|a| a.port()).unwrap_or(0);
+    {
+        let mut g = st.lock().unwrap();
+        g.connections += 1;
+        if g.close_at_start {
+            return Ok(());
+        }
+    }
     if st.lock().unwrap().stall {
         std::thread::sleep(Duration::from_secs(120));
         return Ok(());
@@ -132,6 +147,13 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>) -> std::io::Result<()> {
         s.read_exact(&mut term)?;
         if term[0] != 0 {
             return Err(std::io::Error::other("missing terminator"));
+        }
+        if kind == 3 {
+            let mut g = st.lock().unwrap();
+            g.data_files += 1;
+            if g.close_before_final_ack {
+                return Ok(());
+            }
         }
         s.write_all(&[0])?;
         match kind {

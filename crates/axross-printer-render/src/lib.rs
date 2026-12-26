@@ -11,5 +11,5 @@ pub mod sniff;
 pub mod text;
 pub mod wrap;
 
-pub use doc::{Budget, Document, RenderTarget, open_bytes, render_pages};
+pub use doc::{Budget, Document, PageStream, RenderTarget, live_stragglers, open_bytes, page_stream, render_pages};
 pub use sniff::{Kind, sniff};

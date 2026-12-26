@@ -11,5 +11,5 @@ pub use axross_printer_core::net;
 mod testcert;
 pub mod tls;
 
-pub use client::{IppClient, job_attributes, match_media, parse_caps, parse_job, parse_status};
+pub use client::{DocSource, IppClient, host_header, job_attributes, match_media, parse_caps, parse_job, parse_status};
 pub use tls::TrustMode;

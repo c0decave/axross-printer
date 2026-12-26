@@ -37,7 +37,10 @@ pub fn list() -> Vec<UsbPrinter> {
         if id.mfg.is_empty() && id.mdl.is_empty() {
             continue;
         }
-        out.push(UsbPrinter::from_id(
+        // `1-2.3`: the bus and the ports the device hangs off, as in sysfs
+        let chain: Vec<String> = d.port_chain().iter().map(|p| p.to_string()).collect();
+        let port = if chain.is_empty() { String::new() } else { format!("{}-{}", d.bus_id(), chain.join(".")) };
+        out.push(UsbPrinter::from_id_at(
             &id,
             d.serial_number().unwrap_or(""),
             Backend::Nusb {
@@ -47,6 +50,7 @@ pub fn list() -> Vec<UsbPrinter> {
                 addr: d.device_address(),
                 interface: i.interface_number(),
             },
+            &port,
         ));
     }
     out

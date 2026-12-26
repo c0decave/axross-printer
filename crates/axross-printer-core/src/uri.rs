@@ -56,6 +56,70 @@ pub struct PrinterUri {
     pub device: Option<String>,
 }
 
+/// A queue name for LPD: ASCII letters, digits and `. _ -`, up to 64 bytes.
+pub fn valid_queue_name(q: &str) -> bool {
+    !q.is_empty() && q.len() <= 64 && q.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Is `s` correctly percent-encoded: every `%` followed by two hex digits,
+/// and no escape for a control character (`%0D%0A` has no business in a
+/// printer's path; some servers decode it before they act on it).
+fn pct_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            if !(b.get(i + 1).is_some_and(u8::is_ascii_hexdigit) && b.get(i + 2).is_some_and(u8::is_ascii_hexdigit)) {
+                return false;
+            }
+            let v = u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap_or(0);
+            if v < 0x20 || v == 0x7f {
+                return false;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    true
+}
+
+/// The request path of an IPP printer (`/ipp/print`): it goes into
+/// `POST {path} HTTP/1.1`, so it is strictly checked. Printable ASCII from
+/// the RFC 3986 `path` characters (unreserved, sub-delims, `:` `@` `/`) and
+/// well-formed `%XX` escapes only: no control characters, spaces, `?`, `#`,
+/// `\`, non-ASCII, `..` segments or doubled slashes; at most 255 bytes.
+pub fn valid_ipp_path(p: &str) -> bool {
+    if !p.starts_with('/') || p.len() > 255 {
+        return false;
+    }
+    let ok = |b: u8| {
+        b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'.'
+                    | b'_'
+                    | b'~'
+                    | b'!'
+                    | b'$'
+                    | b'&'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b'*'
+                    | b'+'
+                    | b','
+                    | b';'
+                    | b'='
+                    | b':'
+                    | b'@'
+                    | b'/'
+                    | b'%'
+            )
+    };
+    p.bytes().all(ok) && pct_ok(p) && !p.contains("//") && !p.split('/').any(|seg| seg == ".." || seg == ".")
+}
+
 fn pct_decode(s: &str) -> Result<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -138,7 +202,11 @@ impl PrinterUri {
         } else {
             (auth.to_string(), None)
         };
-        if host.is_empty() || host.len() > 253 || host.chars().any(|c| c.is_control() || c == ' ' || c == '/') {
+        // a host name or address: ASCII letters, digits, `. - _`, `:` (IPv6) and `%` (zone)
+        if host.is_empty()
+            || host.len() > 253
+            || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'%'))
+        {
             return Err(Error::Usage(format!("bad host in {s:?}")));
         }
         let port = match port {
@@ -146,11 +214,21 @@ impl PrinterUri {
             _ => scheme.default_port(),
         };
         let mut path = path.to_string();
-        if matches!(scheme, Scheme::Ipp | Scheme::Ipps) && path.is_empty() {
-            path = "/ipp/print".to_string();
+        if matches!(scheme, Scheme::Ipp | Scheme::Ipps) {
+            if path.is_empty() {
+                path = "/ipp/print".to_string();
+            }
+            if !valid_ipp_path(&path) {
+                return Err(Error::Usage(format!(
+                    "bad path in {s:?} (printable ASCII only, no spaces, ? or #, well-formed %XX escapes)"
+                )));
+            }
         }
         if scheme == Scheme::Lpd {
             path = path.trim_start_matches('/').to_string();
+            if !valid_queue_name(&path) {
+                return Err(Error::Usage(format!("bad LPD queue name in {s:?} (letters, digits and . _ - only)")));
+            }
         }
         if scheme == Scheme::Socket {
             path.clear();
@@ -237,5 +315,32 @@ mod tests {
         assert!(PrinterUri::parse("ipp://host:99999/").is_err());
         assert!(PrinterUri::parse("hostonly").is_err());
         assert!(PrinterUri::parse("ipp:///x").is_err());
+    }
+
+    #[test]
+    fn paths_and_queues_are_strict() {
+        for bad in [
+            "ipp://h/ipp/print\r\nX-Evil: 1",
+            "ipp://h/a%0d%0ab%",
+            "ipp://h/a b",
+            "ipp://h/a?b=1",
+            "ipp://h/a#f",
+            "ipp://h/../x",
+            "ipp://h//x",
+            "ipp://h/\u{e9}",
+            "ipp://h/a\\b",
+            "ipp://h/%zz",
+            "lpd://h/q\n\x05x",
+            "lpd://h/",
+            "lpd://h/a b",
+            "ipp://h\r\nx/",
+            "ipp://h<x>/",
+        ] {
+            assert!(PrinterUri::parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(PrinterUri::parse("ipp://h/ipp/print%20x").unwrap().path, "/ipp/print%20x");
+        assert!(PrinterUri::parse("ipps://h.local:443/printers/Office_1").is_ok());
+        assert!(PrinterUri::parse("lpd://h/raw-1.x").is_ok());
+        assert!(valid_ipp_path("/ipp/print") && valid_ipp_path("/printers/a+b") && !valid_ipp_path("ipp/print"));
     }
 }

@@ -25,6 +25,10 @@ pub struct State {
     pub mode: Mode,
     /// `INFO ID` etc: (variable, answer line without the leading echo).
     pub pjl: Vec<(String, String)>,
+    /// Connections that carried any `@PJL` text (queries or jobs).
+    pub pjl_connections: usize,
+    /// Connections seen at all (a bare connect included).
+    pub connections: usize,
 }
 
 pub struct Fake9100 {
@@ -98,7 +102,11 @@ impl Drop for Fake9100 {
 }
 
 fn handle(mut s: TcpStream, st: Arc<Mutex<State>>) -> std::io::Result<()> {
-    let mode = st.lock().unwrap().mode.clone();
+    let mode = {
+        let mut g = st.lock().unwrap();
+        g.connections += 1;
+        g.mode.clone()
+    };
     match mode {
         Mode::Reset => return Ok(()),
         Mode::Stall => {
@@ -136,6 +144,9 @@ fn handle(mut s: TcpStream, st: Arc<Mutex<State>>) -> std::io::Result<()> {
         if data.len() > 64 << 20 {
             break;
         }
+    }
+    if String::from_utf8_lossy(&data).contains("@PJL") {
+        st.lock().unwrap().pjl_connections += 1;
     }
     // probes (a bare connect) and status queries are not jobs
     let query = data.len() < 200 && String::from_utf8_lossy(&data).contains("@PJL INFO ");

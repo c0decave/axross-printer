@@ -150,6 +150,17 @@ impl FakeIpp {
     }
 
     pub fn start_with(tls: bool, cert: &'static [u8], key: &'static [u8]) -> FakeIpp {
+        Self::start_inner(tls, cert, key, false)
+    }
+
+    /// A TLS printer that presents `cert` but signs with `key` (which is NOT
+    /// the certificate's key): somebody who replays a pinned certificate
+    /// without owning its private key.
+    pub fn start_replaying(cert: &'static [u8], key: &'static [u8]) -> FakeIpp {
+        Self::start_inner(true, cert, key, true)
+    }
+
+    fn start_inner(tls: bool, cert: &'static [u8], key: &'static [u8], mismatch: bool) -> FakeIpp {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
@@ -159,14 +170,17 @@ impl FakeIpp {
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let c = rustls::pki_types::CertificateDer::from(cert.to_vec());
             let k = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(key.to_vec()));
-            Arc::new(
-                rustls::ServerConfig::builder_with_provider(provider)
-                    .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-                    .unwrap()
-                    .with_no_client_auth()
-                    .with_single_cert(vec![c], k)
-                    .unwrap(),
-            )
+            let b = rustls::ServerConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+                .unwrap()
+                .with_no_client_auth();
+            if mismatch {
+                let signer = provider.key_provider.load_private_key(k).unwrap();
+                let ck = rustls::sign::CertifiedKey::new(vec![c], signer);
+                Arc::new(b.with_cert_resolver(Arc::new(Fixed(Arc::new(ck)))))
+            } else {
+                Arc::new(b.with_single_cert(vec![c], k).unwrap())
+            }
         });
         let (st, sp) = (state.clone(), stop.clone());
         std::thread::spawn(move || {
@@ -201,6 +215,17 @@ impl FakeIpp {
 
     pub fn sha256_of_cert1() -> String {
         sha_hex(crate::CERT1)
+    }
+}
+
+/// A resolver that hands out one certified key without checking that the key
+/// belongs to the certificate.
+#[derive(Debug)]
+struct Fixed(Arc<rustls::sign::CertifiedKey>);
+
+impl rustls::server::ResolvesServerCert for Fixed {
+    fn resolve(&self, _hello: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        Some(self.0.clone())
     }
 }
 

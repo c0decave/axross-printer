@@ -209,7 +209,7 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
                 let mut spec = resolve(store, &addr)?;
                 spec.saved.allow_plain_ipp = allow_plain;
                 spec.saved.snmp = true;
-                let info = axross_printer_engine::printer_info(&spec, &ctx)?;
+                let info = axross_printer_engine::probe_printer(&spec, &ctx)?;
                 let mut saved = spec.saved.clone();
                 saved.name = String::new();
                 saved.uri = spec.uri.to_string();

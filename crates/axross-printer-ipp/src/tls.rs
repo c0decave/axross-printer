@@ -112,11 +112,30 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
         if let Err(e) = conn.complete_io(&mut sock) {
             let info = seen.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(info) = info {
+                // did the certificate itself pass (it is the pinned or the
+                // just-confirmed one)? Then the handshake failed for another
+                // reason and offering to trust the same fingerprint again
+                // would be wrong and useless: say what happened.
+                let matches = match &mode {
+                    TrustMode::Pinned(Some(p)) | TrustMode::Accept(p) => *p == info.sha256,
+                    TrustMode::Pinned(None) => false,
+                    TrustMode::Insecure => true,
+                };
+                if matches {
+                    if matches!(mode, TrustMode::Insecure) {
+                        return Err(Error::Unreachable(format!("TLS handshake with {hostport} failed: {e}")));
+                    }
+                    return Err(Error::Unreachable(format!(
+                        "the printer's certificate matches ({}), but the TLS handshake failed: {} (a server that replays the certificate without its private key fails like this; or an old printer speaks only TLS 1.0/1.1)",
+                        &info.sha256[..16.min(info.sha256.len())],
+                        handshake_reason(&e)
+                    )));
+                }
                 match &mode {
-                    TrustMode::Pinned(Some(old)) if *old != info.sha256 => {
+                    TrustMode::Pinned(Some(old)) => {
                         return Err(Error::Trust(TrustError::Changed { old_sha256: old.clone(), new: Box::new(info) }));
                     }
-                    TrustMode::Pinned(_) | TrustMode::Accept(_) => {
+                    TrustMode::Pinned(None) | TrustMode::Accept(_) => {
                         return Err(Error::Trust(TrustError::Unknown(Box::new(info))));
                     }
                     TrustMode::Insecure => {}
@@ -131,6 +150,12 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
         }
     }
     Ok(StreamOwned::new(conn, sock))
+}
+
+/// The text of a failed handshake (rustls errors travel inside an io error).
+fn handshake_reason(e: &std::io::Error) -> String {
+    let s = e.to_string();
+    s.chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
 /// A connection, plain or TLS, with the same read/write interface.

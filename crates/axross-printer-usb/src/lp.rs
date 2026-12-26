@@ -43,7 +43,13 @@ pub fn list(root: &Path) -> Vec<UsbPrinter> {
             }
             let serial = read(&up.join("serial"));
             let node = format!("/dev/usb/{n}");
-            UsbPrinter::from_id(&id, &serial, Backend::DevicePath(node))
+            // the usb device's directory name in sysfs is its bus-port path
+            let port = std::fs::canonicalize(&up)
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .filter(|n| n.as_bytes().first().is_some_and(u8::is_ascii_digit) && n.contains('-'))
+                .unwrap_or_default();
+            UsbPrinter::from_id_at(&id, &serial, Backend::DevicePath(node), &port)
         })
         .filter(|p| !p.model.is_empty() || !p.make.is_empty())
         .collect()

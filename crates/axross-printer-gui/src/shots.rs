@@ -174,6 +174,7 @@ fn screenshots() {
         duplex: Some(true),
         admin_url: String::new(),
         host: "192.168.1.71".into(),
+        off_network: false,
     }];
     let mut stale = Vec::new();
     for dark in [true, false] {

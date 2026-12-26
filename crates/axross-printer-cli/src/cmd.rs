@@ -218,13 +218,18 @@ fn discover(rest: &[String]) -> Result<i32> {
             Ok(list) => {
                 for d in &list {
                     if json {
-                        out_json.push(json!({"name": d.name, "model": d.make_model, "uris": d.uris.iter().map(|u| u.to_string()).collect::<Vec<_>>(), "languages": d.languages.iter().map(|l| l.name()).collect::<Vec<_>>(), "color": d.color, "duplex": d.duplex}));
+                        out_json.push(json!({"name": d.name, "model": d.make_model, "uris": d.uris.iter().map(|u| u.to_string()).collect::<Vec<_>>(), "languages": d.languages.iter().map(|l| l.name()).collect::<Vec<_>>(), "color": d.color, "duplex": d.duplex, "off_network": d.off_network}));
                     } else {
                         println!(
                             "{}  {}",
                             d.name,
                             if d.make_model.is_empty() { String::new() } else { format!("({})", d.make_model) }
                         );
+                        if d.off_network {
+                            println!(
+                                "    (a global IPv6 address, not a private network: check that this is your printer)"
+                            );
+                        }
                         for u in &d.uris {
                             println!("    {u}");
                         }
@@ -351,7 +356,7 @@ fn add(rest: &[String]) -> Result<i32> {
     let spec = PrinterSpec { name: name.clone(), uri: uri.clone(), saved: saved.clone() };
     // what the printer says it speaks
     if !p.flag("no-check") {
-        let info = with_trust(&ctx, |c| axross_printer_engine::printer_info(&spec, c));
+        let info = with_trust(&ctx, |c| axross_printer_engine::probe_printer(&spec, c));
         match info {
             Ok(info) => {
                 if !info.caps.make_model.is_empty() {
@@ -409,7 +414,7 @@ fn info(rest: &[String]) -> Result<i32> {
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let spec = printer_arg(&p, &store, &ctx)?;
-    let info = with_trust(&ctx, |c| axross_printer_engine::printer_info(&spec, c))?;
+    let info = with_trust(&ctx, |c| axross_printer_engine::probe_printer(&spec, c))?;
     if p.flag("json") {
         json_out(json!({
             "name": spec.name, "uri": spec.uri.to_string(),
@@ -572,7 +577,7 @@ fn print(rest: &[String]) -> Result<i32> {
                 let caps = if spec.is_ipp() { Some(spec.with_ipp(c, |cl| cl.capabilities())?.0) } else { None };
                 let prep = run::prepare(&spec, caps.as_ref(), file, &opts, c, &mut quiet_events)?;
                 if let Some(path) = save {
-                    std::fs::write(path, &prep.payload).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+                    std::fs::write(path, &prep.payload[..]).map_err(|e| Error::Local(format!("{path}: {e}")))?;
                 }
                 // Validate-Job: would the printer take it?
                 let mut validated = None;

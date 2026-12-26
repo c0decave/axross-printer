@@ -2,6 +2,23 @@
 //! page size, copies and duplex, and one `image` per page with an
 //! `ASCII85Decode` + `RunLengthDecode` data source (both level 2). Written
 //! from the PostScript Language Reference; UNVERIFIED on hardware.
+//!
+//! The end of the image data: `image` reads exactly width x height x depth
+//! bytes from its DataSource and stops. What is left in the stream of a filter
+//! on `currentfile` (the pad of the last ASCII85 group, the `~>`, and with a
+//! RunLength filter its EOD byte) would then be read by the interpreter as
+//! PostScript: a `syntaxerror`, or garbage on paper, on interpreters that do
+//! not resynchronise by themselves. The PLRM (3rd ed., `flushfile`: an input
+//! file is read and discarded up to its end-of-data) gives the way, and cairo's
+//! PostScript surface (`src/cairo-ps-surface.c`, which has the same shape: an
+//! `ASCII85Decode` filter on `currentfile` bound to a name, a second filter on
+//! it as the `DataSource`, and after the image
+//! `/cairo_flush_ascii85_file { cairo_ascii85_file status { cairo_ascii85_file flushfile } if } def`)
+//! does exactly that: the outer ASCII85 filter is flushed through its `~>`
+//! after every image, `status` guarding the case that the filter was closed
+//! already. That is what each page does here (`axa status { axa flushfile } if`).
+//! The PLRM itself could not be fetched from this sandbox; the cairo source
+//! was read. UNVERIFIED against an interpreter or a printer.
 
 use crate::pclm::run_length;
 use crate::{JobSpec, Page, PixelFormat, Result};
@@ -123,13 +140,14 @@ pub fn write_ps<W: Write>(
             duplex
         ));
         s.push_str(&format!(
-            "gsave\n{} {} scale\n/{} setcolorspace\n<< /ImageType 1 /Width {} /Height {} /BitsPerComponent {} /Decode {} /ImageMatrix [{} 0 0 -{} 0 {}]\n   /DataSource currentfile /ASCII85Decode filter /RunLengthDecode filter /Interpolate false >> image\n",
+            "gsave\n{} {} scale\n/{} setcolorspace\n/axa currentfile /ASCII85Decode filter def\n<< /ImageType 1 /Width {} /Height {} /BitsPerComponent {} /Decode {} /ImageMatrix [{} 0 0 -{} 0 {}]\n   /DataSource axa /RunLengthDecode filter /Interpolate false >> image\n",
             job.media_pt.0, job.media_pt.1, cs, p.width, p.height, bits, decode, p.width, p.height, p.height
         ));
         w.write_all(s.as_bytes()).map_err(io)?;
         let packed = run_length(&p.data);
         w.write_all(ascii85(&packed).as_bytes()).map_err(io)?;
-        w.write_all(b"grestore\nshowpage\n").map_err(io)?;
+        // read the ASCII85 filter to its end: the stream is then behind the `~>`
+        w.write_all(b"axa status { axa flushfile } if\ngrestore\nshowpage\n").map_err(io)?;
     }
     w.write_all(b"%%EOF\n").map_err(io)
 }
@@ -245,6 +263,11 @@ mod tests {
             assert!(s.starts_with("%!PS-Adobe-3.0\n"));
             assert!(s.contains("%%Pages: 2") && s.contains("/NumCopies 2 /Duplex true /Tumble true"));
             assert!(s.contains("/PageSize [595 842]"));
+            // the ASCII85 filter is drained after the image: no RunLength EOD or ~> is left for the interpreter
+            assert!(
+                s.contains(">> image\n") && s.contains("~>\naxa status { axa flushfile } if\ngrestore\nshowpage\n")
+            );
+            assert_eq!(s.matches("flushfile").count(), 2);
             let dec = read_ps(&o, 1 << 24).unwrap();
             assert_eq!(dec.len(), 2);
             assert_eq!(dec[0].data, pages[0].data, "{f:?}");

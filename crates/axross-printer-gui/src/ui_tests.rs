@@ -327,9 +327,110 @@ fn history_panel_and_clearing() {
     h.state_mut().open_print(Some(path));
     h.state_mut().start_print();
     assert!(pump(&mut h, 20, |a| a.print.as_ref().is_some_and(|p| p.done.is_some())));
+    // (the finished print window is closed: it would cover the History button)
+    h.state_mut().print = None;
+    h.step();
     h.get_by_label("History").click();
     assert!(pump(&mut h, 5, |a| !a.history.is_empty()));
     assert!(h.get_all_by_label("h.pdf").count() >= 1);
     h.get_by_label("Clear").click();
     assert!(pump(&mut h, 5, |a| a.history.is_empty()));
+}
+
+fn cert(host: &str, fp: &str) -> Box<axross_printer_core::error::CertInfo> {
+    Box::new(axross_printer_core::error::CertInfo { host: host.into(), sha256: fp.into(), ..Default::default() })
+}
+
+fn print_req(job: u64) -> crate::worker::PrintReq {
+    crate::worker::PrintReq { job, printer: "b".into(), path: "x.pdf".into(), opts: Default::default() }
+}
+
+#[test]
+fn a_trust_question_while_another_is_open_is_queued_and_never_left_spinning() {
+    use crate::app::Retry;
+    use axross_printer_core::Error;
+    use axross_printer_core::error::TrustError;
+    let rig = Rig::new("trust-queue");
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.pdf".into()));
+    // an open question about printer A (a background refresh)
+    app.failure(Error::Trust(TrustError::Unknown(cert("a:631", &"a".repeat(64)))), Retry::Info("a".into()), "info");
+    assert!(app.trust.is_some());
+    // the job's own question arrives meanwhile: it waits its turn, the job keeps
+    // its state until then
+    app.print.as_mut().unwrap().job = Some(7);
+    app.failure(Error::Trust(TrustError::Unknown(cert("b:631", &"b".repeat(64)))), Retry::Print(print_req(7)), "print");
+    assert_eq!(app.trust_queue.len(), 1, "queued, not dropped");
+    assert_eq!(app.print.as_ref().unwrap().job, Some(7));
+    // the same background question is not asked twice
+    app.failure(Error::Trust(TrustError::Unknown(cert("a:631", &"a".repeat(64)))), Retry::Info("a".into()), "info");
+    assert_eq!(app.trust_queue.len(), 1);
+    // refusing the first brings the second
+    app.trust_decided(false);
+    assert_eq!(app.trust.as_ref().unwrap().cert.host, "b:631");
+    assert!(app.trust_queue.is_empty());
+    // refusing the job's question ends the job with a message
+    app.trust_decided(false);
+    let p = app.print.as_ref().unwrap();
+    assert_eq!(p.job, None, "no spinner left behind");
+    assert!(p.error.as_deref().unwrap_or("").contains("not trusted"), "{:?}", p.error);
+    assert!(app.trust.is_none());
+}
+
+#[test]
+fn a_flood_of_trust_questions_fails_the_job_with_a_next_step() {
+    use crate::app::Retry;
+    use axross_printer_core::Error;
+    use axross_printer_core::error::TrustError;
+    let rig = Rig::new("trust-flood");
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.pdf".into()));
+    app.failure(
+        Error::Trust(TrustError::Unknown(cert("a:631", &"a".repeat(64)))),
+        Retry::Probe { addr: "a".into(), allow_plain: false },
+        "probe",
+    );
+    for i in 0..16 {
+        let host = format!("h{i}:631");
+        app.failure(
+            Error::Trust(TrustError::Unknown(cert(&host, &"c".repeat(64)))),
+            Retry::Cancel { printer: host.clone(), id: i },
+            "cancel",
+        );
+    }
+    assert_eq!(app.trust_queue.len(), 16);
+    app.print.as_mut().unwrap().job = Some(9);
+    app.failure(Error::Trust(TrustError::Unknown(cert("b:631", &"b".repeat(64)))), Retry::Print(print_req(9)), "print");
+    let p = app.print.as_ref().unwrap();
+    assert_eq!(p.job, None);
+    assert!(p.error.as_deref().unwrap_or("").contains("Print again"), "{:?}", p.error);
+}
+
+#[test]
+fn the_about_box_carries_the_font_notices_and_matches_the_licence_file() {
+    // the copy inside the crate (for packaging) is the file at the root
+    let root = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../LICENSE-FONTS.txt")).unwrap();
+    assert_eq!(root, crate::dialogs::FONT_LICENSES);
+    for needle in [
+        "SIL OPEN FONT LICENSE Version 1.1",
+        "UBUNTU FONT LICENCE Version 1.0",
+        "Source Foundry",
+        "Bitstream",
+        "Canonical",
+    ] {
+        assert!(root.contains(needle), "{needle}");
+    }
+    let rig = Rig::new("about");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    h.get_by_label("About").click();
+    h.step();
+    h.step();
+    assert!(h.state().about);
+    h.get_by_label("Ubuntu-Light: Copyright 2010, 2011 Canonical Ltd., Ubuntu Font Licence 1.0");
+    h.get_by_label("Noto Emoji: Copyright 2013 Google Inc., SIL Open Font License 1.1");
 }

@@ -138,7 +138,7 @@ fn offline_conversion_to_a_file() {
         ("pclxl", b") HP-PCL XL"),
         ("ps", b"%!PS-Adobe-3.0"),
         ("pcl", b"\x1bE"),
-        ("pclm", b"%PCLm 1.0"),
+        ("pclm", b"%PDF-1.7\n%PCLm 1.0\n"),
     ] {
         let outp = t.dir.join(format!("out.{lang}"));
         let o =

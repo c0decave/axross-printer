@@ -2,6 +2,17 @@
 //! then one `ESC*b#W` row transfer per line with TIFF/PackBits compression
 //! (mode 2), blank rows skipped with `ESC*b#Y`. Written from the PCL 5
 //! Printer Language Technical Reference command set; UNVERIFIED on hardware.
+//!
+//! Page origin: the PCL logical page starts about 1/6 inch (50 decipoints,
+//! `dpi / 6` dots) inside the sheet on every LaserJet since the II, so the
+//! cursor (0,0) of the logical page is NOT the corner of the paper. Pages are
+//! rendered for the whole sheet, so each page moves the cursor 1/6 inch up and
+//! left (`ESC*p-N X`, `ESC*p-N Y`, relative moves in PCL units) before the
+//! raster starts: pixel (0,0) lands on the corner of the paper. What lies in
+//! the printer's unprintable margin (and beyond the logical page on the right
+//! and at the bottom, about 1/6 inch) is clipped by the printer; the offset is
+//! the usual one, not a measured one for every model. Compression mode 2 and
+//! `ESC*b#Y` (skip rows) need a LaserJet 4 or later (docs/DESIGN.md).
 
 use crate::{JobSpec, Page, PixelFormat, Result};
 use axross_printer_core::job::Duplex;
@@ -41,6 +52,11 @@ pub fn packbits_row(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
+/// The inset of the PCL logical page from the sheet in dots: 1/6 inch.
+pub fn logical_page_offset(dpi: u32) -> u32 {
+    dpi.div_ceil(6)
+}
+
 pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
     if job.dpi_x != job.dpi_y || ![75, 100, 150, 200, 300, 600, 1200].contains(&job.dpi_x) {
         return Err("PCL 5 raster needs 75, 100, 150, 200, 300, 600 or 1200 dpi".into());
@@ -67,7 +83,10 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<I
             return Err("PCL 5 raster takes 1-bit pages (dither first)".into());
         }
         o.clear();
-        o.extend_from_slice(format!("\x1b*p0X\x1b*p0Y\x1b*r{}S\x1b*r1A\x1b*b2M", p.width).as_bytes());
+        let off = logical_page_offset(job.dpi_x);
+        o.extend_from_slice(
+            format!("\x1b*p0X\x1b*p0Y\x1b*p-{off}X\x1b*p-{off}Y\x1b*r{}S\x1b*r1A\x1b*b2M", p.width).as_bytes(),
+        );
         w.write_all(&o).map_err(io)?;
         let mut blank = 0usize;
         for y in 0..p.height {
@@ -99,6 +118,9 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<I
 pub struct PclPage {
     pub width: u32,
     pub rows: Vec<Vec<u8>>,
+    /// Where the cursor was when the raster started, in dots from the corner
+    /// of the logical page (negative: outside it, towards the sheet's corner).
+    pub origin: (i64, i64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -138,6 +160,7 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
     let mut width = 0u32;
     let mut cur: Option<PclPage> = None;
     let mut pending_blank = 0usize;
+    let mut pos = (0i64, 0i64);
     let mut i = 0;
     let mut total = 0usize;
     while i < b.len() {
@@ -161,10 +184,12 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
                     let g = *b.get(i).ok_or("sequence truncated")?;
                     i += 1;
                     let s = i;
-                    while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'-') {
+                    while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'-' || b[i] == b'+') {
                         i += 1;
                     }
-                    let val: i64 = std::str::from_utf8(&b[s..i]).unwrap_or("").parse().unwrap_or(0);
+                    let txt = std::str::from_utf8(&b[s..i]).unwrap_or("");
+                    let relative = txt.starts_with(['+', '-']);
+                    let val: i64 = txt.trim_start_matches('+').parse().unwrap_or(0);
                     let t = *b.get(i).ok_or("sequence truncated")?;
                     i += 1;
                     let upper = t.is_ascii_uppercase();
@@ -175,10 +200,12 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
                         (b'&', b'l', b'O') => {}
                         (b'&', b'u', b'D') => {}
                         (b'*', b't', b'R') => doc.dpi = val as u32,
-                        (b'*', b'p', b'X' | b'Y') => {}
+                        // an unsigned value is absolute, a signed one a move from here
+                        (b'*', b'p', b'X') => pos.0 = if relative { pos.0 + val } else { val },
+                        (b'*', b'p', b'Y') => pos.1 = if relative { pos.1 + val } else { val },
                         (b'*', b'r', b'S') => width = val as u32,
                         (b'*', b'r', b'A') => {
-                            cur = Some(PclPage { width, rows: Vec::new() });
+                            cur = Some(PclPage { width, rows: Vec::new(), origin: pos });
                             pending_blank = 0;
                         }
                         (b'*', b'r', b'C') => {
@@ -271,12 +298,29 @@ mod tests {
             let d = read_pcl5(&o, 1 << 28).unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
             assert_eq!((d.paper, d.copies, d.duplex, d.dpi), (26, 2, 2, 300));
             assert_eq!(d.pages.len(), 2);
+            // pixel (0,0) is at the corner of the sheet: 1/6 inch outside the logical page
+            assert_eq!(d.pages[0].origin, (-50, -50));
             let flat: Vec<u8> = d.pages[0].rows.iter().flatten().copied().collect();
             // trailing blank rows are not sent; the reader returns fewer rows then
             assert!(flat.len() <= pages[0].data.len());
             assert_eq!(&pages[0].data[..flat.len()], &flat[..], "{w}x{h}");
             assert!(pages[0].data[flat.len()..].iter().all(|b| *b == 0));
         }
+    }
+
+    #[test]
+    fn the_logical_page_offset_follows_the_resolution() {
+        assert_eq!(logical_page_offset(300), 50);
+        assert_eq!(logical_page_offset(600), 100);
+        assert_eq!(logical_page_offset(150), 25);
+        assert_eq!(logical_page_offset(1200), 200);
+        let mut o = Vec::new();
+        write_pcl5(&mut o, &JobSpec::new(600, (595, 842), "x"), crate::ok_pages(&[mono(64, 20)])).unwrap();
+        let d = read_pcl5(&o, 1 << 24).unwrap();
+        assert_eq!(d.pages[0].origin, (-100, -100));
+        // the bytes: absolute zero first, then the relative move out to the corner
+        let t = String::from_utf8_lossy(&o).to_string();
+        assert!(t.contains("\x1b*p0X\x1b*p0Y\x1b*p-100X\x1b*p-100Y"), "{t:?}");
     }
 
     #[test]

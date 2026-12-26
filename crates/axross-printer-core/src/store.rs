@@ -104,9 +104,37 @@ impl Store {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
         }
-        let tmp = self.dir.join(format!(".{file}.tmp{}", std::process::id()));
-        std::fs::write(&tmp, text).map_err(|e| Error::Local(format!("{}: {e}", tmp.display())))?;
-        std::fs::rename(&tmp, self.dir.join(file)).map_err(|e| Error::Local(format!("{file}: {e}")))
+        // a temporary file of its own name (process, time, counter), made new
+        // (never followed through a link), private (0600), written to disk
+        // before the rename replaces the old file
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let tmp = self.dir.join(format!(
+            ".{file}.tmp{}-{nanos}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let res = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.mode(0o600);
+            }
+            let mut f = o.open(&tmp)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&tmp, self.dir.join(file))
+        })();
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(Error::Local(format!("{file}: {e}")));
+        }
+        Ok(())
     }
 
     pub fn load(&self) -> Result<Config> {
@@ -151,9 +179,11 @@ impl Store {
         toml::from_str(&t).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))
     }
 
-    /// The pinned certificate hash of `host:port`.
+    /// The pinned certificate hash of `host:port`. Host names are not
+    /// case-sensitive: `Printer.local:631` and `printer.local:631` are one pin.
     pub fn pin(&self, hostport: &str) -> Result<Option<String>> {
-        Ok(self.pins()?.pins.into_iter().find(|p| p.host == hostport).map(|p| p.sha256))
+        let key = hostport.to_ascii_lowercase();
+        Ok(self.pins()?.pins.into_iter().find(|p| p.host.to_ascii_lowercase() == key).map(|p| p.sha256))
     }
 
     /// Pin (or, for "replace pin", re-pin) a certificate.
@@ -163,9 +193,10 @@ impl Store {
         }
         let mut f = self.pins()?;
         let sha = sha256.to_ascii_lowercase();
-        match f.pins.iter_mut().find(|p| p.host == hostport) {
+        let key = hostport.to_ascii_lowercase();
+        match f.pins.iter_mut().find(|p| p.host.to_ascii_lowercase() == key) {
             Some(p) => p.sha256 = sha,
-            None => f.pins.push(Pin { host: hostport.to_string(), sha256: sha }),
+            None => f.pins.push(Pin { host: key, sha256: sha }),
         }
         let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
         self.write("known_printers.toml", &t)
@@ -239,6 +270,19 @@ mod tests {
         s.set_pin("h:631", &"cd".repeat(32)).unwrap();
         assert_eq!(s.pin("h:631").unwrap().unwrap(), "cd".repeat(32));
         assert!(s.set_pin("h:631", "short").is_err());
+        // the host name is not case-sensitive: one pin, whatever the spelling
+        s.set_pin("Printer.Local:631", &"ef".repeat(32)).unwrap();
+        assert_eq!(s.pin("printer.local:631").unwrap().unwrap(), "ef".repeat(32));
+        s.set_pin("PRINTER.LOCAL:631", &"01".repeat(32)).unwrap();
+        assert_eq!(s.pin("Printer.local:631").unwrap().unwrap(), "01".repeat(32));
+        // private files, no temporary files left behind
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = std::fs::metadata(d.join("known_printers.toml")).unwrap().permissions().mode();
+            assert_eq!(m & 0o777, 0o600);
+        }
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".tmp")));
         let _ = std::fs::remove_dir_all(&d);
     }
 

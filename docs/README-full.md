@@ -59,7 +59,7 @@
 - **IPPS**: rustls, TLS 1.2/1.3. Printers use self-signed certificates, so the leaf certificate's SHA-256 is pinned on first use (like `known_hosts`); the handshake signature is still verified. A changed certificate is a hard error showing both fingerprints; replacing a pin takes `--trust-fingerprint` plus `--replace-pin` (CLI) or the "I compared" checkbox (GUI).
 - **Plain `ipp://`** is refused unless the saved printer has the opt-in; the GUI warns before the first byte; passwords are never sent over it.
 - **PJL**: only job-scope `JOB`, `SET` (copies, duplex, paper, resolution), `ENTER LANGUAGE`, `EOJ` can be built; values are validated; read-only `INFO` queries. No file system, no `DEFAULT`, no `INITIALIZE`, no settings, no expert mode.
-- **Passthrough files** are scanned: PJL outside that list and PostScript that writes the printer's disk or system parameters are refused unless `--allow-printer-control` (CLI only; the GUI has no such switch).
+- **Passthrough files** are scanned (the whole file, each UEL segment in its language; PDFs too): PJL outside the allow-list, PostScript that can hide code (`cvx`, `token`, `eexec`, raw `currentfile`, ...) or reach the printer's disk and system parameters, and PCL commands that change permanent state are refused unless `--allow-printer-control` (CLI only; the GUI has no such switch). A heuristic guard, not a sandbox: [SCANNER.md](SCANNER.md).
 - **Hostile printers and files**: every parser (IPP, HTTP head and chunks, SNMP BER, PJL, Device ID) has size, depth and count limits and is mutation-tested; text from the network is stripped of control characters; PDF rendering has a time and memory budget on its own thread.
 - Credentials: from a file, stdin or the environment, never argv, never logged. No telemetry.
 
@@ -73,7 +73,7 @@
 
 - Verified here: the IPP, HTTP, TLS pinning, 9100, PJL, LPD, SNMP, mDNS merge, planner, scanner, renderers, GUI flows and the no-freeze budgets, all against fakes on loopback (the testkit crate is not shipped).
 - **PWG Raster and URF are byte-identical to files CUPS wrote** (header layout, row coding; see `crates/axross-printer-raster/tests`). The PWG constants come from `cups/raster-stream.c`.
-- PCLm output renders back through hayro; PCL XL tags come from the public-domain PCLParaphernalia tables; **PCL XL, PCL 5, PostScript and PCLm are checked against our own readers only**.
+- PCLm output renders back through hayro; PCL XL tags come from the public-domain PCLParaphernalia tables. **PCLm, PCL XL, PCL 5 and PostScript are experimental**: they are checked against our own readers and against an independent decoder written from the specifications (`scripts/xcheck/xcheck.py`, standard library Python: pixels, PCLm file layout, PCL 5 grammar, PCL XL stream grammar, Python's own ASCII85), never against Ghostscript or a printer (no `make`/autoconf in the build sandbox to build ghostpdl; its AGPL licence would only be a test-tool matter).
 - **Not verified**: any real printer (network IPP/AirPrint, raw 9100/PJL, USB), the Windows `usbprint` code, nusb on macOS, mDNS on Windows and macOS, SNMP OIDs against RFC 3805 (the RFC host was not reachable), PCL XL JPEG/RLE (not implemented: raw rows), PCL 5 colour (not implemented: black and white).
 - Known limits: no quirks table, no WSD discovery, no IPP-USB, no SMB, no printer-side job list for raw/LPD/USB, GDI/SPL/ZjStream host-based printers cannot be driven.
 

@@ -12,7 +12,6 @@ authors.workspace = true
 axross-printer-core.workspace = true
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17"
-log.workspace = true
 
 [dev-dependencies]
 axross-printer-testkit.workspace = true

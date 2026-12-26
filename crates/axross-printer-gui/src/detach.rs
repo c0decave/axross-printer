@@ -149,14 +149,14 @@ fn under_systemd() -> bool {
 
 /// Where a detached window writes what it says:
 /// `$XDG_STATE_HOME/axross-printer/detached.log` (else
-/// `~/.local/state/...`, else the temporary directory's).
-pub fn log_path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".local/state")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("axross-printer").join("detached.log")
+/// `~/.local/state/...`). Never in a shared temporary directory (another user
+/// could plant a link there): without a home the window stays in the
+/// foreground.
+pub fn log_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".local/state"))
+    })?;
+    Some(base.join("axross-printer").join("detached.log"))
 }
 
 /// The child: its window is up, the parent may go (once; the pipe closed
@@ -189,11 +189,16 @@ pub fn spawn(args: &[OsString]) -> Start {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::os::unix::process::CommandExt;
-    let log = log_path();
+    let Some(log) = log_path() else {
+        eprintln!("axross-printer-gui: no state folder (HOME is not set) for its log - started in the foreground");
+        return Start::Run;
+    };
     if let Some(dir) = log.parent() {
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
     }
-    let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&log) else {
+    let Ok(mut out) =
+        std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&log)
+    else {
         eprintln!("axross-printer-gui: cannot write its log {} - started in the foreground", log.display());
         return Start::Run;
     };
@@ -339,7 +344,8 @@ mod tests {
 
     #[test]
     fn the_log_is_in_the_state_folder() {
-        let p = log_path();
+        let p = log_path().unwrap();
         assert!(p.ends_with("axross-printer/detached.log"), "{}", p.display());
+        assert!(!p.starts_with(std::env::temp_dir()) || std::env::var_os("HOME").is_some_and(|h| p.starts_with(h)));
     }
 }

@@ -374,6 +374,7 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
     let request_id = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
     r.pos = 8;
     let mut groups: Vec<Group> = Vec::new();
+    let mut skip_cont = false;
     loop {
         let t = r.u8()?;
         if t == tag::END {
@@ -401,6 +402,11 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
         let v = decode_value(t, val, &mut r, 0)?;
         let g = groups.last_mut().expect("group exists");
         if name.is_empty() {
+            // the further values of an attribute that was skipped as a duplicate
+            // belong to the skipped one, not to the attribute before it
+            if skip_cont {
+                continue;
+            }
             match g.attrs.last_mut() {
                 Some(a) => {
                     if a.values.len() >= lim.max_values {
@@ -413,7 +419,8 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
         } else {
             // a printer repeating an attribute name: the first one wins
             let n = s(name);
-            if g.attrs.iter().any(|a| a.name == n) {
+            skip_cont = g.attrs.iter().any(|a| a.name == n);
+            if skip_cont {
                 continue;
             }
             g.attrs.push(Attribute { name: n, values: vec![v] });
@@ -543,6 +550,21 @@ mod tests {
         let g = m.group(tag::PRINTER).unwrap();
         assert_eq!(g.get("a").unwrap().values[0], Value::Unknown(tag::INTEGER, vec![1, 2]));
         assert_eq!(g.int("b"), Some(5));
+    }
+
+    #[test]
+    fn values_of_a_skipped_duplicate_are_not_given_to_the_attribute_before() {
+        // a=1, then `a` again with two values (the 2nd one name-less), then b=9
+        let mut b = vec![2, 0, 0, 0, 0, 0, 0, 1, 4];
+        b.extend_from_slice(&[tag::INTEGER, 0, 1, b'a', 0, 4, 0, 0, 0, 1]);
+        b.extend_from_slice(&[tag::INTEGER, 0, 1, b'a', 0, 4, 0, 0, 0, 2]);
+        b.extend_from_slice(&[tag::INTEGER, 0, 0, 0, 4, 0, 0, 0, 3]);
+        b.extend_from_slice(&[tag::INTEGER, 0, 1, b'b', 0, 4, 0, 0, 0, 9, 3]);
+        let m = decode(&b).unwrap();
+        let g = m.group(tag::PRINTER).unwrap();
+        let a = g.attrs.iter().find(|a| a.name == "a").unwrap();
+        assert_eq!(a.values.len(), 1, "{a:?}");
+        assert_eq!(g.int("b"), Some(9));
     }
 
     #[test]

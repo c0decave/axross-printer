@@ -9,8 +9,55 @@ use axross_printer_core::job::{Orientation, Scaling};
 use axross_printer_core::{CancelToken, Deadline, Error, Result};
 use axross_printer_raster::{Page, PixelFormat};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
+
+/// Workers whose caller gave up (timeout, cancel, error) and that are still
+/// running: hayro cannot be interrupted, so such a worker ends when it ends.
+/// New work is refused while too many of them are alive, so repeated
+/// timeouts cannot pile up threads and memory.
+static STRAGGLERS: AtomicUsize = AtomicUsize::new(0);
+const MAX_STRAGGLERS: usize = 3;
+
+/// 0 running, 1 abandoned by the caller and still running, 2 finished.
+#[derive(Clone)]
+struct Life(Arc<AtomicU8>);
+
+struct FinishOnDrop(Life);
+
+impl Life {
+    fn new() -> Result<Life> {
+        if STRAGGLERS.load(Ordering::SeqCst) >= MAX_STRAGGLERS {
+            return Err(Error::Conversion(
+                "earlier renders of a difficult document are still running in the background: wait a moment or restart the program"
+                    .into(),
+            ));
+        }
+        Ok(Life(Arc::new(AtomicU8::new(0))))
+    }
+    fn abandon(&self) {
+        if self.0.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            STRAGGLERS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    fn guard(&self) -> FinishOnDrop {
+        FinishOnDrop(self.clone())
+    }
+}
+
+impl Drop for FinishOnDrop {
+    fn drop(&mut self) {
+        if (self.0).0.swap(2, Ordering::SeqCst) == 1 {
+            STRAGGLERS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Abandoned render workers that are still running (for tests and diagnostics).
+pub fn live_stragglers() -> usize {
+    STRAGGLERS.load(Ordering::SeqCst)
+}
 
 impl Document {
     /// The document as PDF bytes: the file itself, or the PDF made from text.
@@ -30,6 +77,10 @@ pub struct Budget {
     /// Largest page bitmap in pixels (RGB: 3 bytes each, RGBA while rendering).
     pub max_pixels: u64,
     pub max_input_bytes: u64,
+    /// Longest time for ONE page of a streamed render (`time` is the total).
+    pub page_time: Duration,
+    /// Most pages one job may render.
+    pub max_pages: usize,
     pub cancel: CancelToken,
 }
 
@@ -39,6 +90,8 @@ impl Default for Budget {
             time: Duration::from_secs(120),
             max_pixels: 140_000_000,
             max_input_bytes: 512 << 20,
+            page_time: Duration::from_secs(60),
+            max_pages: 2000,
             cancel: CancelToken::new(),
         }
     }
@@ -71,10 +124,13 @@ fn run_budgeted<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let (tx, rx) = mpsc::channel();
+    let life = Life::new()?;
+    let worker_life = life.clone();
     std::thread::Builder::new()
         .name(format!("render-{what}"))
         .stack_size(64 << 20)
         .spawn(move || {
+            let _guard = worker_life.guard();
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
             let _ =
                 tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
@@ -83,9 +139,11 @@ fn run_budgeted<T: Send + 'static>(
     let deadline = Deadline::after(budget.time);
     loop {
         if budget.cancel.is_cancelled() {
+            life.abandon();
             return Err(Error::Cancelled);
         }
         if deadline.expired() {
+            life.abandon();
             return Err(Error::Timeout(format!("{what} took longer than {} s", budget.time.as_secs())));
         }
         match rx.recv_timeout(deadline.slice(Duration::from_millis(50))) {
@@ -236,19 +294,24 @@ fn render_pdf_pages(
     t: RenderTarget,
     max_pixels: u64,
     cancel: CancelToken,
-) -> Result<Vec<Page>> {
+    stop: &AtomicBool,
+    emit: &mut dyn FnMut(Page) -> bool,
+) -> Result<()> {
     use hayro::hayro_interpret::InterpreterSettings;
     use hayro::hayro_syntax::Pdf;
     use hayro::vello_cpu::color::palette::css::WHITE;
     use hayro::{PixmapSettings, RenderCache, RenderSettings};
+    // the document is parsed ONCE for all pages of the job
     let pdf = Pdf::new(bytes).map_err(|e| Error::Conversion(format!("cannot read the PDF: {e:?}")))?;
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let settings = InterpreterSettings::default();
-    let mut out = Vec::new();
     for i in indexes {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
+        }
+        if stop.load(Ordering::SeqCst) {
+            return Ok(());
         }
         let page = pages.get(i).ok_or_else(|| Error::Conversion(format!("page {} does not exist", i + 1)))?;
         let nat = page.render_dimensions();
@@ -274,16 +337,47 @@ fn render_pdf_pages(
         let pl = Placement { w: if pl.rotate { ph } else { pw }, h: if pl.rotate { pw } else { ph }, ..pl };
         let pl =
             Placement { x: (t.width_px as i64 - pl.w as i64) / 2, y: (t.height_px as i64 - pl.h as i64) / 2, ..pl };
-        out.push(composite(pix.data_as_u8_slice(), pw, ph, true, &pl, &t));
+        if !emit(composite(pix.data_as_u8_slice(), pw, ph, true, &pl, &t)) {
+            return Ok(());
+        }
     }
-    Ok(out)
+    Ok(())
 }
 
-/// Render the given pages (0-based) of the document.
-pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, budget: &Budget) -> Result<Vec<Page>> {
+/// The pages of a job, rendered on demand: [`page_stream`].
+pub struct PageStream {
+    inner: StreamInner,
+}
+
+enum StreamInner {
+    Ready(std::collections::VecDeque<Page>),
+    Worker {
+        rx: Option<mpsc::Receiver<Result<Page>>>,
+        stop: Arc<AtomicBool>,
+        life: Life,
+        total: Deadline,
+        total_secs: u64,
+        page_time: Duration,
+        cancel: CancelToken,
+        left: usize,
+        failed: bool,
+    },
+}
+
+/// Render the pages (0-based) of a document one by one, as an iterator: the
+/// PDF is parsed ONCE for all pages, at most two page bitmaps exist at a time,
+/// and ONE deadline (`budget.time`) covers the whole job, besides
+/// `budget.page_time` for each page. The worker is told to stop when the
+/// stream ends early or is dropped; if it is stuck inside one page it ends
+/// when that page ends (the number of such stragglers is capped).
+pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, budget: &Budget) -> Result<PageStream> {
     check_target(target, budget)?;
-    if indexes.len() > 20_000 {
-        return Err(Error::Conversion("too many pages".into()));
+    if indexes.len() > budget.max_pages {
+        return Err(Error::Conversion(format!(
+            "{} pages selected, more than the limit of {} pages for one job: use a page range",
+            indexes.len(),
+            budget.max_pages
+        )));
     }
     let t = *target;
     match doc.kind {
@@ -291,8 +385,127 @@ pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, bu
             let bytes = doc.pdf.clone().unwrap_or_else(|| doc.bytes.clone());
             let idx = indexes.to_vec();
             let (mp, c) = (budget.max_pixels, budget.cancel.clone());
-            run_budgeted(budget, "rendering the page", move || render_pdf_pages(bytes, idx, t, mp, c))
+            let stop = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = mpsc::sync_channel::<Result<Page>>(1);
+            let life = Life::new()?;
+            let worker_life = life.clone();
+            let stop2 = stop.clone();
+            std::thread::Builder::new()
+                .name("render-pages".into())
+                .stack_size(64 << 20)
+                .spawn(move || {
+                    let _guard = worker_life.guard();
+                    let tx2 = tx.clone();
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        render_pdf_pages(bytes, idx, t, mp, c, &stop2, &mut |p| tx2.send(Ok(p)).is_ok())
+                    }));
+                    let r =
+                        r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into())));
+                    if let Err(e) = r {
+                        let _ = tx.send(Err(e));
+                    }
+                })
+                .map_err(|e| Error::Local(e.to_string()))?;
+            Ok(PageStream {
+                inner: StreamInner::Worker {
+                    rx: Some(rx),
+                    stop,
+                    life,
+                    total: Deadline::after(budget.time),
+                    total_secs: budget.time.as_secs(),
+                    page_time: budget.page_time,
+                    cancel: budget.cancel.clone(),
+                    left: indexes.len(),
+                    failed: false,
+                },
+            })
         }
+        Kind::Jpeg | Kind::Png => {
+            Ok(PageStream { inner: StreamInner::Ready(render_pages_once(doc, t, budget)?.into()) })
+        }
+        _ => Err(Error::Conversion("ready printer data is not rendered".into())),
+    }
+}
+
+impl PageStream {
+    fn finish(&mut self, failed: bool) {
+        if let StreamInner::Worker { rx, stop, life, failed: f, .. } = &mut self.inner {
+            stop.store(true, Ordering::SeqCst);
+            *rx = None;
+            if failed {
+                *f = true;
+                life.abandon();
+            }
+        }
+    }
+}
+
+impl Iterator for PageStream {
+    type Item = Result<Page>;
+
+    fn next(&mut self) -> Option<Result<Page>> {
+        let StreamInner::Worker { rx, total, total_secs, page_time, cancel, left, failed, .. } = &mut self.inner else {
+            return match &mut self.inner {
+                StreamInner::Ready(q) => q.pop_front().map(Ok),
+                _ => None,
+            };
+        };
+        if *failed || *left == 0 {
+            return None;
+        }
+        let page_end = Deadline::after(*page_time);
+        let res: Result<Page> = loop {
+            if cancel.is_cancelled() {
+                break Err(Error::Cancelled);
+            }
+            if total.expired() {
+                break Err(Error::Timeout(format!("rendering the job took longer than {total_secs} s")));
+            }
+            if page_end.expired() {
+                break Err(Error::Timeout(format!("one page took longer than {} s to render", page_time.as_secs())));
+            }
+            let wait = total.slice(page_end.slice(Duration::from_millis(50)));
+            let r = rx.as_ref()?;
+            match r.recv_timeout(wait) {
+                Ok(p) => break p,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    break Err(Error::Conversion("the renderer stopped".into()));
+                }
+            }
+        };
+        match res {
+            Ok(p) => {
+                *left -= 1;
+                if *left == 0 {
+                    self.finish(false);
+                }
+                Some(Ok(p))
+            }
+            Err(e) => {
+                self.finish(true);
+                Some(Err(e))
+            }
+        }
+    }
+}
+
+impl Drop for PageStream {
+    fn drop(&mut self) {
+        let early =
+            matches!(&self.inner, StreamInner::Worker { left, failed, rx: Some(_), .. } if *left > 0 && !*failed);
+        self.finish(early);
+    }
+}
+
+/// Render the given pages (0-based) of the document into memory (for a few
+/// pages: a preview, tests). Jobs use [`page_stream`].
+pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, budget: &Budget) -> Result<Vec<Page>> {
+    page_stream(doc, indexes, target, budget)?.collect()
+}
+
+fn render_pages_once(doc: &Document, t: RenderTarget, budget: &Budget) -> Result<Vec<Page>> {
+    match doc.kind {
         Kind::Jpeg | Kind::Png => {
             let bytes = doc.bytes.clone();
             let mp = budget.max_pixels;

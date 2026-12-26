@@ -44,6 +44,9 @@ fn is_printable(name: &str) -> bool {
         .any(|e| l.ends_with(e))
 }
 
+/// The notices of the bundled fonts (also LICENSE-FONTS.txt at the root of the repository).
+pub const FONT_LICENSES: &str = include_str!("../LICENSE-FONTS.txt");
+
 impl App {
     pub fn dialogs(&mut self, ctx: &egui::Context) {
         // dropped files go to the print dialog
@@ -71,7 +74,46 @@ impl App {
         if self.trust.is_some() {
             self.trust_dialog(ctx);
         }
+        if self.about {
+            self.about_dialog(ctx);
+        }
         self.toast_ui(ctx);
+    }
+
+    /// The About window: version, licence, and the notices the bundled fonts
+    /// (egui's defaults: OFL 1.1, Ubuntu Font Licence, MIT) require.
+    fn about_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let mut open = true;
+        egui::Window::new("About axross-printer")
+            .collapsible(false)
+            .resizable(true)
+            .open(&mut open)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .default_size(vec2(560.0, 480.0))
+            .show(ctx, |ui| {
+                ui.label(RichText::new(format!("axross-printer {}", env!("CARGO_PKG_VERSION"))).heading().color(p.ink));
+                ui.label(RichText::new("Licensed under the Apache License 2.0.").color(p.ink2));
+                ui.add_space(8.0);
+                ui.label(RichText::new("Fonts").strong().color(p.ink));
+                for line in [
+                    "Ubuntu-Light: Copyright 2010, 2011 Canonical Ltd., Ubuntu Font Licence 1.0",
+                    "Noto Emoji: Copyright 2013 Google Inc., SIL Open Font License 1.1",
+                    "Hack Regular: Copyright 2018 Source Foundry Authors, MIT License (DejaVu: public domain; Bitstream Vera: Copyright 2003 Bitstream Inc.)",
+                    "emoji-icon-font: Copyright 2014 John Slegers, MIT License",
+                ] {
+                    ui.label(RichText::new(line).small().color(p.ink2));
+                }
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new("Full licence texts of the fonts").show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                        ui.add(egui::Label::new(RichText::new(FONT_LICENSES).monospace().small().color(p.muted)).wrap());
+                    });
+                });
+            });
+        if !open {
+            self.about = false;
+        }
     }
 
     fn toast_ui(&mut self, ctx: &egui::Context) {
@@ -556,6 +598,9 @@ impl App {
                                     probe = Some(best.to_string());
                                 }
                                 ui.label(RichText::new(&d.make_model).small().color(p.muted));
+                                if d.off_network {
+                                    ui.label(RichText::new("global IPv6 address: check it is your printer").small().color(p.bad));
+                                }
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     for u in d.uris.iter().rev() {
                                         crate::views::transport_chip(ui, u.scheme, false);
