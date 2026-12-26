@@ -1,0 +1,179 @@
+use axross_printer_core::job::{Orientation, Scaling};
+use axross_printer_core::{CancelToken, Error};
+use axross_printer_raster::{JobSpec, Page, PixelFormat};
+use axross_printer_render::{Budget, Kind, RenderTarget, open_bytes, render_pages};
+use axross_printer_testkit::sample_pdf;
+use std::time::{Duration, Instant};
+
+fn target(w: u32, h: u32, dpi: u32) -> RenderTarget {
+    RenderTarget { width_px: w, height_px: h, dpi, scaling: Scaling::Fit, orientation: Orientation::Auto }
+}
+
+fn px(p: &Page, x: usize, y: usize) -> [u8; 3] {
+    let i = (y * p.width as usize + x) * 3;
+    [p.data[i], p.data[i + 1], p.data[i + 2]]
+}
+
+#[test]
+fn pdf_pages_render_with_the_right_content() {
+    let b = Budget::default();
+    let doc = open_bytes(sample_pdf(2), (595, 842), &b).unwrap();
+    assert_eq!(doc.kind, Kind::Pdf);
+    assert_eq!(doc.pages, vec![(595.0, 842.0); 2]);
+    let t = target(413, 585, 50);
+    let pages = render_pages(&doc, &[0, 1], &t, &b).unwrap();
+    assert_eq!(pages.len(), 2);
+    let p = &pages[0];
+    assert_eq!((p.width, p.height, p.format), (413, 585, PixelFormat::Rgb8));
+    // the blue rectangle: x 72..372 pt, y 500..600 pt from the bottom
+    let c = px(p, 154, 202);
+    assert!(c[2] > 180 && c[0] < 90, "blue expected, got {c:?}");
+    // the margin is white
+    assert_eq!(px(p, 5, 5), [255, 255, 255]);
+    // text made dark pixels
+    let dark = p.data.chunks_exact(3).filter(|c| c[0] < 100 && c[1] < 100 && c[2] < 100).count();
+    assert!(dark > 50, "text pixels: {dark}");
+}
+
+#[test]
+fn landscape_pdf_turns_to_fit_portrait_paper() {
+    // a landscape page: swap the MediaBox
+    let pdf = String::from_utf8(sample_pdf(1)).unwrap().replace("[0 0 595 842]", "[0 0 842 595]");
+    // (the xref offsets stay valid: same length)
+    let b = Budget::default();
+    let doc = open_bytes(pdf.into_bytes(), (595, 842), &b).unwrap();
+    assert_eq!(doc.pages[0], (842.0, 595.0));
+    let p = &render_pages(&doc, &[0], &target(413, 585, 50), &b).unwrap()[0];
+    // rotated onto the portrait medium: the blue block (bottom-left of the landscape page)
+    // ends up at the bottom-right of the paper
+    let blue: Vec<(usize, usize)> = (0..585).flat_map(|y| (0..413).map(move |x| (x, y))).filter(|&(x, y)| { let c = px(p, x, y); c[2] > 180 && c[0] < 90 }).collect();
+    assert!(blue.len() > 200, "blue pixels: {}", blue.len());
+    let cx = blue.iter().map(|b| b.0).sum::<usize>() / blue.len();
+    let cy = blue.iter().map(|b| b.1).sum::<usize>() / blue.len();
+    assert!(cy > 585 / 2 && cx < 413 / 2, "centre {cx},{cy}");
+}
+
+#[test]
+fn text_renders() {
+    let b = Budget::default();
+    let doc = open_bytes(b"Hello printer\nsecond line\n".to_vec(), (595, 842), &b).unwrap();
+    assert_eq!(doc.kind, Kind::Text);
+    let p = &render_pages(&doc, &[0], &target(595, 842, 72), &b).unwrap()[0];
+    let dark = p.data.chunks_exact(3).filter(|c| c[0] < 128).count();
+    assert!(dark > 100);
+    // the text starts near the top-left margin
+    let first_dark_row = (0..842).find(|&y| (0..595).any(|x| px(p, x, y)[0] < 128)).unwrap();
+    assert!((45..75).contains(&first_dark_row), "first text row {first_dark_row}");
+}
+
+#[test]
+fn images_render_fitted() {
+    let mut rgb = image::RgbImage::new(200, 100);
+    for (x, _y, p) in rgb.enumerate_pixels_mut() {
+        *p = if x < 100 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) };
+    }
+    for fmt in [image::ImageFormat::Png, image::ImageFormat::Jpeg] {
+        let mut bytes = Vec::new();
+        rgb.write_to(&mut std::io::Cursor::new(&mut bytes), fmt).unwrap();
+        let b = Budget::default();
+        let doc = open_bytes(bytes, (595, 842), &b).unwrap();
+        // a 2:1 image on a portrait medium turns (auto rotation) and fills the width
+        let p = &render_pages(&doc, &[0], &target(400, 600, 72), &b).unwrap()[0];
+        let nonwhite: usize = p.data.chunks_exact(3).filter(|c| c[0] < 250 || c[1] < 250).count();
+        assert!(nonwhite > 400 * 300, "{fmt:?}: {nonwhite}");
+    }
+}
+
+#[test]
+fn png_with_alpha_goes_over_white() {
+    let mut img = image::RgbaImage::new(10, 10);
+    for p in img.pixels_mut() {
+        *p = image::Rgba([0, 0, 0, 0]);
+    }
+    let mut bytes = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    let b = Budget::default();
+    let doc = open_bytes(bytes, (595, 842), &b).unwrap();
+    let p = &render_pages(&doc, &[0], &target(100, 100, 72), &b).unwrap()[0];
+    assert!(p.data.iter().all(|v| *v == 255));
+}
+
+#[test]
+fn budgets_hold() {
+    let doc = open_bytes(sample_pdf(1), (595, 842), &Budget::default()).unwrap();
+    // too many pixels
+    let b = Budget { max_pixels: 1000, ..Default::default() };
+    let e = render_pages(&doc, &[0], &target(100, 100, 72), &b).unwrap_err();
+    assert!(matches!(e, Error::Conversion(_)), "{e:?}");
+    // no time at all
+    let b = Budget { time: Duration::ZERO, ..Default::default() };
+    assert!(matches!(render_pages(&doc, &[0], &target(100, 100, 72), &b).unwrap_err(), Error::Timeout(_)));
+    // cancelled
+    let c = CancelToken::new();
+    c.cancel();
+    let b = Budget { cancel: c, ..Default::default() };
+    assert_eq!(render_pages(&doc, &[0], &target(100, 100, 72), &b).unwrap_err(), Error::Cancelled);
+    // a page that does not exist
+    assert!(render_pages(&doc, &[5], &target(100, 100, 72), &Budget::default()).is_err());
+}
+
+#[test]
+fn garbage_and_hostile_files_are_errors_and_quick() {
+    let b = Budget { time: Duration::from_secs(20), ..Default::default() };
+    for bad in [&b"%PDF-1.4\ngarbage"[..], b"\xff\xd8\xff\xe0 not a jpeg", &[0u8, 1, 2, 3, 4, 5][..], b""] {
+        let t = Instant::now();
+        assert!(open_bytes(bad.to_vec(), (595, 842), &b).is_err());
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+    // mutations of a good PDF: never a panic of ours, always within the budget
+    let good = sample_pdf(2);
+    let mut seed = 99u32;
+    let mut rnd = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    let start = Instant::now();
+    for _ in 0..150 {
+        let mut m = good.clone();
+        for _ in 0..3 {
+            let i = rnd() as usize % m.len();
+            m[i] = rnd() as u8;
+        }
+        if let Ok(d) = open_bytes(m, (595, 842), &b) {
+            let _ = render_pages(&d, &[0], &target(100, 140, 12), &b);
+        }
+    }
+    assert!(start.elapsed() < Duration::from_secs(120), "{:?}", start.elapsed());
+}
+
+#[test]
+fn pclm_written_by_us_renders_back_the_same() {
+    // a smooth gradient page at 72 dpi: PCLm (JPEG strips) -> hayro -> compare
+    let (w, h) = (200u32, 120u32);
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            data.extend_from_slice(&[(x * 255 / w) as u8, (y * 255 / h) as u8, 128]);
+        }
+    }
+    let page = Page::new(w, h, PixelFormat::Rgb8, data).unwrap();
+    let job = JobSpec::new(72, (w, h), "custom_x_200x120");
+    let mut pdf = Vec::new();
+    axross_printer_raster::pclm::write_pclm(&mut pdf, &job, &[page.clone()], &Default::default()).unwrap();
+    let b = Budget::default();
+    // (the PCLm header differs from "%PDF-": sniff by hand through a PDF-headed copy)
+    assert!(pdf.starts_with(b"%PCLm 1.0"));
+    let mut as_pdf = pdf.clone();
+    as_pdf.splice(0..9, b"%PDF-1.7".iter().copied());
+    let doc = open_bytes(as_pdf, (w, h), &b).unwrap();
+    assert_eq!(doc.pages.len(), 1);
+    let out = &render_pages(&doc, &[0], &target(w, h, 72), &b).unwrap()[0];
+    let mut err = 0u64;
+    for (a, b) in page.data.iter().zip(&out.data) {
+        err += (*a as i32 - *b as i32).unsigned_abs() as u64;
+    }
+    let mean = err as f64 / page.data.len() as f64;
+    assert!(mean < 8.0, "mean error {mean}");
+}

@@ -215,6 +215,7 @@ version = "0.1.0"
 dependencies = [
  "axross-printer-core",
  "axross-printer-raster",
+ "axross-printer-testkit",
  "hayro",
  "image",
  "log",

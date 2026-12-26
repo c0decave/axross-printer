@@ -1,6 +1,6 @@
 [package]
 name = "axross-printer-render"
-description = "axross-printer: documents to pages - PDF (hayro), images, text"
+description = "axross-printer: documents to pages - PDF (hayro), images, text, and the sniffer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,3 +15,6 @@ hayro = "=0.10.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 pdf-writer = "=0.15.0"
 log.workspace = true
+
+[dev-dependencies]
+axross-printer-testkit.workspace = true
