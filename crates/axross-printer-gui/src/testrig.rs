@@ -1,0 +1,73 @@
+//! Test support: an App over a temporary store, fake printers on loopback,
+//! and helpers that wait for the worker's answers without ever blocking
+//! longer than a bound.
+
+use crate::app::App;
+use crate::worker;
+use axross_printer_core::store::{SavedPrinter, Store};
+use axross_printer_core::Language;
+use std::time::{Duration, Instant};
+
+pub struct Rig {
+    pub dir: std::path::PathBuf,
+}
+
+impl Rig {
+    pub fn new(tag: &str) -> Rig {
+        let dir = std::env::temp_dir().join(format!("axp-gui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Rig { dir }
+    }
+
+    pub fn store(&self) -> Store {
+        Store::at(&self.dir.join("cfg"))
+    }
+
+    pub fn save(&self, name: &str, uri: &str, f: impl FnOnce(&mut SavedPrinter)) {
+        let mut p = SavedPrinter { name: name.into(), uri: uri.into(), allow_plain_ipp: uri.starts_with("ipp://"), ..Default::default() };
+        f(&mut p);
+        self.store().upsert(p).unwrap();
+    }
+
+    pub fn save_raw(&self, name: &str, uri: &str, lang: Language) {
+        self.save(name, uri, |p| {
+            p.language = Some(lang);
+            p.snmp = false;
+            p.pjl = true;
+        });
+    }
+
+    pub fn file(&self, name: &str, data: &[u8]) -> String {
+        let p = self.dir.join(name);
+        std::fs::write(&p, data).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    pub fn app(&self, ctx: &egui::Context) -> App {
+        let w = worker::start(ctx.clone(), self.dir.join("cfg"));
+        let mut a = App::new(ctx, w, self.dir.join("cfg"));
+        // the tests do not poll in the background unless they want to
+        a.poll_every = Duration::from_secs(3600);
+        a
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Wait (at most `secs`) until `cond` holds, stepping `step` every 10 ms.
+pub fn until(secs: u64, mut step: impl FnMut(), mut cond: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        step();
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}

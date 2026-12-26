@@ -1,0 +1,154 @@
+//! axross-printer, the GUI: printers with status and supplies, a print
+//! dialog with a page preview, the job queue, and the certificate and
+//! plain-IPP questions. The window never touches a socket, a USB handle or a
+//! document: all of it runs in `worker.rs`.
+//!
+//! ```text
+//! axross-printer-gui                 the window (from a terminal it goes to the background)
+//! axross-printer-gui --foreground    stay in the terminal (-F), also --debug
+//! ```
+#![deny(unsafe_code)]
+
+mod app;
+mod desktop;
+mod dialogs;
+/// From a terminal, the window goes to the background (`--foreground` keeps it
+/// there). Its unsafe: setsid and the ready pipe, reviewed there.
+#[allow(unsafe_code)]
+mod detach;
+#[cfg(test)]
+mod shot;
+#[cfg(test)]
+mod shots;
+#[cfg(test)]
+mod testrig;
+#[cfg(test)]
+mod ui_tests;
+mod theme;
+mod views;
+mod worker;
+
+use eframe::egui;
+
+pub use app::App;
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _frame_mark = axross_printer_diag::heartbeat();
+        self.draw(ui);
+    }
+}
+
+impl App {
+    /// One frame of the whole window.
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.poll(&ctx);
+        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        if self.show_history {
+            egui::Panel::bottom("history").resizable(false).show(ui, |ui| self.history_panel(ui));
+        }
+        egui::Panel::left("printers").default_size(310.0).size_range(260.0..=420.0).show(ui, |ui| self.printer_list(ui));
+        egui::CentralPanel::default().show(ui, |ui| self.detail(ui));
+        self.dialogs(&ctx);
+    }
+}
+
+const HELP: &str = "axross-printer-gui [--foreground|-F] [--debug]\n\n\
+Started from a terminal, the window goes to the background and the prompt comes back\n\
+(its output: ~/.local/state/axross-printer/detached.log).\n\
+-F, --foreground   stay in the terminal\n\
+--debug            stay in the terminal and log to it\n\
+--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry\n";
+
+fn main() -> eframe::Result<()> {
+    let marker = detach::take_marker();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut debug = false;
+    for a in &args {
+        match a.as_str() {
+            "--foreground" | "-F" => {}
+            "--debug" => debug = true,
+            "--version" => {
+                println!("axross-printer-gui {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "--help" | "-h" => {
+                print!("{HELP}");
+                return Ok(());
+            }
+            "--install-desktop-entry" | "--remove-desktop-entry" => {}
+            o => {
+                eprintln!("axross-printer-gui: unknown option {o}");
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Some(first) = args.first() {
+        if let Some(code) = crate::desktop::DESKTOP.cli(first) {
+            std::process::exit(code);
+        }
+    }
+    if detach::decide(&args, &detach::facts(&marker)) {
+        let passed: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        match detach::spawn(&passed) {
+            detach::Start::Exit(code) => std::process::exit(code),
+            detach::Start::Run => {}
+        }
+    }
+    #[cfg(debug_assertions)]
+    fake_window(&marker);
+    let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
+    cfg.debug = debug;
+    cfg.targets = vec!["axross_printer_gui", "axross_printer_engine", "axross_printer_ipp", "axross_printer_raw", "axross_printer_usb", "axross_printer_discover"];
+    axross_printer_diag::init(cfg);
+    let store_dir = match std::env::var_os("AXROSS_PRINTER_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        Some(d) => std::path::PathBuf::from(d),
+        None => match axross_printer_core::store::config_dir() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("axross-printer-gui: {e}");
+                std::process::exit(1);
+            }
+        },
+    };
+    let icon = eframe::icon_data::from_png_bytes(crate::desktop::DESKTOP.window_icon_png()).ok();
+    let mut vp = egui::ViewportBuilder::default().with_title("axross-printer").with_app_id(crate::desktop::DESKTOP.id).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]);
+    if let Some(i) = icon {
+        vp = vp.with_icon(std::sync::Arc::new(i));
+    }
+    let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
+    eframe::run_native(
+        "axross-printer",
+        options,
+        Box::new(move |cc| {
+            let ctx = cc.egui_ctx.clone();
+            axross_printer_diag::set_waker({
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            });
+            let w = worker::start(ctx.clone(), store_dir.clone());
+            let a = App::new(&ctx, w, store_dir.clone());
+            // (the window is up: a parent waiting in the terminal may go)
+            detach::signal_ready(&marker);
+            Ok(Box::new(a))
+        }),
+    )
+}
+
+
+/// The tests' stand-in for the window (tests/detach.rs; debug builds only):
+/// `AXROSS_PRINTER_FAKE_WINDOW=N` says it is up, writes its pid to
+/// `AXROSS_PRINTER_FAKE_PIDFILE` and ends after N seconds - no display needed.
+#[cfg(debug_assertions)]
+fn fake_window(marker: &detach::Marker) {
+    let Some(secs) = std::env::var("AXROSS_PRINTER_FAKE_WINDOW").ok().and_then(|v| v.parse::<u64>().ok()) else {
+        return;
+    };
+    if let Some(path) = std::env::var_os("AXROSS_PRINTER_FAKE_PIDFILE") {
+        let _ = std::fs::write(path, std::process::id().to_string());
+    }
+    detach::signal_ready(marker);
+    std::thread::sleep(std::time::Duration::from_secs(secs));
+    std::process::exit(0);
+}

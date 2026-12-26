@@ -1,0 +1,730 @@
+//! The application state and its reaction to the worker's answers. What is
+//! drawn is in `views.rs` and `dialogs.rs`; everything slow is in
+//! `worker.rs`. The window thread only reads the latest snapshot.
+
+use crate::worker::{DirEntry, PrintReq, Req, Res, Trust, Worker};
+use axross_printer_core::caps::{Capabilities, JobInfo, PrinterState, PrinterStatus};
+use axross_printer_core::error::{CertInfo, TrustError};
+use axross_printer_core::store::SavedPrinter;
+use axross_printer_core::{Error, JobOptions, Scheme};
+use axross_printer_discover::Discovered;
+use axross_printer_engine::history::Entry;
+use axross_printer_engine::{Event, PrinterInfo};
+use axross_printer_usb::UsbPrinter;
+use std::time::{Duration, Instant};
+
+pub struct PrinterRow {
+    pub saved: SavedPrinter,
+    pub info: Option<PrinterInfo>,
+    pub status: Option<PrinterStatus>,
+    /// The last failure, as text (the reason a printer shows as offline).
+    pub error: Option<String>,
+    pub loading: bool,
+    pub polled: Option<Instant>,
+    pub jobs: Vec<JobInfo>,
+}
+
+impl PrinterRow {
+    pub fn new(saved: SavedPrinter) -> PrinterRow {
+        PrinterRow { saved, info: None, status: None, error: None, loading: false, polled: None, jobs: Vec::new() }
+    }
+
+    pub fn scheme(&self) -> Scheme {
+        self.saved.parsed_uri().map(|u| u.scheme).unwrap_or(Scheme::Socket)
+    }
+
+    pub fn caps(&self) -> Option<&Capabilities> {
+        self.info.as_ref().map(|i| &i.caps)
+    }
+
+    pub fn state(&self) -> Option<PrinterState> {
+        self.status.as_ref().map(|s| s.state).or_else(|| self.info.as_ref().map(|i| i.status.state))
+    }
+
+    pub fn status(&self) -> Option<&PrinterStatus> {
+        self.status.as_ref().or_else(|| self.info.as_ref().map(|i| &i.status))
+    }
+}
+
+/// What to send again after a certificate decision.
+#[derive(Clone)]
+pub enum Retry {
+    Info(String),
+    Probe { addr: String, allow_plain: bool },
+    Print(PrintReq),
+    Jobs(String),
+    Cancel { printer: String, id: u32 },
+    Identify(String),
+}
+
+pub struct TrustDialog {
+    pub cert: CertInfo,
+    /// For a changed certificate: the pinned fingerprint.
+    pub old: Option<String>,
+    pub confirmed: bool,
+    pub retry: Retry,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AddTab {
+    Network,
+    Address,
+    Usb,
+}
+
+pub struct AddDialog {
+    pub tab: AddTab,
+    pub address: String,
+    /// What was chosen or typed, and what it answered.
+    pub candidate: Option<String>,
+    pub probing: bool,
+    pub probe: Option<Result<Box<(PrinterInfo, SavedPrinter)>, String>>,
+    pub name: String,
+    pub language: Option<axross_printer_core::Language>,
+    pub paper: String,
+    pub duplex: bool,
+    pub color: bool,
+    pub allow_plain: bool,
+    pub plain_asked: bool,
+    pub error: Option<String>,
+}
+
+pub struct PrintDialog {
+    pub printer: String,
+    pub path: String,
+    pub opts: JobOptions,
+    pub copies_text: String,
+    pub pages_text: String,
+    pub media: String,
+    pub page: u32,
+    pub total: u32,
+    pub texture: Option<egui::TextureHandle>,
+    pub preview_error: Option<String>,
+    pub preview_busy: bool,
+    pub plan: Option<Result<String, String>>,
+    pub dirty_at: Option<Instant>,
+    pub need_preview: bool,
+    pub req_id: u64,
+    pub job: Option<u64>,
+    pub progress: Vec<String>,
+    pub fraction: Option<f32>,
+    pub error: Option<String>,
+    pub done: Option<String>,
+    pub browse: Option<Browse>,
+}
+
+pub struct Browse {
+    pub dir: String,
+    pub entries: Option<Result<Vec<DirEntry>, String>>,
+}
+
+pub struct App {
+    pub w: Worker,
+    pub dark: bool,
+    pub store_dir: std::path::PathBuf,
+    pub printers: Vec<PrinterRow>,
+    pub selected: Option<String>,
+    pub discovered: Vec<Discovered>,
+    pub usb: Vec<UsbPrinter>,
+    pub scanning: bool,
+    pub scan_note: Option<String>,
+    pub print: Option<PrintDialog>,
+    pub add: Option<AddDialog>,
+    pub trust: Option<TrustDialog>,
+    pub toast: Option<(bool, String, Instant)>,
+    pub history: Vec<Entry>,
+    pub show_history: bool,
+    pub confirm_remove: Option<String>,
+    pub next_id: u64,
+    pub started: Instant,
+    pub poll_every: Duration,
+    pub dropped: Option<String>,
+}
+
+fn media_name_ok(s: &str) -> bool {
+    axross_printer_core::job::MediaSize::resolve(s).is_ok()
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, w: Worker, store_dir: std::path::PathBuf) -> App {
+        crate::theme::apply(ctx, true);
+        let app = App {
+            w,
+            dark: true,
+            store_dir,
+            printers: Vec::new(),
+            selected: None,
+            discovered: Vec::new(),
+            usb: Vec::new(),
+            scanning: false,
+            scan_note: None,
+            print: None,
+            add: None,
+            trust: None,
+            toast: None,
+            history: Vec::new(),
+            show_history: false,
+            confirm_remove: None,
+            next_id: 1,
+            started: Instant::now(),
+            poll_every: Duration::from_secs(20),
+            dropped: None,
+        };
+        app.send(Req::ListPrinters);
+        app.send(Req::History);
+        app
+    }
+
+    pub fn send(&self, r: Req) {
+        let _ = self.w.tx.send(r);
+    }
+
+    pub fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    pub fn say(&mut self, ok: bool, text: impl Into<String>) {
+        self.toast = Some((ok, text.into(), Instant::now()));
+    }
+
+    pub fn row(&self, name: &str) -> Option<&PrinterRow> {
+        self.printers.iter().find(|p| p.saved.name == name)
+    }
+
+    pub fn row_mut(&mut self, name: &str) -> Option<&mut PrinterRow> {
+        self.printers.iter_mut().find(|p| p.saved.name == name)
+    }
+
+    pub fn selected_row(&self) -> Option<&PrinterRow> {
+        self.selected.as_deref().and_then(|n| self.row(n))
+    }
+
+    pub fn refresh(&mut self, name: &str) {
+        if let Some(r) = self.row_mut(name) {
+            if r.loading {
+                return;
+            }
+            r.loading = true;
+            r.polled = Some(Instant::now());
+        }
+        // (the job list follows the answer: two requests meeting an unknown
+        // certificate would ask the same question twice)
+        self.send(Req::Info { printer: name.to_string(), trust: Trust::default() });
+    }
+
+    pub fn start_scan(&mut self) {
+        if !self.scanning {
+            self.scanning = true;
+            self.scan_note = None;
+            self.send(Req::Discover);
+        }
+    }
+
+    /// A certificate question from any answer opens the dialog; everything
+    /// else is shown as a message.
+    fn failure(&mut self, e: Error, retry: Retry, what: &str) {
+        if matches!(e, Error::Trust(_)) && self.trust.is_some() {
+            // one question at a time
+            return;
+        }
+        match e {
+            Error::Trust(TrustError::Unknown(cert)) => {
+                self.trust = Some(TrustDialog { cert, old: None, confirmed: false, retry });
+            }
+            Error::Trust(TrustError::Changed { old_sha256, new }) => {
+                self.trust = Some(TrustDialog { cert: new, old: Some(old_sha256), confirmed: false, retry });
+            }
+            Error::Cancelled => {}
+            e => self.say(false, format!("{what}: {e}")),
+        }
+    }
+
+    pub fn trust_decided(&mut self, accept: bool) {
+        let Some(d) = self.trust.take() else { return };
+        if !accept {
+            if let Retry::Print(req) = &d.retry {
+                if let Some(p) = self.print.as_mut() {
+                    p.job = None;
+                    p.error = Some("the printer's certificate was not trusted".into());
+                    let _ = req;
+                }
+            }
+            if let Retry::Probe { .. } = &d.retry {
+                if let Some(a) = self.add.as_mut() {
+                    a.probing = false;
+                    a.error = Some("the printer's certificate was not trusted".into());
+                }
+            }
+            if let Retry::Info(n) = &d.retry {
+                if let Some(r) = self.row_mut(n) {
+                    r.loading = false;
+                    r.error = Some("certificate not trusted".into());
+                }
+            }
+            return;
+        }
+        let trust = Trust { fingerprint: Some(d.cert.sha256.clone()), replace: d.old.is_some() };
+        match d.retry {
+            Retry::Info(p) => self.send(Req::Info { printer: p, trust }),
+            Retry::Probe { addr, allow_plain } => self.send(Req::Probe { addr, allow_plain, trust }),
+            Retry::Print(req) => self.send(Req::Print { req, trust }),
+            Retry::Jobs(p) => self.send(Req::Jobs { printer: p, trust }),
+            Retry::Cancel { printer, id } => self.send(Req::CancelPrinterJob { printer, id, trust }),
+            Retry::Identify(p) => self.send(Req::Identify { printer: p, trust }),
+        }
+    }
+
+    /// Take what the worker has answered (never blocks).
+    pub fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok(r) = self.w.rx.try_recv() {
+            self.apply(r, ctx);
+        }
+        // light polling of every printer's status, staggered, one at a time
+        let now = Instant::now();
+        if now.duration_since(self.started) > Duration::from_millis(400) {
+            let due: Option<String> = self
+                .printers
+                .iter()
+                .filter(|p| !p.loading && p.polled.is_none_or(|t| now.duration_since(t) > self.poll_every))
+                .map(|p| p.saved.name.clone())
+                .next();
+            if let Some(n) = due {
+                if self.selected.as_deref() == Some(n.as_str()) || self.row(&n).is_some_and(|r| r.info.is_none()) {
+                    self.refresh(&n);
+                } else if let Some(r) = self.row_mut(&n) {
+                    r.polled = Some(now);
+                    self.send(Req::Status { printer: n });
+                }
+            }
+        }
+        // debounce of the print dialog
+        if let Some(p) = self.print.as_mut() {
+            if p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250)) && p.job.is_none() {
+                p.dirty_at = None;
+                self.refresh_print_dialog();
+            }
+        }
+        if let Some((_, _, t)) = &self.toast {
+            if now.duration_since(*t) > Duration::from_secs(8) {
+                self.toast = None;
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn apply(&mut self, r: Res, ctx: &egui::Context) {
+        match r {
+            Res::Printers(Ok(list)) => {
+                let old: Vec<PrinterRow> = std::mem::take(&mut self.printers);
+                self.printers = list
+                    .into_iter()
+                    .map(|s| match old.iter().position(|o| o.saved.name == s.name) {
+                        Some(_) => {
+                            let mut o = old.iter().find(|o| o.saved.name == s.name).map(|o| PrinterRow { saved: s.clone(), info: o.info.clone(), status: o.status.clone(), error: o.error.clone(), loading: o.loading, polled: o.polled, jobs: o.jobs.clone() }).expect("row");
+                            o.saved = s;
+                            o
+                        }
+                        None => PrinterRow::new(s),
+                    })
+                    .collect();
+                if self.selected.as_ref().is_none_or(|n| self.row(n).is_none()) {
+                    self.selected = self.printers.first().map(|p| p.saved.name.clone());
+                }
+                if let Some(n) = self.selected.clone() {
+                    if self.row(&n).is_some_and(|r| r.info.is_none() && !r.loading) {
+                        self.refresh(&n);
+                    }
+                }
+            }
+            Res::Printers(Err(e)) => self.say(false, format!("the printer list: {e}")),
+            Res::Info { printer, result } => match result {
+                Ok(info) => {
+                    if let Some(r) = self.row_mut(&printer) {
+                        r.loading = false;
+                        r.error = None;
+                        r.status = Some(info.status.clone());
+                        r.info = Some(*info);
+                    }
+                    if self.row(&printer).is_some_and(|r| matches!(r.scheme(), Scheme::Ipp | Scheme::Ipps)) {
+                        self.send(Req::Jobs { printer, trust: Trust::default() });
+                    }
+                }
+                Err(e) => {
+                    if let Some(r) = self.row_mut(&printer) {
+                        r.loading = false;
+                        r.status = None;
+                        r.error = Some(axross_printer_core::text::sanitize(&e.to_string(), 200));
+                    }
+                    // (background checks of an unreachable printer are not news: the list shows it)
+                    if matches!(e, Error::Trust(_)) {
+                        self.failure(e, Retry::Info(printer), "printer");
+                    }
+                }
+            },
+            Res::Status { printer, result } => {
+                if let Some(r) = self.row_mut(&printer) {
+                    match result {
+                        Ok(s) => {
+                            r.status = Some(s);
+                            r.error = None;
+                        }
+                        Err(e) => {
+                            r.status = None;
+                            r.error = Some(axross_printer_core::text::sanitize(&e.to_string(), 200));
+                        }
+                    }
+                }
+            }
+            Res::Discovered(l) => self.discovered = l,
+            Res::DiscoverDone(note) => {
+                self.scanning = false;
+                self.scan_note = note;
+            }
+            Res::Usb(l) => self.usb = l,
+            Res::Probed { addr, result } => {
+                let Some(a) = self.add.as_mut() else { return };
+                if a.candidate.as_deref() != Some(addr.as_str()) {
+                    return;
+                }
+                a.probing = false;
+                match result {
+                    Ok(b) => {
+                        a.error = None;
+                        if a.name.is_empty() {
+                            let model = &b.0.caps.make_model;
+                            a.name = suggest_name(if model.is_empty() { &addr } else { model });
+                        }
+                        a.language = b.1.language.or_else(|| {
+                            let probed: Vec<_> = b.0.languages.iter().map(|(l, _)| *l).collect();
+                            use axross_printer_core::Language as L;
+                            [L::Pclxl, L::PostScript, L::Pcl, L::Pdf, L::Pwg, L::Urf].into_iter().find(|l| probed.contains(l))
+                        });
+                        a.probe = Some(Ok(b));
+                    }
+                    Err(e) => {
+                        a.probe = Some(Err(e.to_string()));
+                        let allow = a.allow_plain;
+                        self.failure(e, Retry::Probe { addr, allow_plain: allow }, "probe");
+                    }
+                }
+            }
+            Res::Saved(Ok(name)) => {
+                self.add = None;
+                self.selected = Some(name.clone());
+                self.send(Req::ListPrinters);
+                self.say(true, format!("saved {name}"));
+            }
+            Res::Saved(Err(e)) => {
+                if let Some(a) = self.add.as_mut() {
+                    a.error = Some(e.to_string());
+                }
+            }
+            Res::Removed(n) => {
+                if self.selected.as_deref() == Some(n.as_str()) {
+                    self.selected = None;
+                }
+                self.send(Req::ListPrinters);
+                self.say(true, format!("removed {n}"));
+            }
+            Res::Event { job, ev } => {
+                if let Some(p) = self.print.as_mut().filter(|p| p.job == Some(job)) {
+                    match ev {
+                        Event::Info(m) => p.progress.push(m),
+                        Event::Rendering { done, total } => {
+                            p.fraction = Some(done as f32 / total.max(1) as f32 * 0.6);
+                            p.progress.retain(|l| !l.starts_with("rendering"));
+                            p.progress.push(format!("rendering page {done} of {total}"));
+                        }
+                        Event::Sending { sent, total } => {
+                            p.fraction = Some(0.6 + sent as f32 / total.max(1) as f32 * 0.4);
+                            p.progress.retain(|l| !l.starts_with("sending"));
+                            p.progress.push(format!("sending {} of {}", axross_printer_core::text::human_bytes(sent), axross_printer_core::text::human_bytes(total)));
+                        }
+                        Event::Sent { job_id } => p.progress.push(match job_id {
+                            Some(id) => format!("accepted by the printer as job {id}"),
+                            None => "sent".into(),
+                        }),
+                        Event::State(s) => p.progress.push(format!("job {}", s.name())),
+                    }
+                }
+            }
+            Res::JobDone { job, printer, result } => {
+                self.send(Req::History);
+                let mine = self.print.as_ref().is_some_and(|p| p.job == Some(job));
+                match result {
+                    Ok(r) => {
+                        if let Some(p) = self.print.as_mut().filter(|_| mine) {
+                            p.job = None;
+                            p.fraction = Some(1.0);
+                            p.done = Some(match r.job_id {
+                                Some(id) => format!("sent to {printer}, job {id}"),
+                                None => format!("sent to {printer}"),
+                            });
+                        }
+                        self.refresh(&printer);
+                    }
+                    Err(e) => {
+                        if mine {
+                            if let Some(p) = self.print.as_mut() {
+                                p.job = None;
+                                p.fraction = None;
+                                if !matches!(e, Error::Trust(_)) {
+                                    p.error = Some(e.to_string());
+                                }
+                            }
+                            if let Some(req) = self.print.as_ref().map(|p| PrintReq { job, printer: printer.clone(), path: p.path.clone(), opts: p.opts.clone() }) {
+                                if matches!(e, Error::Trust(_)) {
+                                    if let Some(p) = self.print.as_mut() {
+                                        p.job = Some(job);
+                                    }
+                                }
+                                self.failure(e, Retry::Print(req), "print");
+                            }
+                        }
+                    }
+                }
+            }
+            Res::Preview { id, result } => {
+                if let Some(p) = self.print.as_mut().filter(|p| p.req_id == id) {
+                    p.preview_busy = false;
+                    match result {
+                        Ok((page, total)) => {
+                            p.total = total;
+                            p.preview_error = None;
+                            let img = egui::ColorImage::from_rgb([page.width as usize, page.height as usize], &page.data);
+                            p.texture = Some(ctx.load_texture("preview", img, egui::TextureOptions::LINEAR));
+                        }
+                        Err(e) => {
+                            p.preview_error = Some(e.to_string());
+                            p.texture = None;
+                        }
+                    }
+                }
+            }
+            Res::Plan { id, result } => {
+                if let Some(p) = self.print.as_mut().filter(|p| p.req_id == id) {
+                    p.plan = Some(result.map_err(|e| e.to_string()));
+                }
+            }
+            Res::Jobs { printer, result } => match result {
+                Ok(j) => {
+                    if let Some(r) = self.row_mut(&printer) {
+                        r.jobs = j;
+                    }
+                }
+                Err(Error::Unsupported(_)) => {}
+                Err(e) => self.failure(e, Retry::Jobs(printer), "job list"),
+            },
+            Res::Done { what, result } => match result {
+                Ok(()) => {
+                    self.say(true, format!("{what}: done"));
+                    if let Some(n) = self.selected.clone() {
+                        self.send(Req::Jobs { printer: n, trust: Trust::default() });
+                    }
+                }
+                Err(e) => self.say(false, format!("{what}: {e}")),
+            },
+            Res::Dir { path, entries } => {
+                if let Some(b) = self.print.as_mut().and_then(|p| p.browse.as_mut()).filter(|b| b.dir == path) {
+                    b.entries = Some(entries);
+                }
+            }
+            Res::History(h) => self.history = h,
+        }
+    }
+
+    // ------------------------------------------------------------ dialogs
+
+    pub fn open_print(&mut self, path: Option<String>) {
+        let printer = self.selected.clone().or_else(|| self.printers.first().map(|p| p.saved.name.clone()));
+        let Some(printer) = printer else {
+            self.say(false, "add a printer first");
+            return;
+        };
+        let id = self.id();
+        let dir = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_else(|_| ".".into());
+        let have = path.is_some();
+        self.print = Some(PrintDialog {
+            printer,
+            path: path.unwrap_or_default(),
+            opts: JobOptions::default(),
+            copies_text: "1".into(),
+            pages_text: String::new(),
+            media: String::new(),
+            page: 0,
+            total: 0,
+            texture: None,
+            preview_error: None,
+            preview_busy: false,
+            plan: None,
+            dirty_at: have.then(Instant::now),
+            need_preview: true,
+            req_id: id,
+            job: None,
+            progress: Vec::new(),
+            fraction: None,
+            error: None,
+            done: None,
+            browse: None,
+        });
+        let _ = dir;
+    }
+
+    /// The options of the dialog's fields (texts parsed), or what is wrong.
+    pub fn print_options(p: &PrintDialog) -> Result<JobOptions, String> {
+        let mut o = p.opts.clone();
+        o.copies = p.copies_text.trim().parse::<u32>().map_err(|_| "copies: a number".to_string())?;
+        o.ranges = if p.pages_text.trim().is_empty() {
+            Default::default()
+        } else {
+            axross_printer_core::PageRanges::parse(&p.pages_text).map_err(|e| e.to_string())?
+        };
+        o.media = (!p.media.is_empty() && media_name_ok(&p.media)).then(|| p.media.clone());
+        o.validate().map_err(|e| e.to_string())?;
+        Ok(o)
+    }
+
+    pub fn refresh_print_dialog(&mut self) {
+        let Some(p) = self.print.as_ref() else { return };
+        if p.path.trim().is_empty() {
+            return;
+        }
+        let id_now = p.req_id;
+        let (path, printer, page, need) = (p.path.clone(), p.printer.clone(), p.page, p.need_preview);
+        let opts = Self::print_options(p);
+        let caps = self.row(&printer).and_then(|r| r.caps().cloned()).map(Box::new);
+        let opts = match opts {
+            Ok(o) => o,
+            Err(e) => {
+                if let Some(p) = self.print.as_mut() {
+                    p.plan = Some(Err(e));
+                }
+                return;
+            }
+        };
+        let new_id = self.id();
+        if let Some(p) = self.print.as_mut() {
+            p.req_id = new_id;
+            p.plan = None;
+            p.preview_busy = need;
+            p.need_preview = false;
+        }
+        let _ = id_now;
+        self.send(Req::Plan { id: new_id, path: path.clone(), printer: printer.clone(), caps: caps.clone(), opts: Box::new(opts.clone()) });
+        if need {
+            self.send(Req::Preview { id: new_id, path, printer: Some(printer), caps, opts: Box::new(opts), page });
+        }
+    }
+
+    pub fn start_print(&mut self) {
+        let Some(p) = self.print.as_ref() else { return };
+        let opts = match Self::print_options(p) {
+            Ok(o) => o,
+            Err(e) => {
+                if let Some(p) = self.print.as_mut() {
+                    p.error = Some(e);
+                }
+                return;
+            }
+        };
+        let (printer, path) = (p.printer.clone(), p.path.clone());
+        let job = self.id();
+        if let Some(p) = self.print.as_mut() {
+            p.job = Some(job);
+            p.error = None;
+            p.done = None;
+            p.progress.clear();
+            p.fraction = Some(0.0);
+        }
+        self.send(Req::Print { req: PrintReq { job, printer, path, opts }, trust: Trust::default() });
+    }
+
+    pub fn open_add(&mut self, address: Option<String>) {
+        let mut a = AddDialog {
+            tab: if address.is_some() { AddTab::Address } else { AddTab::Network },
+            address: address.clone().unwrap_or_default(),
+            candidate: None,
+            probing: false,
+            probe: None,
+            name: String::new(),
+            language: None,
+            paper: String::new(),
+            duplex: false,
+            color: true,
+            allow_plain: false,
+            plain_asked: false,
+            error: None,
+        };
+        if let Some(addr) = address {
+            a.candidate = Some(addr);
+        }
+        self.add = Some(a);
+        if self.discovered.is_empty() && !self.scanning {
+            self.start_scan();
+        }
+    }
+
+    /// Ask an address what it is (add flow).
+    pub fn probe(&mut self, addr: String) {
+        let Some(a) = self.add.as_mut() else { return };
+        a.candidate = Some(addr.clone());
+        a.probing = true;
+        a.probe = None;
+        a.error = None;
+        let is_plain = axross_printer_core::PrinterUri::parse(&addr).map(|u| u.scheme == Scheme::Ipp).unwrap_or(false);
+        if is_plain && !a.allow_plain {
+            // the warning comes first: nothing is sent unencrypted before it is accepted
+            a.probing = false;
+            a.plain_asked = true;
+            return;
+        }
+        let allow = a.allow_plain;
+        self.send(Req::Probe { addr, allow_plain: allow, trust: Trust::default() });
+    }
+
+    pub fn save_added(&mut self) {
+        let Some(a) = self.add.as_mut() else { return };
+        let Some(Ok(b)) = a.probe.as_ref() else {
+            a.error = Some("check the printer first".into());
+            return;
+        };
+        let mut s = b.1.clone();
+        s.name = a.name.trim().to_string();
+        if let Err(e) = axross_printer_core::store::valid_name(&s.name) {
+            a.error = Some(e.to_string());
+            return;
+        }
+        let ipp = matches!(s.parsed_uri().map(|u| u.scheme), Ok(Scheme::Ipp | Scheme::Ipps));
+        if !ipp {
+            let Some(l) = a.language else {
+                a.error = Some("choose the page language of this printer (the tool never guesses)".into());
+                return;
+            };
+            s.language = Some(l);
+            s.pjl = matches!(l, axross_printer_core::Language::Pclxl | axross_printer_core::Language::Pcl) || b.0.languages.iter().any(|(_, src)| *src == "pjl");
+        }
+        s.allow_plain_ipp = a.allow_plain && s.parsed_uri().map(|u| u.scheme == Scheme::Ipp).unwrap_or(false);
+        s.duplex = a.duplex;
+        s.color = a.color;
+        s.paper = (!a.paper.trim().is_empty()).then(|| a.paper.trim().to_string());
+        let s = s;
+        self.send(Req::Save(Box::new(s)));
+    }
+}
+
+fn suggest_name(s: &str) -> String {
+    let n: String = s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '-' }).collect();
+    n.trim().chars().take(40).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(suggest_name("HP LaserJet/200 (x)"), "HP LaserJet-200 -x-");
+        assert!(axross_printer_core::store::valid_name(&suggest_name("a:b")).is_ok());
+    }
+}

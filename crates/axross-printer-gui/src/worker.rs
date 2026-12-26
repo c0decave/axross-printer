@@ -1,0 +1,273 @@
+//! Everything slow happens here, never on the window's thread: sockets, USB,
+//! files, rendering. The window sends a [`Req`] and gets a [`Res`] back
+//! through a channel; each result asks for a repaint. Every request runs on a
+//! thread of its own with the engine's own time budgets, and a print job has
+//! a cancel token the window can pull.
+
+use axross_printer_core::caps::{Capabilities, JobInfo, PrinterStatus};
+use axross_printer_core::store::{SavedPrinter, Store};
+use axross_printer_core::{Error, JobOptions};
+use axross_printer_discover::Discovered;
+use axross_printer_engine::history::Entry;
+use axross_printer_engine::{Ctx, Event, JobResult, PrinterInfo, resolve};
+use axross_printer_raster::Page;
+use axross_printer_usb::UsbPrinter;
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// What the user decided about a certificate, carried with a request so it
+/// can be sent again after the dialog.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trust {
+    pub fingerprint: Option<String>,
+    pub replace: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct PrintReq {
+    pub job: u64,
+    pub printer: String,
+    pub path: String,
+    pub opts: JobOptions,
+}
+
+pub enum Req {
+    ListPrinters,
+    /// Capabilities and status.
+    Info { printer: String, trust: Trust },
+    /// Status only (the list's dots and bars).
+    Status { printer: String },
+    Discover,
+    /// Ask an address what it is (add flow). `allow_plain`: the user opted in.
+    Probe { addr: String, allow_plain: bool, trust: Trust },
+    Save(Box<SavedPrinter>),
+    Remove(String),
+    Print { req: PrintReq, trust: Trust },
+    CancelJob(u64),
+    Preview { id: u64, path: String, printer: Option<String>, caps: Option<Box<Capabilities>>, opts: Box<JobOptions>, page: u32 },
+    Plan { id: u64, path: String, printer: String, caps: Option<Box<Capabilities>>, opts: Box<JobOptions> },
+    Jobs { printer: String, trust: Trust },
+    CancelPrinterJob { printer: String, id: u32, trust: Trust },
+    Identify { printer: String, trust: Trust },
+    ListDir(String),
+    History,
+    ClearHistory,
+}
+
+pub enum Res {
+    Printers(Result<Vec<SavedPrinter>, Error>),
+    Info { printer: String, result: Result<Box<PrinterInfo>, Error> },
+    Status { printer: String, result: Result<PrinterStatus, Error> },
+    Discovered(Vec<Discovered>),
+    DiscoverDone(Option<String>),
+    Usb(Vec<UsbPrinter>),
+    Probed { addr: String, result: Result<Box<(PrinterInfo, SavedPrinter)>, Error> },
+    Saved(Result<String, Error>),
+    Removed(String),
+    Event { job: u64, ev: Event },
+    JobDone { job: u64, printer: String, result: Result<JobResult, Error> },
+    Preview { id: u64, result: Result<(Page, u32), Error> },
+    Plan { id: u64, result: Result<String, Error> },
+    Jobs { printer: String, result: Result<Vec<JobInfo>, Error> },
+    Done { what: String, result: Result<(), Error> },
+    Dir { path: String, entries: Result<Vec<DirEntry>, String> },
+    History(Vec<Entry>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+}
+
+pub struct Worker {
+    pub tx: Sender<Req>,
+    pub rx: Receiver<Res>,
+}
+
+type Cancels = Arc<Mutex<HashMap<u64, axross_printer_core::CancelToken>>>;
+
+fn ctx_for(store: &Store, trust: &Trust, cancel: Option<axross_printer_core::CancelToken>) -> Ctx {
+    let mut c = Ctx::new(store);
+    c.timeout = Duration::from_secs(8);
+    c.trust_fingerprint = trust.fingerprint.clone();
+    c.replace_pin = trust.replace;
+    if let Some(t) = cancel {
+        c.cancel = t;
+    }
+    c
+}
+
+/// Start the worker: a dispatcher thread that gives each request its own
+/// thread, so one slow printer never holds up another.
+pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
+    let (tx, req_rx) = channel::<Req>();
+    let (res_tx, rx) = channel::<Res>();
+    let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
+    std::thread::Builder::new()
+        .name("printer-dispatch".into())
+        .spawn(move || {
+            axross_printer_diag::register_thread();
+            while let Ok(req) = req_rx.recv() {
+                let (res_tx, egui_ctx, dir, cancels) = (res_tx.clone(), egui_ctx.clone(), store_dir.clone(), cancels.clone());
+                let name = match &req {
+                    Req::Print { .. } => "printer-job",
+                    Req::Preview { .. } => "printer-preview",
+                    Req::Discover => "printer-discover",
+                    _ => "printer-req",
+                };
+                let r = std::thread::Builder::new().name(name.into()).spawn(move || {
+                    axross_printer_diag::register_thread();
+                    let send = |r: Res| {
+                        let _ = res_tx.send(r);
+                        egui_ctx.request_repaint();
+                    };
+                    handle(req, &Store::at(&dir), &send, &cancels);
+                });
+                if let Err(e) = r {
+                    log::error!("cannot start a worker thread: {e}");
+                }
+            }
+        })
+        .expect("dispatcher thread");
+    Worker { tx, rx }
+}
+
+fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
+    match req {
+        Req::ListPrinters => send(Res::Printers(store.load().map(|c| c.printers))),
+        Req::Info { printer, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::printer_info(&s, &ctx)).map(Box::new);
+            send(Res::Info { printer, result });
+        }
+        Req::Status { printer } => {
+            let ctx = ctx_for(store, &Trust::default(), None);
+            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::printer_status(&s, &ctx));
+            send(Res::Status { printer, result });
+        }
+        Req::Discover => {
+            let usb = axross_printer_usb::list();
+            send(Res::Usb(usb));
+            let cancel = axross_printer_core::CancelToken::new();
+            let mut last = 0usize;
+            let r = axross_printer_discover::browse(Duration::from_secs(5), &cancel, |l| {
+                last = l.len();
+                send(Res::Discovered(l.to_vec()));
+            });
+            match r {
+                Ok(l) => {
+                    send(Res::Discovered(l));
+                    send(Res::DiscoverDone(None));
+                }
+                Err(e) => send(Res::DiscoverDone(Some(e.to_string()))),
+            }
+        }
+        Req::Probe { addr, allow_plain, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = (|| {
+                let mut spec = resolve(store, &addr)?;
+                spec.saved.allow_plain_ipp = allow_plain;
+                spec.saved.snmp = true;
+                let info = axross_printer_engine::printer_info(&spec, &ctx)?;
+                let mut saved = spec.saved.clone();
+                saved.name = String::new();
+                saved.uri = spec.uri.to_string();
+                Ok(Box::new((info, saved)))
+            })();
+            send(Res::Probed { addr, result });
+        }
+        Req::Save(p) => {
+            let name = p.name.clone();
+            send(Res::Saved(store.upsert(*p).map(|_| name)));
+        }
+        Req::Remove(n) => {
+            let _ = store.remove(&n);
+            send(Res::Removed(n));
+        }
+        Req::Print { req, trust } => {
+            let token = axross_printer_core::CancelToken::new();
+            cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(req.job, token.clone());
+            let mut ctx = ctx_for(store, &trust, Some(token));
+            ctx.job_budget = Duration::from_secs(900);
+            let job = req.job;
+            let result = resolve(store, &req.printer).and_then(|s| {
+                let mut ev = |e: Event| send(Res::Event { job, ev: e });
+                axross_printer_engine::run::print_file(&s, &req.path, &req.opts, &ctx, false, &mut ev)
+            });
+            cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(&job);
+            send(Res::JobDone { job, printer: req.printer, result });
+        }
+        Req::CancelJob(j) => {
+            if let Some(t) = cancels.lock().unwrap_or_else(|e| e.into_inner()).get(&j) {
+                t.cancel();
+            }
+        }
+        Req::Preview { id, path, printer, caps, opts, page } => {
+            let ctx = ctx_for(store, &Trust::default(), None);
+            let spec = printer.as_deref().and_then(|p| resolve(store, p).ok());
+            let result = axross_printer_engine::run::preview(&path, spec.as_ref(), caps.as_deref(), &opts, page, 900, &ctx);
+            send(Res::Preview { id, result });
+        }
+        Req::Plan { id, path, printer, caps, opts } => {
+            let result = (|| {
+                let spec = resolve(store, &printer)?;
+                let mut head = vec![0u8; 4096];
+                let n = {
+                    use std::io::Read;
+                    let mut f = std::fs::File::open(&path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+                    f.read(&mut head).map_err(Error::from)?
+                };
+                head.truncate(n);
+                let kind = axross_printer_render::sniff(&head);
+                let p = axross_printer_engine::plan_job(&spec, caps.as_deref(), kind, &opts)?;
+                let mut s = p.describe();
+                for n in &p.notes {
+                    s.push_str(&format!(" ({n})"));
+                }
+                Ok(s)
+            })();
+            send(Res::Plan { id, result });
+        }
+        Req::Jobs { printer, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::jobs(&s, &ctx, true));
+            send(Res::Jobs { printer, result });
+        }
+        Req::CancelPrinterJob { printer, id, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::cancel_job(&s, &ctx, id));
+            send(Res::Done { what: format!("cancel {id} on {printer}"), result });
+        }
+        Req::Identify { printer, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::identify(&s, &ctx));
+            send(Res::Done { what: format!("identify {printer}"), result });
+        }
+        Req::ListDir(path) => {
+            let entries = (|| {
+                let mut v = Vec::new();
+                for e in std::fs::read_dir(&path).map_err(|e| format!("{path}: {e}"))?.take(5000) {
+                    let Ok(e) = e else { continue };
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if name.starts_with('.') {
+                        continue;
+                    }
+                    let md = e.metadata().ok();
+                    v.push(DirEntry { name, dir: md.as_ref().is_some_and(|m| m.is_dir()), size: md.map(|m| m.len()).unwrap_or(0) });
+                }
+                v.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+                Ok(v)
+            })();
+            send(Res::Dir { path, entries });
+        }
+        Req::History => send(Res::History(axross_printer_engine::history::load(store))),
+        Req::ClearHistory => {
+            axross_printer_engine::history::clear(store);
+            send(Res::History(Vec::new()));
+        }
+    }
+}

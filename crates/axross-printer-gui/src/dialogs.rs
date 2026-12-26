@@ -1,0 +1,631 @@
+//! The dialogs: print (with the page preview), add a printer, the
+//! certificate question, the plain-IPP warning and the file browser.
+
+use crate::app::{AddTab, App, Browse};
+use crate::theme;
+use crate::worker::Req;
+use axross_printer_core::job::{Color, Duplex, Orientation, Quality, Scaling};
+use axross_printer_core::{Language, Scheme};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke, vec2};
+
+/// A short name for a PWG media keyword.
+pub fn media_label(name: &str) -> String {
+    let short = |n: &str| -> Option<&'static str> {
+        Some(match n {
+            "iso_a3_297x420mm" => "A3",
+            "iso_a4_210x297mm" => "A4",
+            "iso_a5_148x210mm" => "A5",
+            "iso_a6_105x148mm" => "A6",
+            "iso_b5_176x250mm" => "B5",
+            "na_letter_8.5x11in" => "Letter",
+            "na_legal_8.5x14in" => "Legal",
+            "na_ledger_11x17in" => "Tabloid",
+            "na_executive_7.25x10.5in" => "Executive",
+            _ => return None,
+        })
+    };
+    match short(name) {
+        Some(s) => format!("{s}  ({name})"),
+        None => name.to_string(),
+    }
+}
+
+fn field(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let p = *theme::of(ui);
+    ui.label(RichText::new(label).color(p.muted));
+    add(ui);
+    ui.end_row();
+}
+
+fn is_printable(name: &str) -> bool {
+    let l = name.to_lowercase();
+    [".pdf", ".png", ".jpg", ".jpeg", ".txt", ".ps", ".pcl", ".prn", ".pwg", ".urf", ".log", ".md"].iter().any(|e| l.ends_with(e))
+}
+
+impl App {
+    pub fn dialogs(&mut self, ctx: &egui::Context) {
+        // dropped files go to the print dialog
+        let dropped: Option<String> = ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| Some(f.path()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned())));
+        if let Some(path) = dropped {
+            if self.print.is_none() {
+                self.open_print(Some(path));
+            } else if let Some(p) = self.print.as_mut() {
+                p.path = path;
+                p.page = 0;
+                p.need_preview = true;
+                p.dirty_at = Some(std::time::Instant::now());
+            }
+        }
+        if self.print.is_some() {
+            self.print_dialog(ctx);
+        }
+        if self.add.is_some() {
+            self.add_dialog(ctx);
+        }
+        if self.trust.is_some() {
+            self.trust_dialog(ctx);
+        }
+        self.toast_ui(ctx);
+    }
+
+    fn toast_ui(&mut self, ctx: &egui::Context) {
+        let Some((ok, text, _)) = self.toast.clone() else { return };
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        egui::Area::new(egui::Id::unique("toast")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -16.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(if ok { p.ok_soft } else { p.bad_soft })
+                .stroke(Stroke::new(1.0, if ok { p.ok } else { p.bad }))
+                .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                .inner_margin(Margin::symmetric(14, 8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&text).color(p.ink));
+                        if ui.small_button("x").clicked() {
+                            self.toast = None;
+                        }
+                    });
+                });
+        });
+    }
+
+    // ------------------------------------------------------------ print
+
+    fn print_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let names: Vec<String> = self.printers.iter().map(|r| r.saved.name.clone()).collect();
+        let Some(d) = self.print.as_mut() else { return };
+        let caps = self.printers.iter().find(|r| r.saved.name == d.printer).and_then(|r| r.caps().cloned());
+        let busy = d.job.is_some();
+        let mut changed = false;
+        let mut close = false;
+        let mut start = false;
+        let mut cancel_job = None;
+        let mut browse_open = false;
+        let mut page_delta = 0i32;
+        egui::Window::new("Print")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(900.0, 620.0))
+            .show(ctx, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(vec2(430.0, 560.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        egui::Grid::new("print-fields").num_columns(2).spacing([14.0, 9.0]).min_col_width(96.0).show(ui, |ui| {
+                            field(ui, "File", |ui| {
+                                ui.horizontal(|ui| {
+                                    let r = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.path).hint_text("path, or drop a file here").desired_width(250.0));
+                                    if r.changed() {
+                                        d.page = 0;
+                                        d.need_preview = true;
+                                        changed = true;
+                                    }
+                                    if ui.add_enabled(!busy, egui::Button::new("Browse")).clicked() {
+                                        browse_open = true;
+                                    }
+                                });
+                            });
+                            field(ui, "Printer", |ui| {
+                                egui::ComboBox::from_id_salt("pd-printer").selected_text(&d.printer).width(250.0).show_ui(ui, |ui| {
+                                    for n in &names {
+                                        if ui.selectable_value(&mut d.printer, n.clone(), n).changed() {
+                                            d.need_preview = true;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                            field(ui, "Copies", |ui| {
+                                changed |= ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.copies_text).desired_width(60.0)).changed();
+                            });
+                            field(ui, "Two-sided", |ui| {
+                                ui.horizontal(|ui| {
+                                    for (v, l) in [(Duplex::Off, "off"), (Duplex::Long, "long edge"), (Duplex::Short, "short edge")] {
+                                        changed |= ui.add_enabled(!busy, egui::Button::selectable(d.opts.duplex == v, l)).clicked().then(|| d.opts.duplex = v).is_some();
+                                    }
+                                });
+                            });
+                            field(ui, "Paper", |ui| {
+                                let sel = if d.media.is_empty() { "printer default".to_string() } else { media_label(&d.media) };
+                                egui::ComboBox::from_id_salt("pd-media").selected_text(sel).width(250.0).show_ui(ui, |ui| {
+                                    if ui.selectable_value(&mut d.media, String::new(), "printer default").changed() {
+                                        d.need_preview = true;
+                                        changed = true;
+                                    }
+                                    let mut list: Vec<String> = caps.as_ref().map(|c| c.media.clone()).unwrap_or_default();
+                                    if list.is_empty() {
+                                        list = vec!["iso_a4_210x297mm".into(), "na_letter_8.5x11in".into(), "na_legal_8.5x14in".into(), "iso_a5_148x210mm".into()];
+                                    }
+                                    for m in list {
+                                        if ui.selectable_value(&mut d.media, m.clone(), media_label(&m)).changed() {
+                                            d.need_preview = true;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                            field(ui, "Colour", |ui| {
+                                ui.horizontal(|ui| {
+                                    for (v, l) in [(Color::Auto, "auto"), (Color::Color, "colour"), (Color::Gray, "gray"), (Color::Mono, "black and white")] {
+                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.color == v, l)).clicked() {
+                                            d.opts.color = v;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                            field(ui, "Quality", |ui| {
+                                ui.horizontal(|ui| {
+                                    for (v, l) in [(Quality::Draft, "draft"), (Quality::Normal, "normal"), (Quality::High, "high")] {
+                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.quality == v, l)).clicked() {
+                                            d.opts.quality = v;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                            field(ui, "Pages", |ui| {
+                                changed |= ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.pages_text).hint_text("all  (like 1-3,7)").desired_width(160.0)).changed();
+                                if changed {
+                                    d.need_preview = d.need_preview || false;
+                                }
+                            });
+                            field(ui, "Scaling", |ui| {
+                                ui.horizontal(|ui| {
+                                    for (v, l) in [(Scaling::Fit, "fit"), (Scaling::Fill, "fill"), (Scaling::None, "actual size")] {
+                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.scaling == v, l)).clicked() {
+                                            d.opts.scaling = v;
+                                            d.need_preview = true;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                            field(ui, "Orientation", |ui| {
+                                ui.horizontal(|ui| {
+                                    for (v, l) in [(Orientation::Auto, "auto"), (Orientation::Portrait, "portrait"), (Orientation::Landscape, "landscape")] {
+                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.orientation == v, l)).clicked() {
+                                            d.opts.orientation = v;
+                                            d.need_preview = true;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                        ui.add_space(10.0);
+                        // what will be sent
+                        egui::Frame::new().fill(p.cool_soft).corner_radius(CornerRadius::same(theme::RADIUS_CONTROL)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new("WHAT WILL BE SENT").small().color(p.cool).strong());
+                            match &d.plan {
+                                Some(Ok(t)) => ui.label(RichText::new(t).monospace().color(p.ink)),
+                                Some(Err(e)) => ui.label(RichText::new(e).color(p.bad)),
+                                None if d.path.trim().is_empty() => ui.label(RichText::new("choose a file").color(p.muted)),
+                                None => ui.label(RichText::new("working it out...").color(p.muted)),
+                            };
+                        });
+                        ui.add_space(8.0);
+                        if let Some(f) = d.fraction {
+                            ui.add(egui::ProgressBar::new(f).desired_height(10.0).fill(p.accent));
+                        }
+                        for l in d.progress.iter().rev().take(3).rev() {
+                            ui.label(RichText::new(l).small().monospace().color(p.muted));
+                        }
+                        if let Some(e) = &d.error {
+                            ui.label(RichText::new(e).color(p.bad));
+                        }
+                        if let Some(t) = &d.done {
+                            ui.label(RichText::new(t).color(p.ok).strong());
+                        }
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let can = !busy && !d.path.trim().is_empty() && d.done.is_none() && !matches!(d.plan, Some(Err(_)));
+                            let b = egui::Button::new(RichText::new(if busy { "Printing..." } else { "Print" }).color(p.accent_ink).strong()).fill(p.accent);
+                            if ui.add_enabled(can, b).clicked() {
+                                start = true;
+                            }
+                            if busy {
+                                if ui.button("Cancel job").clicked() {
+                                    cancel_job = d.job;
+                                }
+                            } else if ui.button(if d.done.is_some() { "Close" } else { "Cancel" }).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.separator();
+                    // the preview
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("PREVIEW").small().color(p.muted).strong());
+                            if d.preview_busy {
+                                ui.spinner();
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.add_enabled(d.page + 1 < d.total, egui::Button::new(">")).clicked() {
+                                    page_delta = 1;
+                                }
+                                ui.label(RichText::new(format!("{} / {}", d.page + 1, d.total.max(1))).monospace().color(p.ink2));
+                                if ui.add_enabled(d.page > 0, egui::Button::new("<")).clicked() {
+                                    page_delta = -1;
+                                }
+                            });
+                        });
+                        let avail = vec2(ui.available_width(), 520.0);
+                        let (rect, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
+                        ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_CONTROL), p.paper3);
+                        if let Some(t) = &d.texture {
+                            let sz = t.size_vec2();
+                            let s = (avail.x / sz.x).min(avail.y / sz.y).min(1.6);
+                            let img = egui::Rect::from_center_size(rect.center(), sz * s);
+                            ui.painter().rect_filled(img.expand(1.0), 0.0, p.rule2);
+                            ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                        } else {
+                            let msg = d.preview_error.clone().unwrap_or_else(|| if d.path.trim().is_empty() { "No file chosen".into() } else { "...".into() });
+                            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(14.0), if d.preview_error.is_some() { p.bad } else { p.muted });
+                        }
+                    });
+                });
+            });
+        if browse_open {
+            let dir = std::path::Path::new(&d.path).parent().filter(|p| p.is_dir() && !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned()).or_else(|| std::env::var("HOME").ok()).unwrap_or_else(|| ".".into());
+            d.browse = Some(Browse { dir: dir.clone(), entries: None });
+            let _ = self.w.tx.send(Req::ListDir(dir));
+        }
+        if changed {
+            d.dirty_at = Some(std::time::Instant::now());
+        }
+        if page_delta != 0 {
+            d.page = (d.page as i32 + page_delta).max(0) as u32;
+            d.need_preview = true;
+            d.dirty_at = Some(std::time::Instant::now());
+        }
+        if let Some(j) = cancel_job {
+            self.send(Req::CancelJob(j));
+        }
+        if close {
+            self.print = None;
+        } else if start {
+            self.start_print();
+        }
+        self.browse_dialog(ctx);
+    }
+
+    fn browse_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let Some(d) = self.print.as_mut() else { return };
+        let Some(b) = d.browse.as_mut() else { return };
+        let mut go: Option<String> = None;
+        let mut pick: Option<String> = None;
+        let mut close = false;
+        egui::Window::new("Choose a file").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).fixed_size(vec2(520.0, 420.0)).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Up").clicked() {
+                    go = std::path::Path::new(&b.dir).parent().map(|p| p.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).or_else(|| Some("/".into()));
+                }
+                ui.label(RichText::new(&b.dir).monospace().color(p.ink2));
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| match &b.entries {
+                None => {
+                    ui.spinner();
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).color(p.bad));
+                }
+                Some(Ok(list)) => {
+                    for e in list {
+                        let ok = e.dir || is_printable(&e.name);
+                        let label = if e.dir { format!("{}/", e.name) } else { e.name.clone() };
+                        let r = ui.add_enabled(ok, egui::Button::selectable(false, RichText::new(label).color(if e.dir { p.cool } else { p.ink })));
+                        if r.clicked() {
+                            let full = std::path::Path::new(&b.dir).join(&e.name).to_string_lossy().into_owned();
+                            if e.dir {
+                                go = Some(full);
+                            } else {
+                                pick = Some(full);
+                            }
+                        }
+                    }
+                }
+            });
+            ui.separator();
+            if ui.button("Cancel").clicked() {
+                close = true;
+            }
+        });
+        if let Some(dir) = go {
+            b.dir = dir.clone();
+            b.entries = None;
+            let _ = self.w.tx.send(Req::ListDir(dir));
+        }
+        if let Some(path) = pick {
+            d.path = path;
+            d.page = 0;
+            d.need_preview = true;
+            d.dirty_at = Some(std::time::Instant::now());
+            d.browse = None;
+        } else if close {
+            d.browse = None;
+        }
+    }
+
+    // ------------------------------------------------------------ add
+
+    fn add_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let discovered = self.discovered.clone();
+        let usb = self.usb.clone();
+        let scanning = self.scanning;
+        let mut close = false;
+        let mut probe: Option<String> = None;
+        let mut save = false;
+        let mut scan = false;
+        let Some(a) = self.add.as_mut() else { return };
+        egui::Window::new("Add a printer").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).fixed_size(vec2(760.0, 560.0)).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                for (t, l) in [(AddTab::Network, "On the network"), (AddTab::Address, "By address"), (AddTab::Usb, "USB")] {
+                    if ui.selectable_label(a.tab == t, l).clicked() {
+                        a.tab = t;
+                    }
+                }
+                if a.tab != AddTab::Address {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add_enabled(!scanning, egui::Button::new("Scan again")).clicked() {
+                            scan = true;
+                        }
+                        if scanning {
+                            ui.spinner();
+                        }
+                    });
+                }
+            });
+            ui.separator();
+            match a.tab {
+                AddTab::Network => {
+                    egui::ScrollArea::vertical().id_salt("add-net").max_height(150.0).show(ui, |ui| {
+                        if discovered.is_empty() {
+                            ui.label(RichText::new(if scanning { "Looking for printers..." } else { "No printer answered. Is it on this network segment? Use By address." }).color(p.muted));
+                        }
+                        for d in &discovered {
+                            let Some(best) = d.uris.first() else { continue };
+                            let sel = a.candidate.as_deref() == Some(best.to_string().as_str());
+                            ui.horizontal(|ui| {
+                                if ui.add(egui::Button::selectable(sel, RichText::new(&d.name).color(p.ink))).clicked() {
+                                    probe = Some(best.to_string());
+                                }
+                                ui.label(RichText::new(&d.make_model).small().color(p.muted));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    for u in d.uris.iter().rev() {
+                                        crate::views::transport_chip(ui, u.scheme, false);
+                                    }
+                                });
+                            });
+                        }
+                    });
+                }
+                AddTab::Address => {
+                    ui.horizontal(|ui| {
+                        let r = ui.add(egui::TextEdit::singleline(&mut a.address).hint_text("ipps://printer.local/ipp/print   socket://10.0.0.5   lpd://10.0.0.5/raw").desired_width(520.0));
+                        let go = ui.add_enabled(!a.address.trim().is_empty() && !a.probing, egui::Button::new("Check")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                        if go {
+                            probe = Some(a.address.trim().to_string());
+                        }
+                    });
+                    ui.label(RichText::new("A host name alone is taken as ipps://host/ipp/print.").small().color(p.muted));
+                }
+                AddTab::Usb => {
+                    egui::ScrollArea::vertical().id_salt("add-usb").max_height(150.0).show(ui, |ui| {
+                        if usb.is_empty() {
+                            ui.label(RichText::new("No USB printer found. On Linux the user needs access to /dev/usb/lp* or the device (docs/USB.md).").color(p.muted));
+                        }
+                        for u in &usb {
+                            let uri = u.uri().to_string();
+                            let sel = a.candidate.as_deref() == Some(uri.as_str());
+                            ui.horizontal(|ui| {
+                                if ui.add(egui::Button::selectable(sel, RichText::new(format!("{} {}", u.make, u.model)).color(p.ink))).clicked() {
+                                    probe = Some(uri.clone());
+                                }
+                                ui.label(RichText::new(&u.serial).monospace().small().color(p.muted));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    crate::views::transport_chip(ui, Scheme::Usb, false);
+                                });
+                            });
+                        }
+                    });
+                }
+            }
+            ui.add_space(8.0);
+            // the plain-ipp warning, before anything is sent unencrypted
+            if a.plain_asked && !a.allow_plain {
+                egui::Frame::new().fill(p.accent_soft).stroke(Stroke::new(1.0, p.accent)).corner_radius(CornerRadius::same(theme::RADIUS_CONTROL)).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("This address is plain ipp:// - not encrypted").strong().color(p.accent));
+                    ui.label(RichText::new("Everything you print to this printer, and the printer's answers, can be read by anyone on the network path. Use ipps:// if the printer can do TLS. Allow plain ipp:// only for this printer and only if it cannot.").color(p.ink));
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new("Use unencrypted ipp:// for this printer").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                            a.allow_plain = true;
+                            a.plain_asked = false;
+                            probe = a.candidate.clone();
+                        }
+                        if ui.button("Do not").clicked() {
+                            a.plain_asked = false;
+                            a.candidate = None;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            ui.group(|ui| {
+                ui.set_width(ui.available_width());
+                if a.probing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("asking the printer...").color(p.muted));
+                    });
+                }
+                match &a.probe {
+                    Some(Ok(b)) => {
+                        let (info, saved) = (&b.0, &b.1);
+                        ui.label(RichText::new(if info.caps.make_model.is_empty() { saved.uri.clone() } else { info.caps.make_model.clone() }).strong().color(p.ink));
+                        ui.label(RichText::new(&saved.uri).monospace().color(p.muted));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("speaks").color(p.muted));
+                            for (l, src) in &info.languages {
+                                theme::chip(ui, &format!("{l} ({src})"), p.cool, p.cool_soft);
+                            }
+                            if info.languages.is_empty() {
+                                ui.label(RichText::new("nothing it told us").color(p.muted));
+                            }
+                        });
+                        let ipp = matches!(saved.parsed_uri().map(|u| u.scheme), Ok(Scheme::Ipp | Scheme::Ipps));
+                        if !ipp {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("page language").color(p.muted));
+                                egui::ComboBox::from_id_salt("add-lang").selected_text(a.language.map(|l| l.name()).unwrap_or("choose...")).show_ui(ui, |ui| {
+                                    for l in [Language::Pclxl, Language::Pcl, Language::PostScript, Language::Pdf, Language::Pwg, Language::Urf] {
+                                        ui.selectable_value(&mut a.language, Some(l), l.name());
+                                    }
+                                });
+                                ui.label(RichText::new("never guessed: pick what the printer speaks").small().color(p.muted));
+                            });
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("name").color(p.muted));
+                            ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(220.0));
+                            ui.label(RichText::new("paper").color(p.muted));
+                            ui.add(egui::TextEdit::singleline(&mut a.paper).hint_text("a4").desired_width(70.0));
+                            if !ipp {
+                                ui.checkbox(&mut a.duplex, "can print two-sided");
+                                ui.checkbox(&mut a.color, "colour");
+                            }
+                        });
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(p.bad));
+                    }
+                    None if !a.probing => {
+                        ui.label(RichText::new("Choose a printer above, or type an address and press Check.").color(p.muted));
+                    }
+                    None => {}
+                }
+            });
+            if let Some(e) = &a.error {
+                ui.label(RichText::new(e).color(p.bad));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let ready = matches!(a.probe, Some(Ok(_))) && !a.name.trim().is_empty();
+                if ui.add_enabled(ready, egui::Button::new(RichText::new("Save printer").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                    save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            self.add = None;
+            return;
+        }
+        if scan {
+            self.start_scan();
+        }
+        if let Some(addr) = probe {
+            self.probe(addr);
+        }
+        if save {
+            self.save_added();
+        }
+    }
+
+    // ------------------------------------------------------------ trust
+
+    fn trust_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let mut accept = false;
+        let mut reject = false;
+        let Some(t) = self.trust.as_mut() else { return };
+        let changed = t.old.is_some();
+        egui::Modal::new(egui::Id::unique("trust")).show(ctx, |ui| {
+            ui.set_width(560.0);
+            if changed {
+                ui.label(RichText::new("The printer's certificate CHANGED").heading().color(p.bad));
+                ui.label(RichText::new("This can be a firmware update, a replaced network card, or somebody in the way. Do not continue unless you know why.").color(p.ink));
+            } else {
+                ui.label(RichText::new("Trust this printer's certificate?").heading().color(p.ink));
+                ui.label(RichText::new("The printer has not been seen before. Compare the fingerprint with the one on the printer's own display or web page. If they match, the certificate is pinned and checked on every later connection.").color(p.ink));
+            }
+            ui.add_space(8.0);
+            egui::Grid::new("cert").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
+                ui.label(RichText::new("printer").color(p.muted));
+                ui.label(RichText::new(&t.cert.host).monospace().color(p.ink));
+                ui.end_row();
+                if let Some(old) = &t.old {
+                    ui.label(RichText::new("pinned").color(p.muted));
+                    ui.label(RichText::new(axross_printer_core::error::fingerprint_display(old)).monospace().color(p.ink2));
+                    ui.end_row();
+                }
+                ui.label(RichText::new(if changed { "now" } else { "fingerprint" }).color(p.muted));
+                ui.label(RichText::new(t.cert.fingerprint_display()).monospace().color(if changed { p.bad } else { p.cool }));
+                ui.end_row();
+                ui.label(RichText::new("subject").color(p.muted));
+                ui.label(RichText::new(&t.cert.subject).color(p.ink2));
+                ui.end_row();
+                ui.label(RichText::new("issuer").color(p.muted));
+                ui.label(RichText::new(format!("{}{}", t.cert.issuer, if t.cert.self_signed { "  (self-signed)" } else { "" })).color(p.ink2));
+                ui.end_row();
+                ui.label(RichText::new("valid").color(p.muted));
+                ui.label(RichText::new(format!("{} to {}", t.cert.not_before, t.cert.not_after)).color(p.ink2));
+                ui.end_row();
+            });
+            ui.add_space(10.0);
+            if changed {
+                ui.checkbox(&mut t.confirmed, "I compared the new fingerprint with the printer and want to replace the pin");
+            }
+            ui.horizontal(|ui| {
+                if changed {
+                    if ui.add_enabled(t.confirmed, egui::Button::new(RichText::new("Replace the pin").color(p.bad))).clicked() {
+                        accept = true;
+                    }
+                    if ui.add(egui::Button::new(RichText::new("Keep the old pin and stop").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                        reject = true;
+                    }
+                } else {
+                    if ui.add(egui::Button::new(RichText::new("Trust and pin").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                        accept = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        reject = true;
+                    }
+                }
+            });
+        });
+        if accept {
+            self.trust_decided(true);
+        } else if reject {
+            self.trust_decided(false);
+        }
+    }
+}
