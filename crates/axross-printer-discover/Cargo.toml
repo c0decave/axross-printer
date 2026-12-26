@@ -1,6 +1,6 @@
 [package]
 name = "axross-printer-discover"
-description = "axross-printer: mDNS discovery and SNMP printer status"
+description = "axross-printer: mDNS discovery, SNMP printer status and the opt-in subnet probe"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
