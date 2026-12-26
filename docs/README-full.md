@@ -1,0 +1,86 @@
+# axross-printer: the full README
+
+[Short README](../README.md) · [Design](DESIGN.md) · [USB](USB.md) · [Changelog](../CHANGELOG.md)
+
+## What it is
+
+- A tool that sends print jobs **directly** to a printer: IPP/IPPS, raw 9100 (AppSocket) with PJL, LPD (RFC 1179), USB.
+- One engine, two front ends: `axross-printer` (CLI) and `axross-printer-gui` (egui). Every GUI action has a CLI equivalent.
+- Pure Rust, no print system, no async runtime, no C library. Apache-2.0.
+- Printing and read-only status only. No scanning, no fax, no printer configuration, no firmware.
+
+## Platforms
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| IPP/IPPS, raw 9100, LPD, mDNS, SNMP | built and tested | built in CI, not run by hand | built in CI, not run by hand |
+| USB | `/dev/usb/lp*` or nusb | nusb (unverified) | `usbprint` (unverified, not compiled here) |
+| GUI | X11 and Wayland | yes | yes |
+
+## Install
+
+- `cargo build --release` gives `target/release/axross-printer` and `axross-printer-gui`.
+- `axross-printer-gui --install-desktop-entry` adds the application-menu entry (icon, app id `io.github.c0decave.axross-printer`); `--remove-desktop-entry` removes exactly what it wrote.
+- Release archives and distro packages: after the first release.
+
+## Printers
+
+- Address forms: `ipps://host[:631]/ipp/print`, `ipp://...` (per-printer opt-in), `socket://host[:9100]`, `lpd://host/queue`, `usb://Make/Model?serial=...`.
+- `-P` takes a saved name or an address.
+- Saved printers: `printers.toml` in `~/.config/axross-printer` (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS), no secrets in it.
+- A printer's **profile** (raw, LPD, USB): `language` (`pclxl`, `pcl`, `ps`, `pdf`, `pwg`, `urf`), `dpi`, `color`, `duplex`, `paper`, `pjl`, `snmp`.
+- `add` without `--language` asks the printer (PJL `INFO CONFIG`, SNMP interpreter table, USB Device ID), says where the answer came from, and prefers PCL XL, then PostScript, then PCL 5. If the printer says nothing it stops: **the tool never guesses**.
+- `known_printers.toml` holds the certificate pins (SHA-256 of the leaf certificate, per `host:port`).
+
+## Commands
+
+- `discover [--timeout S] [--subnet CIDR] [--usb] [--json]`: mDNS (`_ipps._tcp`, `_ipp._tcp`, `_pdl-datastream._tcp`, `_printer._tcp`), the opt-in probe of 631/9100/515 in a private /22 to /30, USB.
+- `add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex] [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]`, `add NAME --usb [N]`, `remove`, `printers`.
+- `info -P P`: model, formats, resolutions, media, sides, what the printer speaks and how that is known; `status -P P`: state, reasons, message, supplies, page count.
+- `print FILE... -P P` with `-n/--copies`, `--duplex long|short|off`, `--media`, `--color|--gray|--mono`, `--quality`, `--pages 1-3,7`, `--orientation`, `--scale fit|fill|none`, `--dpi`, `--format`, `--title`, `--hide-name`, `--wait`.
+- `print --dry-run` shows the plan (and the printer's Validate-Job answer); `--save FILE` writes the converted data; `--offline LANG --save FILE` converts without a printer.
+- `jobs -P P [--all]`, `cancel -P P ID`, `identify -P P`, `trust -P P [--remove]`, `history [--clear]`, `gui`.
+- Connection options: `--timeout`, `--trust-fingerprint SHA256:..`, `--replace-pin`, `--insecure-tls`, `--allow-plain-ipp`, `--user` with `--password-file`/`--password-stdin`/`AXROSS_PRINTER_PASSWORD`, `--community`, `--json`, `--debug`.
+- Exit codes: 0 ok, 1 local error, 2 usage, 3 printer unreachable, 4 printer refused, 5 certificate trust, 6 conversion failed or refused.
+- The GUI started from a terminal goes to the background (`-F`, `--foreground` or `--debug` keep it there).
+
+## How a job is decided
+
+1. **Ready-made printer data** (PostScript, PCL, PCL XL, PWG, URF): scanned, then sent if the printer speaks it, refused if not.
+2. **PDF and the printer takes PDF**: sent untouched; options become IPP attributes (`copies`, `sides`, `media`, `print-color-mode`, `page-ranges`, ...).
+3. **Image or text and the printer takes PDF**: wrapped into a PDF (image: Flate RGB, at most 300 dpi of the paper).
+4. **JPEG and the printer takes `image/jpeg`** (no PDF): sent as is.
+5. **Otherwise rendered** (hayro for PDF, `image` for pictures) one page at a time and encoded: PWG Raster, then URF, PCLm, PCL XL, PostScript, PCL 5, whichever the printer lists first in that order. Resolution is the printer's closest to what you asked (300 dpi normal, 600 high, 150 draft).
+6. Nothing fits: an error that lists what the printer accepts.
+7. Over IPP the job is checked with Validate-Job before any data is sent; copies go as an attribute there and into the data for raw, LPD and USB.
+
+## Security
+
+- **IPPS**: rustls, TLS 1.2/1.3. Printers use self-signed certificates, so the leaf certificate's SHA-256 is pinned on first use (like `known_hosts`); the handshake signature is still verified. A changed certificate is a hard error showing both fingerprints; replacing a pin takes `--trust-fingerprint` plus `--replace-pin` (CLI) or the "I compared" checkbox (GUI).
+- **Plain `ipp://`** is refused unless the saved printer has the opt-in; the GUI warns before the first byte; passwords are never sent over it.
+- **PJL**: only job-scope `JOB`, `SET` (copies, duplex, paper, resolution), `ENTER LANGUAGE`, `EOJ` can be built; values are validated; read-only `INFO` queries. No file system, no `DEFAULT`, no `INITIALIZE`, no settings, no expert mode.
+- **Passthrough files** are scanned: PJL outside that list and PostScript that writes the printer's disk or system parameters are refused unless `--allow-printer-control` (CLI only; the GUI has no such switch).
+- **Hostile printers and files**: every parser (IPP, HTTP head and chunks, SNMP BER, PJL, Device ID) has size, depth and count limits and is mutation-tested; text from the network is stripped of control characters; PDF rendering has a time and memory budget on its own thread.
+- Credentials: from a file, stdin or the environment, never argv, never logged. No telemetry.
+
+## Status of the pieces
+
+- IPP: Get-Printer-Attributes, Print-Job, Validate-Job, Get-Jobs, Get-Job-Attributes, Cancel-Job, Identify-Printer; 2.0 with a fall back to 1.1; Basic auth over TLS only.
+- Raw 9100 with graceful close, PJL job wrapper and status; LPD with the control file, the real data size and a reserved source port only when the printer insists and the process may bind it.
+- SNMP v2c with a v1 fall back (own BER): Printer-MIB supplies, interpreters, page count; Host Resources state.
+
+## What is verified
+
+- Verified here: the IPP, HTTP, TLS pinning, 9100, PJL, LPD, SNMP, mDNS merge, planner, scanner, renderers, GUI flows and the no-freeze budgets, all against fakes on loopback (the testkit crate is not shipped).
+- **PWG Raster and URF are byte-identical to files CUPS wrote** (header layout, row coding; see `crates/axross-printer-raster/tests`). The PWG constants come from `cups/raster-stream.c`.
+- PCLm output renders back through hayro; PCL XL tags come from the public-domain PCLParaphernalia tables; **PCL XL, PCL 5, PostScript and PCLm are checked against our own readers only**.
+- **Not verified**: any real printer (network IPP/AirPrint, raw 9100/PJL, USB), the Windows `usbprint` code, nusb on macOS, mDNS on Windows and macOS, SNMP OIDs against RFC 3805 (the RFC host was not reachable), PCL XL JPEG/RLE (not implemented: raw rows), PCL 5 colour (not implemented: black and white).
+- Known limits: no quirks table, no WSD discovery, no IPP-USB, no SMB, no printer-side job list for raw/LPD/USB, GDI/SPL/ZjStream host-based printers cannot be driven.
+
+## Development
+
+- `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo fmt --check`.
+- Screenshots: `AXP_SCREENSHOTS=docs/screenshots cargo test -p axross-printer-gui screenshots -- --ignored` (software rasterizer, no GPU); `AXP_SCREENSHOTS_CHECK=docs/screenshots` compares.
+- `AXP_REF_URF=/path/urf_test_file_4pg.urf cargo test -p axross-printer-raster -- --ignored` checks URF against libcupsfilters' 17 MB reference file.
+- Supply chain: `security/` (the axross cargo gate, one reviewed entry per crate, 14-day minimum age); `kit.lock` pins the shared `diag` and `desktop-entry` modules.
+- Icons: `crates/axross-printer-gui/packaging/icons` (generated by axross-shared `make_icons.py`).

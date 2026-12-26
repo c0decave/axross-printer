@@ -1,0 +1,13 @@
+# crates that send data off the machine
+sentry*
+opentelemetry*
+tracing-opentelemetry
+posthog*
+segment*
+mixpanel*
+amplitude*
+bugsnag*
+rollbar*
+datadog*
+newrelic*
+google-analytics*

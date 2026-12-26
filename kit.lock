@@ -12,6 +12,36 @@
       "path": "crates/axross-printer-diag/src/diag.rs",
       "from": "diag/diag.rs",
       "sha256": "095081865c736fabbc17788258854b357be713e0a4dac668a563813a2b36e97d"
+    },
+    {
+      "path": "scripts/kit/check_gate_pin.py",
+      "from": "ci-kit/check_gate_pin.py",
+      "sha256": "b566ab68ac87da901f564a6b477e1b46ec1f7dc9bbbfa2eda2745d385054b9a3"
+    },
+    {
+      "path": "scripts/kit/check_pins.py",
+      "from": "ci-kit/check_pins.py",
+      "sha256": "07cc399b80fe484140fc5e3312d9a4cdbe13875eb8d6bae8a67acbbbc1b96608"
+    },
+    {
+      "path": "scripts/kit/clippy_annotate.py",
+      "from": "ci-kit/clippy_annotate.py",
+      "sha256": "00e7ba2fdb66045f2faccff90b8b3406b3b2c49bb34d07929788998547246844"
+    },
+    {
+      "path": "scripts/kit/gate-pin.txt",
+      "from": "ci-kit/gate-pin.txt",
+      "sha256": "31102a6670ea98b96299b99ecf6fa79020255ec55d9caf13a16d887dfcc87ebc"
+    },
+    {
+      "path": "scripts/kit/kit_sync.py",
+      "from": "kit-sync/kit_sync.py",
+      "sha256": "0d029e186bf4c8e9875b89e6db718f8a2307664b948d3f6fc192a44b5250f912"
+    },
+    {
+      "path": "scripts/kit/no_telemetry.py",
+      "from": "ci-kit/no_telemetry.py",
+      "sha256": "a28a29f24e847c54d07699543a7f7727ce3eda821afb071c55492e2abd0a45a3"
     }
   ]
 }

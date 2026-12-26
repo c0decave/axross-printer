@@ -1,0 +1,8 @@
+# The one supply-chain gate commit every axross project's CI checks out
+# (ci-kit/check_gate_pin.py). 2337e0bd: security/ and
+# build/requirements-scan-tools.txt are byte-identical at the three pins in
+# use on 2026-12-06 (cd0cac80, 2337e0bd, 37373f7f), so moving every
+# project to it changes no gate behaviour. Move it here, then in every
+# repository together (MIGRATION.md, "Gate pin").
+repository c0decave/axross
+ref 2337e0bd775a8aced9ebbfd2f459db47add4a4ee

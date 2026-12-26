@@ -1,0 +1,47 @@
+{
+ "name": "accesskit_consumer",
+ "versions": {
+  "0.39.3": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 12,
+    "links": "",
+    "manifest": "4cce10676a531bf05d292407d9b016e2066df8ea815787b606665cab283e1a9d",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
+    "vcs": {
+     "git": {
+      "sha1": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8"
+     },
+     "path_in_vcs": "accesskit_consumer"
+    }
+   },
+   "crates_io": {
+    "checksum": "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
+    "crate_size": 51404,
+    "created_at": "2026-12-06T18:09:17.978322Z",
+    "description": "AccessKit consumer library (internal)",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "DataTriny",
+    "repository": "https://github.com/AccessKit/accesskit",
+    "rust_version": "1.87"
+   },
+   "name": "accesskit_consumer",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-26",
+    "note": "grep of src for process spawn, network, env and file writes found nothing outside tests/docs/bin targets (if-addrs: test only; bytes/spin: process::abort on refcount overflow); no build script; checksum = crates.io's."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "0.39.3"
+  }
+ }
+}

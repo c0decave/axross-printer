@@ -39,8 +39,12 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// A freedesktop system (Linux, the BSDs): menus are `.desktop` files.
-pub const FREEDESKTOP: bool =
-    cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")));
+pub const FREEDESKTOP: bool = cfg!(all(
+    unix,
+    not(target_os = "macos"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+));
 
 /// The two command-line switches every tool takes.
 pub const INSTALL_FLAG: &str = "--install-desktop-entry";
@@ -101,7 +105,9 @@ fn abs_in(get: &dyn Fn(&str) -> Option<std::ffi::OsString>, name: &str) -> Optio
 impl Env {
     pub fn from_process() -> Env {
         let mut env = Env::from_lookup(&|n| std::env::var_os(n));
-        env.exe = abs_var("APPIMAGE").filter(|p| p.is_file()).or_else(|| std::env::current_exe().ok().map(live_path));
+        env.exe = abs_var("APPIMAGE")
+            .filter(|p| p.is_file())
+            .or_else(|| std::env::current_exe().ok().map(live_path));
         env
     }
 
@@ -112,23 +118,32 @@ impl Env {
     pub fn from_lookup(get: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Env {
         let home = abs_in(get, "HOME");
         let data_dirs: Vec<PathBuf> = get("XDG_DATA_DIRS")
-            .map(|v| std::env::split_paths(&v).filter(|p| p.is_absolute()).collect())
+            .map(|v| {
+                std::env::split_paths(&v)
+                    .filter(|p| p.is_absolute())
+                    .collect()
+            })
             .filter(|v: &Vec<PathBuf>| !v.is_empty())
             .unwrap_or_else(|| vec!["/usr/local/share".into(), "/usr/share".into()]);
-        let sandbox = if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
-            Some("Flatpak")
-        } else if std::env::var_os("SNAP").is_some() {
-            Some("Snap")
-        } else {
-            None
-        };
+        let sandbox =
+            if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
+                Some("Flatpak")
+            } else if std::env::var_os("SNAP").is_some() {
+                Some("Snap")
+            } else {
+                None
+            };
         Env {
-            data_home: abs_in(get, "XDG_DATA_HOME").or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
+            data_home: abs_in(get, "XDG_DATA_HOME")
+                .or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
             data_dirs,
-            state_home: abs_in(get, "XDG_STATE_HOME").or_else(|| home.as_ref().map(|h| h.join(".local/state"))),
+            state_home: abs_in(get, "XDG_STATE_HOME")
+                .or_else(|| home.as_ref().map(|h| h.join(".local/state"))),
             exe: None,
             sandbox,
-            path: get("PATH").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default(),
+            path: get("PATH")
+                .map(|v| std::env::split_paths(&v).collect())
+                .unwrap_or_default(),
             no_offer: get(NO_OFFER_ENV).is_some(),
         }
     }
@@ -197,7 +212,10 @@ impl State {
             return format!("Installed as a {s}: the {s} adds the menu entry.");
         }
         if let Some(p) = &self.system {
-            return format!("In the application menu (installed by a package: {}).", p.display());
+            return format!(
+                "In the application menu (installed by a package: {}).",
+                p.display()
+            );
         }
         if let Some(p) = &self.ours {
             return if self.current {
@@ -207,7 +225,10 @@ impl State {
             };
         }
         if let Some(p) = &self.foreign {
-            return format!("A menu entry exists that this program did not write: {}.", p.display());
+            return format!(
+                "A menu entry exists that this program did not write: {}.",
+                p.display()
+            );
         }
         "Not in the application menu.".into()
     }
@@ -240,15 +261,21 @@ impl Report {
 
 impl Entry {
     fn desktop_path(&self, data_home: &Path) -> PathBuf {
-        data_home.join("applications").join(format!("{}.desktop", self.id))
+        data_home
+            .join("applications")
+            .join(format!("{}.desktop", self.id))
     }
 
     fn manifest_path(&self, state_home: &Path) -> PathBuf {
-        state_home.join(MANIFEST_DIR).join(format!("{}.manifest", self.id))
+        state_home
+            .join(MANIFEST_DIR)
+            .join(format!("{}.manifest", self.id))
     }
 
     fn declined_path(&self, state_home: &Path) -> PathBuf {
-        state_home.join(MANIFEST_DIR).join(format!("{}.declined", self.id))
+        state_home
+            .join(MANIFEST_DIR)
+            .join(format!("{}.declined", self.id))
     }
 
     /// The window icon: the largest PNG up to 256 px.
@@ -265,12 +292,26 @@ impl Entry {
     /// Every file an install writes, with its bytes (the `.desktop` text needs
     /// the program's path).
     fn files(&self, data_home: &Path, exe: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
-        let mut out = vec![(self.desktop_path(data_home), user_desktop_text(self, exe)?.into_bytes())];
+        let mut out = vec![(
+            self.desktop_path(data_home),
+            user_desktop_text(self, exe)?.into_bytes(),
+        )];
         let hicolor = data_home.join("icons").join("hicolor");
         for (px, png) in self.pngs {
-            out.push((hicolor.join(format!("{px}x{px}")).join("apps").join(format!("{}.png", self.id)), png.to_vec()));
+            out.push((
+                hicolor
+                    .join(format!("{px}x{px}"))
+                    .join("apps")
+                    .join(format!("{}.png", self.id)),
+                png.to_vec(),
+            ));
         }
-        out.push((hicolor.join("scalable/apps").join(format!("{}.svg", self.id)), self.svg.to_vec()));
+        out.push((
+            hicolor
+                .join("scalable/apps")
+                .join(format!("{}.svg", self.id)),
+            self.svg.to_vec(),
+        ));
         Ok(out)
     }
 
@@ -288,8 +329,10 @@ impl Entry {
         let (Some(data_home), Some(state_home)) = (&env.data_home, &env.state_home) else {
             return st;
         };
-        let names: Vec<String> =
-            std::iter::once(self.id).chain(self.legacy_ids.iter().copied()).map(|n| format!("{n}.desktop")).collect();
+        let names: Vec<String> = std::iter::once(self.id)
+            .chain(self.legacy_ids.iter().copied())
+            .map(|n| format!("{n}.desktop"))
+            .collect();
         st.system = env
             .data_dirs
             .iter()
@@ -322,15 +365,24 @@ impl Entry {
             return Err(format!("Not inside {s}: the {s} adds the menu entry."));
         }
         if let Some(p) = &st.system {
-            return Err(format!("A package installed the menu entry already: {}.", p.display()));
+            return Err(format!(
+                "A package installed the menu entry already: {}.",
+                p.display()
+            ));
         }
         if let Some(p) = &st.foreign {
-            return Err(format!("{} exists and was not written by this program; it is left alone.", p.display()));
+            return Err(format!(
+                "{} exists and was not written by this program; it is left alone.",
+                p.display()
+            ));
         }
         let (Some(data_home), Some(state_home)) = (&env.data_home, &env.state_home) else {
             return Err(st.summary());
         };
-        let exe = env.exe.as_deref().ok_or("The program's own path is unknown.")?;
+        let exe = env
+            .exe
+            .as_deref()
+            .ok_or("The program's own path is unknown.")?;
         let files = self.files(data_home, exe)?;
         let manifest_path = self.manifest_path(state_home);
         let old = read_manifest(&manifest_path);
@@ -343,8 +395,11 @@ impl Entry {
             if have == *bytes {
                 continue;
             }
-            let ours =
-                old.as_ref().is_some_and(|m| m.files.iter().any(|(h, p)| p == path && *h == hex(&sha256(&have))));
+            let ours = old.as_ref().is_some_and(|m| {
+                m.files
+                    .iter()
+                    .any(|(h, p)| p == path && *h == hex(&sha256(&have)))
+            });
             if !ours {
                 return Err(format!(
                     "{} exists and was not written by this program; it is left alone.",
@@ -392,7 +447,8 @@ impl Entry {
         for (h, p) in &m.files {
             remove_if_unchanged(p, h, &mut report);
         }
-        std::fs::remove_file(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+        std::fs::remove_file(&manifest_path)
+            .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
         refresh_caches(data_home, &env.path, &mut report.notes);
         Ok(report)
     }
@@ -437,7 +493,10 @@ impl Entry {
     }
 
     /// [`Entry::install`] on a thread of its own; the result carries the new state.
-    pub fn install_task(&'static self, wake: impl FnOnce() + Send + 'static) -> Task<(Result<Report, String>, State)> {
+    pub fn install_task(
+        &'static self,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Task<(Result<Report, String>, State)> {
         Task::spawn(
             move || {
                 let env = Env::from_process();
@@ -448,7 +507,10 @@ impl Entry {
     }
 
     /// [`Entry::remove`] on a thread of its own; the result carries the new state.
-    pub fn remove_task(&'static self, wake: impl FnOnce() + Send + 'static) -> Task<(Result<Report, String>, State)> {
+    pub fn remove_task(
+        &'static self,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Task<(Result<Report, String>, State)> {
         Task::spawn(
             move || {
                 let env = Env::from_process();
@@ -459,7 +521,10 @@ impl Entry {
     }
 
     /// [`Entry::decline`] on a thread of its own.
-    pub fn decline_task(&'static self, wake: impl FnOnce() + Send + 'static) -> Task<Result<(), String>> {
+    pub fn decline_task(
+        &'static self,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Task<Result<(), String>> {
         Task::spawn(move || self.decline(&Env::from_process()), wake)
     }
 }
@@ -474,15 +539,24 @@ pub struct Task<T> {
 
 impl<T: Send + 'static> Task<T> {
     /// Run `work`, then `wake` (a repaint request).
-    pub fn spawn(work: impl FnOnce() -> T + Send + 'static, wake: impl FnOnce() + Send + 'static) -> Task<T> {
+    pub fn spawn(
+        work: impl FnOnce() -> T + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Task<T> {
         let (tx, rx) = mpsc::channel();
         let job = move || {
             let _ = tx.send(work());
             wake();
         };
         // no thread: the sender is dropped with `job`, and `failed` says so
-        let _ = std::thread::Builder::new().name("desktop-entry".into()).spawn(job);
-        Task { rx, out: None, arrived: false }
+        let _ = std::thread::Builder::new()
+            .name("desktop-entry".into())
+            .spawn(job);
+        Task {
+            rx,
+            out: None,
+            arrived: false,
+        }
     }
 
     /// The result, once there.
@@ -521,13 +595,17 @@ impl<T: Send + 'static> Task<T> {
 
 /// Characters that make an `Exec` argument need quotes (Desktop Entry Spec,
 /// "The Exec key").
-const RESERVED: &[char] =
-    &[' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`'];
+const RESERVED: &[char] = &[
+    ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')',
+    '`',
+];
 
 /// One `Exec` argument for a path, escaped for the quoting rules and then
 /// for the string value the key is.
 pub fn exec_arg(path: &Path) -> Result<String, String> {
-    let s = path.to_str().ok_or_else(|| format!("{}: not UTF-8", path.display()))?;
+    let s = path
+        .to_str()
+        .ok_or_else(|| format!("{}: not UTF-8", path.display()))?;
     if s.contains(['\n', '\r']) || s.chars().any(char::is_control) {
         return Err(format!("{s:?}: a control character in the path"));
     }
@@ -550,7 +628,9 @@ pub fn exec_arg(path: &Path) -> Result<String, String> {
 
 /// A path as a plain string value (`TryExec`).
 fn string_value(path: &Path) -> Result<String, String> {
-    let s = path.to_str().ok_or_else(|| format!("{}: not UTF-8", path.display()))?;
+    let s = path
+        .to_str()
+        .ok_or_else(|| format!("{}: not UTF-8", path.display()))?;
     if s.chars().any(char::is_control) {
         return Err(format!("{s:?}: a control character in the path"));
     }
@@ -631,7 +711,9 @@ pub fn validate(text: &str) -> Result<(), String> {
             continue;
         }
         if let Some(name) = line.strip_prefix('[') {
-            let name = name.strip_suffix(']').ok_or(format!("line {n}: a group header without ]"))?;
+            let name = name
+                .strip_suffix(']')
+                .ok_or(format!("line {n}: a group header without ]"))?;
             if name.is_empty() || name.contains(['[', ']']) || name.chars().any(char::is_control) {
                 return Err(format!("line {n}: bad group name {name:?}"));
             }
@@ -649,7 +731,9 @@ pub fn validate(text: &str) -> Result<(), String> {
         let Some(g) = &group else {
             return Err(format!("line {n}: a key before [Desktop Entry]"));
         };
-        let (key, value) = line.split_once('=').ok_or(format!("line {n}: neither key=value nor a comment"))?;
+        let (key, value) = line
+            .split_once('=')
+            .ok_or(format!("line {n}: neither key=value nor a comment"))?;
         let key = key.trim_end();
         let value = value.trim_start();
         let base = key.split('[').next().unwrap_or("");
@@ -657,7 +741,10 @@ pub fn validate(text: &str) -> Result<(), String> {
             || (key.ends_with(']')
                 && key.len() > base.len() + 2
                 && !key[base.len() + 1..key.len() - 1].contains(['[', ']']));
-        if base.is_empty() || !base.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || !locale_ok {
+        if base.is_empty()
+            || !base.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            || !locale_ok
+        {
             return Err(format!("line {n}: bad key {key:?}"));
         }
         if keys.iter().any(|k| k == key) {
@@ -682,7 +769,13 @@ pub fn validate(text: &str) -> Result<(), String> {
         }
         if matches!(
             base,
-            "Categories" | "Keywords" | "MimeType" | "Actions" | "OnlyShowIn" | "NotShowIn" | "Implements"
+            "Categories"
+                | "Keywords"
+                | "MimeType"
+                | "Actions"
+                | "OnlyShowIn"
+                | "NotShowIn"
+                | "Implements"
         ) && !value.is_empty()
             && !value.ends_with(';')
         {
@@ -695,11 +788,17 @@ pub fn validate(text: &str) -> Result<(), String> {
     if groups.is_empty() {
         return Err("no [Desktop Entry] group".into());
     }
-    let get = |k: &str| main.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+    let get = |k: &str| {
+        main.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.as_str())
+    };
     match get("Type") {
         Some("Application") => {}
         Some(t) => {
-            return Err(format!("Type={t}: an application entry is Type=Application"));
+            return Err(format!(
+                "Type={t}: an application entry is Type=Application"
+            ));
         }
         None => return Err("no Type key".into()),
     }
@@ -754,10 +853,18 @@ pub fn check_packaged(entry: &Entry) -> Result<(), String> {
         }
     }
     if icon != Some(entry.id) {
-        return Err(format!("Icon={} is not the id {}", icon.unwrap_or("-"), entry.id));
+        return Err(format!(
+            "Icon={} is not the id {}",
+            icon.unwrap_or("-"),
+            entry.id
+        ));
     }
     if class != Some(entry.id) {
-        return Err(format!("StartupWMClass={} is not the id {}", class.unwrap_or("-"), entry.id));
+        return Err(format!(
+            "StartupWMClass={} is not the id {}",
+            class.unwrap_or("-"),
+            entry.id
+        ));
     }
     if entry.pngs.is_empty() || entry.svg.is_empty() {
         return Err("no icons compiled in".into());
@@ -786,7 +893,8 @@ pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 /// Returns the number of files checked.
 pub fn check_icon_lock(dir: &Path) -> Result<usize, String> {
     let lock_path = dir.join("icons.lock");
-    let text = std::fs::read_to_string(&lock_path).map_err(|e| format!("{}: {e}", lock_path.display()))?;
+    let text =
+        std::fs::read_to_string(&lock_path).map_err(|e| format!("{}: {e}", lock_path.display()))?;
     let mut listed: Vec<(String, String)> = Vec::new();
     let mut id = String::new();
     for (n, line) in text.lines().enumerate() {
@@ -799,8 +907,13 @@ pub fn check_icon_lock(dir: &Path) -> Result<usize, String> {
         if line.trim().is_empty() {
             continue;
         }
-        let (h, rel) = line.split_once("  ").ok_or(format!("icons.lock line {}: not '<sha256>  <path>'", n + 1))?;
-        if h.len() != 64 || rel.starts_with('/') || rel.split('/').any(|p| p == ".." || p.is_empty()) {
+        let (h, rel) = line
+            .split_once("  ")
+            .ok_or(format!("icons.lock line {}: not '<sha256>  <path>'", n + 1))?;
+        if h.len() != 64
+            || rel.starts_with('/')
+            || rel.split('/').any(|p| p == ".." || p.is_empty())
+        {
             return Err(format!("icons.lock line {}: bad entry", n + 1));
         }
         listed.push((h.to_string(), rel.to_string()));
@@ -815,7 +928,9 @@ pub fn check_icon_lock(dir: &Path) -> Result<usize, String> {
     for (h, rel) in &listed {
         match std::fs::read(dir.join(rel)) {
             Ok(b) if hex(&sha256(&b)) == *h => {}
-            Ok(_) => problems.push(format!("{rel}: differs from icons.lock (edited without make_icons.py?)")),
+            Ok(_) => problems.push(format!(
+                "{rel}: differs from icons.lock (edited without make_icons.py?)"
+            )),
             Err(e) => problems.push(format!("{rel}: {e}")),
         }
         if !rel.starts_with("src/") && !rel.contains(id.as_str()) {
@@ -835,12 +950,19 @@ pub fn check_icon_lock(dir: &Path) -> Result<usize, String> {
         }
     }
     for p in present {
-        let rel = p.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let rel = p
+            .strip_prefix(dir)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
         if !listed.iter().any(|(_, r)| *r == rel) {
             problems.push(format!("{rel}: not in icons.lock"));
         }
     }
-    if problems.is_empty() { Ok(listed.len()) } else { Err(problems.join("\n")) }
+    if problems.is_empty() {
+        Ok(listed.len())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -889,7 +1011,9 @@ fn read_manifest(path: &Path) -> Option<Manifest> {
 
 /// A path as one manifest line (no line breaks).
 fn line_of(p: &Path) -> Result<&str, String> {
-    let s = p.to_str().ok_or_else(|| format!("{}: not UTF-8", p.display()))?;
+    let s = p
+        .to_str()
+        .ok_or_else(|| format!("{}: not UTF-8", p.display()))?;
     check_line(p)?;
     Ok(s)
 }
@@ -914,7 +1038,9 @@ fn remove_if_unchanged(path: &Path, want: &str, report: &mut Report) {
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let err = |e: io::Error| format!("{}: {e}", path.display());
-    let dir = path.parent().ok_or_else(|| format!("{}: no folder", path.display()))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| format!("{}: no folder", path.display()))?;
     std::fs::create_dir_all(dir).map_err(err)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
@@ -935,7 +1061,16 @@ fn refresh_caches(data_home: &Path, path: &[PathBuf], notes: &mut Vec<String>) {
     if hicolor.join("icon-theme.cache").is_file()
         && let Some(tool) = find_tool("gtk-update-icon-cache", path)
     {
-        run_tool(&tool, &["-q".as_ref(), "-t".as_ref(), "-f".as_ref(), hicolor.as_os_str()], notes);
+        run_tool(
+            &tool,
+            &[
+                "-q".as_ref(),
+                "-t".as_ref(),
+                "-f".as_ref(),
+                hicolor.as_os_str(),
+            ],
+            notes,
+        );
     }
 }
 
@@ -943,7 +1078,10 @@ fn find_tool(name: &str, path: &[PathBuf]) -> Option<PathBuf> {
     if !FREEDESKTOP {
         return None;
     }
-    path.iter().filter(|d| d.is_absolute()).map(|d| d.join(name)).find(|p| p.is_file())
+    path.iter()
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
 }
 
 fn run_tool(tool: &Path, args: &[&std::ffi::OsStr], notes: &mut Vec<String>) {
@@ -969,11 +1107,17 @@ fn run_tool(tool: &Path, args: &[&std::ffi::OsStr], notes: &mut Vec<String>) {
                 notes.push(format!("{}: {st}", tool.display()));
                 return;
             }
-            Ok(None) if start.elapsed() < TOOL_TIMEOUT => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if start.elapsed() < TOOL_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             Ok(None) | Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                notes.push(format!("{}: no answer in {} s, stopped", tool.display(), TOOL_TIMEOUT.as_secs()));
+                notes.push(format!(
+                    "{}: no answer in {} s, stopped",
+                    tool.display(),
+                    TOOL_TIMEOUT.as_secs()
+                ));
                 return;
             }
         }
@@ -985,17 +1129,21 @@ fn run_tool(tool: &Path, args: &[&std::ffi::OsStr], notes: &mut Vec<String>) {
 /// SHA-256 (FIPS 180-4), for the manifest and `icons.lock`.
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
-        0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
-        0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
-        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
         0xc67178f2,
     ];
-    let mut h: [u32; 8] =
-        [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
     let mut msg = data.to_vec();
     msg.push(0x80);
     while msg.len() % 64 != 56 {
@@ -1010,13 +1158,20 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let mut v = h;
         for i in 0..64 {
             let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
             let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
-            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
             let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
@@ -1068,7 +1223,14 @@ mod tests {
         Box::leak(Box::new(Entry {
             id: "io.github.c0decave.axross-test",
             desktop: DESKTOP,
-            pngs: Box::leak(vec![(16, fake_png(16)), (256, fake_png(256)), (512, fake_png(512))].into_boxed_slice()),
+            pngs: Box::leak(
+                vec![
+                    (16, fake_png(16)),
+                    (256, fake_png(256)),
+                    (512, fake_png(512)),
+                ]
+                .into_boxed_slice(),
+            ),
             svg: b"<svg/>",
             legacy_ids: &["axross-test"],
         }))
@@ -1084,7 +1246,8 @@ mod tests {
     /// A made-up HOME with its own system data folder.
     fn home(tag: &str) -> (Home, Env) {
         // a plain path (no characters Exec would quote), one per test
-        let base = std::env::temp_dir().join(format!("desktop-entry-test-{tag}-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("desktop-entry-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("bin")).unwrap();
         let exe = base.join("bin/axross-test");
@@ -1106,7 +1269,12 @@ mod tests {
     #[test]
     fn the_folders_follow_home_and_the_xdg_variables() {
         let vars = |pairs: Vec<(&'static str, &'static str)>| {
-            move |n: &str| pairs.iter().find(|(k, _)| *k == n).map(|(_, v)| std::ffi::OsString::from(*v))
+            move |n: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, v)| std::ffi::OsString::from(*v))
+            }
         };
         let e = Env::from_lookup(&vars(vec![("HOME", "/tmp/axt-h")]));
         assert_eq!(e.data_home, Some(PathBuf::from("/tmp/axt-h/.local/share")));
@@ -1123,19 +1291,33 @@ mod tests {
 
     #[test]
     fn sha256_vectors() {
-        assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-        assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(
-            hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+            hex(&sha256(b"")),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            hex(&sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            hex(&sha256(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            )),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
-        assert_eq!(hex(&sha256(&[b'a'; 1000])), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+        assert_eq!(
+            hex(&sha256(&[b'a'; 1000])),
+            "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+        );
     }
 
     #[test]
     fn the_packaged_entry_checks() {
         check_packaged(entry()).unwrap();
-        let bad = Entry { desktop: "[Desktop Entry]\nType=Application\nName=x\nExec=x\nIcon=other\n", ..*entry() };
+        let bad = Entry {
+            desktop: "[Desktop Entry]\nType=Application\nName=x\nExec=x\nIcon=other\n",
+            ..*entry()
+        };
         assert!(check_packaged(&bad).unwrap_err().contains("Icon"));
     }
 
@@ -1144,26 +1326,60 @@ mod tests {
         for (text, why) in [
             ("Type=Application\n", "before"),
             ("[Other]\nType=Application\n", "first group"),
-            ("[Desktop Entry]\nType=Application\nName=a\nName=b\nExec=a\nIcon=a\n", "twice"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a\n", "Icon"),
-            ("[Desktop Entry]\nType=Link\nName=a\nExec=a\nIcon=a\n", "Type"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nTerminal=yes\n", "true or false"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nCategories=Utility\n", "end with"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a %x\nIcon=a\n", "field code"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=\"a\nIcon=a\n", "unclosed"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nbad key=1\n", "bad key"),
-            ("[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\n[Desktop Entry]\n", "twice"),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nName=b\nExec=a\nIcon=a\n",
+                "twice",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a\n",
+                "Icon",
+            ),
+            (
+                "[Desktop Entry]\nType=Link\nName=a\nExec=a\nIcon=a\n",
+                "Type",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nTerminal=yes\n",
+                "true or false",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nCategories=Utility\n",
+                "end with",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a %x\nIcon=a\n",
+                "field code",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=\"a\nIcon=a\n",
+                "unclosed",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\nbad key=1\n",
+                "bad key",
+            ),
+            (
+                "[Desktop Entry]\nType=Application\nName=a\nExec=a\nIcon=a\n[Desktop Entry]\n",
+                "twice",
+            ),
         ] {
             let e = validate(text).unwrap_err();
             assert!(e.contains(why), "{text:?}: {e}");
         }
-        validate("# c\n[Desktop Entry]\nType=Application\nName=a\nName[de]=b\nExec=a %%\nIcon=a\n").unwrap();
+        validate("# c\n[Desktop Entry]\nType=Application\nName=a\nName[de]=b\nExec=a %%\nIcon=a\n")
+            .unwrap();
     }
 
     #[test]
     fn exec_quoting_follows_the_spec() {
-        assert_eq!(exec_arg(Path::new("/usr/bin/axross-amp")).unwrap(), "/usr/bin/axross-amp");
-        assert_eq!(exec_arg(Path::new("/opt/my apps/amp")).unwrap(), "\"/opt/my apps/amp\"");
+        assert_eq!(
+            exec_arg(Path::new("/usr/bin/axross-amp")).unwrap(),
+            "/usr/bin/axross-amp"
+        );
+        assert_eq!(
+            exec_arg(Path::new("/opt/my apps/amp")).unwrap(),
+            "\"/opt/my apps/amp\""
+        );
         // quoting escapes " ` $ \ with a backslash; the string value doubles each backslash
         assert_eq!(exec_arg(Path::new("/a$b/c")).unwrap(), "\"/a\\\\$b/c\"");
         assert_eq!(exec_arg(Path::new("/a\"b")).unwrap(), "\"/a\\\\\"b\"");
@@ -1179,9 +1395,18 @@ mod tests {
         let text = user_desktop_text(entry(), Path::new("/home/u/.cargo/bin/axross test")).unwrap();
         validate(&text).unwrap();
         assert!(text.starts_with("# Written by axross test --install-desktop-entry"));
-        assert!(text.contains("\nExec=\"/home/u/.cargo/bin/axross test\" %U\n"), "{text}");
-        assert!(text.contains("\nExec=\"/home/u/.cargo/bin/axross test\" --new\n"), "{text}");
-        assert!(text.contains("\" %U\nTryExec=/home/u/.cargo/bin/axross test\n"), "{text}");
+        assert!(
+            text.contains("\nExec=\"/home/u/.cargo/bin/axross test\" %U\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\nExec=\"/home/u/.cargo/bin/axross test\" --new\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\" %U\nTryExec=/home/u/.cargo/bin/axross test\n"),
+            "{text}"
+        );
         assert_eq!(text.matches("TryExec=").count(), 1);
         assert!(text.contains("StartupWMClass=io.github.c0decave.axross-test\n"));
     }
@@ -1203,10 +1428,19 @@ mod tests {
         let desktop = data.join("applications/io.github.c0decave.axross-test.desktop");
         let text = std::fs::read_to_string(&desktop).unwrap();
         assert!(text.contains(&format!("Exec={} %U", env.exe.as_ref().unwrap().display())));
-        assert!(data.join("icons/hicolor/512x512/apps/io.github.c0decave.axross-test.png").is_file());
-        assert!(data.join("icons/hicolor/scalable/apps/io.github.c0decave.axross-test.svg").is_file());
+        assert!(
+            data.join("icons/hicolor/512x512/apps/io.github.c0decave.axross-test.png")
+                .is_file()
+        );
+        assert!(
+            data.join("icons/hicolor/scalable/apps/io.github.c0decave.axross-test.svg")
+                .is_file()
+        );
         let st = e.state(&env);
-        assert!(st.ours.is_some() && st.current && !st.offer() && !st.can_add() && st.can_remove(), "{st:?}");
+        assert!(
+            st.ours.is_some() && st.current && !st.offer() && !st.can_add() && st.can_remove(),
+            "{st:?}"
+        );
         // a second install is a no-op rewrite, not a refusal
         e.install(&env).unwrap();
         // a file of someone else's next to ours stays
@@ -1217,7 +1451,11 @@ mod tests {
         assert!(r.kept.is_empty());
         assert!(!desktop.exists());
         assert!(other.exists());
-        assert!(!data.join("icons/hicolor/16x16/apps/io.github.c0decave.axross-test.png").exists());
+        assert!(
+            !data
+                .join("icons/hicolor/16x16/apps/io.github.c0decave.axross-test.png")
+                .exists()
+        );
         let st = e.state(&env);
         assert!(st.ours.is_none() && st.offer(), "{st:?}");
         assert!(e.remove(&env).is_err());
@@ -1232,10 +1470,18 @@ mod tests {
         }
         let e = entry();
         e.install(&env).unwrap();
-        let desktop = env.data_home.as_ref().unwrap().join("applications/io.github.c0decave.axross-test.desktop");
+        let desktop = env
+            .data_home
+            .as_ref()
+            .unwrap()
+            .join("applications/io.github.c0decave.axross-test.desktop");
         std::fs::write(&desktop, "[Desktop Entry]\n# mine now\n").unwrap();
         // install will not overwrite it either
-        assert!(e.install(&env).unwrap_err().contains("not written by this program"));
+        assert!(
+            e.install(&env)
+                .unwrap_err()
+                .contains("not written by this program")
+        );
         let r = e.remove(&env).unwrap();
         assert_eq!(r.kept, vec![desktop.clone()]);
         assert!(desktop.exists());
@@ -1252,7 +1498,10 @@ mod tests {
             return;
         }
         let e = entry();
-        for name in ["io.github.c0decave.axross-test.desktop", "axross-test.desktop"] {
+        for name in [
+            "io.github.c0decave.axross-test.desktop",
+            "axross-test.desktop",
+        ] {
             let p = env.data_dirs[0].join("applications").join(name);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, DESKTOP).unwrap();
@@ -1297,7 +1546,10 @@ mod tests {
         std::fs::write(&moved, b"").unwrap();
         env.exe = Some(moved.clone());
         let st = e.state(&env);
-        assert!(st.ours.is_some() && !st.current && st.can_add() && !st.offer(), "{st:?}");
+        assert!(
+            st.ours.is_some() && !st.current && st.can_add() && !st.offer(),
+            "{st:?}"
+        );
         assert!(st.summary().contains("but it starts"));
         e.install(&env).unwrap();
         let st = e.state(&env);
@@ -1333,7 +1585,10 @@ mod tests {
     fn a_task_runs_off_the_calling_thread_and_wakes() {
         let caller = std::thread::current().id();
         let (tx, rx) = mpsc::channel();
-        let mut t = Task::spawn(move || std::thread::current().id(), move || tx.send(()).unwrap());
+        let mut t = Task::spawn(
+            move || std::thread::current().id(),
+            move || tx.send(()).unwrap(),
+        );
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
         let ran_on = *t.poll().unwrap();
         assert_ne!(ran_on, caller);
@@ -1368,8 +1623,11 @@ mod tests {
     fn icon_lock_check() {
         let (home, _env) = home("lock");
         let dir = home.0.join("icons");
-        let files: [(&str, &[u8]); 3] =
-            [("src/t.svg", b"<svg/>"), ("src/t-16.svg", b"<svg/>"), ("hicolor/16x16/apps/x.y.t.png", fake_png(16))];
+        let files: [(&str, &[u8]); 3] = [
+            ("src/t.svg", b"<svg/>"),
+            ("src/t-16.svg", b"<svg/>"),
+            ("hicolor/16x16/apps/x.y.t.png", fake_png(16)),
+        ];
         let mut lock = String::from("# icons_lock 1\n# id x.y.t\n");
         for (rel, b) in files {
             std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
@@ -1382,6 +1640,10 @@ mod tests {
         assert!(check_icon_lock(&dir).unwrap_err().contains("src/t.svg"));
         std::fs::write(dir.join("src/t.svg"), b"<svg/>").unwrap();
         std::fs::write(dir.join("x.y.t.ico"), b"stray").unwrap();
-        assert!(check_icon_lock(&dir).unwrap_err().contains("x.y.t.ico: not in"));
+        assert!(
+            check_icon_lock(&dir)
+                .unwrap_err()
+                .contains("x.y.t.ico: not in")
+        );
     }
 }

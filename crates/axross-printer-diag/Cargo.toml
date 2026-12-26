@@ -8,9 +8,6 @@ rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
 
-[lib]
-path = "src/diag.rs"
-
 [dependencies]
 log.workspace = true
 

@@ -1,6 +1,6 @@
 # axross-printer: design
 
-Status: 2026-12-26. Research and design (phase 1). No product code yet. Local repo, no GitHub, no push.
+Status: 2026-12-26. Design (phase 1) and the 0.1.0 implementation (phase 2: see section 12). Local repo, no GitHub, no push.
 
 axross-printer prints **directly to the printer**, without CUPS and without the Windows spooler. Linux, macOS, Windows. Network and USB. CLI and egui GUI, with the printer functions (status, supplies, jobs, cancel, identify) built in.
 
@@ -221,7 +221,7 @@ Raw 9100/LPD/USB without IPP (no negotiation channel): language comes from, in o
 - Default and only mode: print and read-only status (`INFO ID|STATUS|CONFIG|PAGECOUNT|MEMORY|SUPPLIES`, `USTATUS`, `INQUIRE` of a fixed allow-list of variables). The PJL writer is a typed builder with an allow-list of statements; free-form PJL cannot be constructed from user input.
 - Never sent: `FSDOWNLOAD`, `FSUPLOAD`, `FSDIRLIST`, `FSQUERY`, `FSDELETE`, `FSMKDIR`, `FSINIT`, `DEFAULT`, `SET` of anything not in the job allow-list (`COPIES`, `DUPLEX`, `BINDING`, `PAPER`, `ORIENTATION`, `RENDERMODE`, `QTY`, `RESOLUTION`, `OUTBIN`, `MEDIASOURCE`, `JOBNAME` via `JOB NAME`), `INITIALIZE`, `RESET`, `PASSWORD`, `DMCMD`, `OPMSG`, `STMSG`, `HOLD`/`PIN` (job storage, later, maybe), firmware or NVRAM changes. These are the primitives used against printers (the PRET toolkit lists them).
 - **Passthrough files** (the user prints a ready `.ps`/`.pcl`/`.prn`): scanned before sending; PJL lines other than the allow-list, an embedded UEL followed by PJL, and PostScript calls that write to the printer's disk or change the system parameters (`setsystemparams`, `setdevparams`, `exitserver`, `startjob` with password, `file` write access) are refused unless `--allow-printer-control` is given (a clearly labelled, off-by-default CLI flag; not in the GUI). This covers the "user prints a downloaded file that contains an attack" case.
-- A future "expert mode" (write commands, the file system, settings) is **not** built; it needs your decision (open question 6).
+- A future "expert mode" (write commands, the file system, settings) is **not** built. **[default assumed 2026-12-26: no PJL expert mode]**
 
 ### 5.5 Privacy
 
@@ -342,3 +342,20 @@ axross-printer gui [--foreground]
 10. **Hosting and release scope**: the same channels as the other Rust tools (GitHub signed release, crates.io, distro packages) when the time comes, and a PDF-only 0.1.0 (IPP + 9100, PWG/URF, CLI first) before the GUI?
 11. **Test tools**: OK to build CUPS `ippeveprinter`/`ipptool` and ippsample from source in CI as test oracles (Apache-2.0, not linked, not shipped)?
 12. **Logo and name**: `axross-printer` fine; any preference for the logo motif in the family (the GUI icon work follows the preview-first rule)?
+
+## 12. Decisions and defaults (2026-12-26), and what 0.1.0 is
+
+User answers (project notes 2026-12-26): test printers exist for later hardware checks (network IPP/AirPrint, network raw 9100/PJL, USB); `mdns-sd` and `nusb` are pinned to the newest release at least 14 days old (**mdns-sd 0.22.1**, 2026-12-02, and **nusb 0.2.9**, 2026-10-24; today's 0.23.1 and 0.2.10 are younger; `pdf-writer` is 0.15.0 for the same reason); plain `ipp://` only as a per-printer opt-in with a warning, `ipps://` with TOFU pinning by default; 0.1.0 has the CLI **and** the GUI together.
+
+Defaults assumed where the questions were not answered (each marked **[default assumed]** above):
+- own verbs only, no `lp`/`lpr` aliases (open question 2);
+- no PJL expert mode, ever in P0-P2 (open question 6);
+- printer-control content in user-supplied PS/PCL is refused unless `--allow-printer-control` (open question 8);
+- hayro alone for PDF in 0.1.0, no pdfium feature (open question 4).
+
+What 0.1.0 contains compared with the plan of section 9:
+- All of P0, plus from P1: LPD, PCL XL, PCL 5 (monochrome), PostScript level 2, USB (Linux lp and nusb, Windows usbprint, macOS nusb), SNMP status, the GUI.
+- Left out: IPP-USB, Digest auth, the quirks table (`--format` and the profile cover it for now), WSD, SMB, banded rendering (pages are rendered whole under a pixel budget, one page at a time), SVG/TIFF/WebP/GIF input, pdfium, SNMPv3, OS-roots trust mode.
+- Resolved open questions: 1 (printers: yes, later), 5 (crates: yes, aged pins), 7 (Windows USB: `usbprint`), 9 (plain ipp: per-printer opt-in), 10 (CLI and GUI together), 11 (CUPS/ippsample as CI test tools, not built in the sandbox).
+- The protocol constants the design marked **[verify]**: PWG Raster and URF were checked against CUPS' `cups/raster-stream.c` and its reference files (byte-exact); PCL XL tags against the PCLParaphernalia tables; RFC 8010/8011/1179/3805 and the USB printer class were **not** re-read (the hosts were not reachable): IPP, LPD and USB follow the specs as known, the Printer-MIB OIDs and the interpreter family numbers are still **[verify]**.
+- Differences from the plan, by design: the `diag` and `desktop-entry` kit files live in two tiny crates (`axross-printer-diag`, `axross-printer-desktop`) whose `lib` path is the byte-identical copy (kit.lock); the testkit's fake servers are a crate that is never shipped; encoders take a page iterator so memory stays at one page.

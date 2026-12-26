@@ -176,10 +176,15 @@ pub fn init(cfg: Config) -> Option<PathBuf> {
 
     let log = if cfg.logger {
         let (tx, rx) = mpsc::sync_channel(QUEUE);
-        let file = RotatingFile::new(dir.join(format!("{}.log", cfg.tool)), LOG_FILE_MAX, LOG_FILES);
+        let file = RotatingFile::new(
+            dir.join(format!("{}.log", cfg.tool)),
+            LOG_FILE_MAX,
+            LOG_FILES,
+        );
         let echo = cfg.stderr || cfg.debug;
-        let spawned =
-            std::thread::Builder::new().name("diag-log".into()).spawn(move || write_log(rx, file, echo, home_dir()));
+        let spawned = std::thread::Builder::new()
+            .name("diag-log".into())
+            .spawn(move || write_log(rx, file, echo, home_dir()));
         match spawned {
             Ok(_) => Some(tx),
             Err(_) => None,
@@ -217,10 +222,18 @@ pub fn init(cfg: Config) -> Option<PathBuf> {
         return None;
     }
     if let Some(tx) = log {
-        let logger = Logger { tx, own: cfg.targets.clone(), debug: cfg.debug };
+        let logger = Logger {
+            tx,
+            own: cfg.targets.clone(),
+            debug: cfg.debug,
+        };
         // (a leaked box: set_boxed_logger needs log's "std" feature)
         if log::set_logger(Box::leak(Box::new(logger))).is_ok() {
-            log::set_max_level(if cfg.debug { log::LevelFilter::Debug } else { log::LevelFilter::Info });
+            log::set_max_level(if cfg.debug {
+                log::LevelFilter::Debug
+            } else {
+                log::LevelFilter::Info
+            });
         }
     }
     write_header(trigger.is_some());
@@ -231,7 +244,9 @@ pub fn init(cfg: Config) -> Option<PathBuf> {
         exit::start(st);
     }
     let on_demand = trigger.is_some();
-    let _ = std::thread::Builder::new().name("diag".into()).spawn(move || diag_thread(stall_after));
+    let _ = std::thread::Builder::new()
+        .name("diag".into())
+        .spawn(move || diag_thread(stall_after));
     log::info!(
         target: "diag",
         "{} {} started, pid {}; log folder {}; stall watchdog {}",
@@ -334,7 +349,11 @@ fn now_ms() -> u64 {
 /// `$XDG_STATE_HOME/<tool>/logs` (`~/.local/state/<tool>/logs`), macOS
 /// `~/Library/Logs/<tool>`, Windows `%LOCALAPPDATA%\<tool>\logs`.
 pub fn default_dir(tool: &str) -> Option<PathBuf> {
-    dir_for(tool, std::env::consts::OS, |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
+    dir_for(tool, std::env::consts::OS, |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    })
 }
 
 fn dir_for(tool: &str, os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
@@ -361,11 +380,18 @@ fn scrub(text: &str) -> String {
 }
 
 fn scrub_with(text: &str, home: Option<&str>) -> String {
-    let Some(home) = home.map(|h| h.trim_end_matches(['/', '\\'])).filter(|h| h.len() > 1) else {
+    let Some(home) = home
+        .map(|h| h.trim_end_matches(['/', '\\']))
+        .filter(|h| h.len() > 1)
+    else {
         return text.to_string();
     };
     let out = text.replace(home, "~");
-    if home.contains('\\') { out.replace(&home.replace('\\', "/"), "~") } else { out }
+    if home.contains('\\') {
+        out.replace(&home.replace('\\', "/"), "~")
+    } else {
+        out
+    }
 }
 
 fn refused(why: &str) -> std::io::Error {
@@ -429,7 +455,8 @@ fn open_private_as(path: &Path, read: bool) -> std::io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         // (O_NONBLOCK: a FIFO put at the path never blocks the open - it
         // fails, or is refused below as no plain file; cleared again after)
-        o.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        o.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -509,7 +536,11 @@ fn lock_file(path: &Path) -> Option<File> {
     s.push(".lock");
     let f = open_private_as(Path::new(&s), true).ok()?;
     let gui = GUI_TID.load(Ordering::Relaxed);
-    let wait = if gui != 0 && gui == os_tid() { Duration::ZERO } else { LOCK_WAIT };
+    let wait = if gui != 0 && gui == os_tid() {
+        Duration::ZERO
+    } else {
+        LOCK_WAIT
+    };
     let started = Instant::now();
     loop {
         match f.try_lock() {
@@ -568,8 +599,16 @@ fn timestamp(t: SystemTime, millis: bool) -> String {
     let (y, mo, da, h, mi, s) = civil(secs + off);
     let sign = if off < 0 { '-' } else { '+' };
     let a = off.unsigned_abs();
-    let ms = if millis { format!(".{:03}", d.subsec_millis()) } else { String::new() };
-    format!("{y:04}-{mo:02}-{da:02} {h:02}:{mi:02}:{s:02}{ms} {sign}{:02}{:02}", a / 3600, a % 3600 / 60)
+    let ms = if millis {
+        format!(".{:03}", d.subsec_millis())
+    } else {
+        String::new()
+    };
+    format!(
+        "{y:04}-{mo:02}-{da:02} {h:02}:{mi:02}:{s:02}{ms} {sign}{:02}{:02}",
+        a / 3600,
+        a % 3600 / 60
+    )
 }
 
 /// Seconds since 1970 -> (year, month, day, hour, minute, second), UTC.
@@ -586,7 +625,14 @@ fn civil(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, m, d, (rem / 3600) as u32, (rem % 3600 / 60) as u32, (rem % 60) as u32)
+    (
+        y,
+        m,
+        d,
+        (rem / 3600) as u32,
+        (rem % 3600 / 60) as u32,
+        (rem % 60) as u32,
+    )
 }
 
 #[cfg(unix)]
@@ -595,7 +641,11 @@ fn utc_offset(secs: i64) -> i64 {
     // SAFETY: localtime_r writes only into `tm`.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&t, &mut tm).is_null() { 0 } else { tm.tm_gmtoff as i64 }
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            0
+        } else {
+            tm.tm_gmtoff as i64
+        }
     }
 }
 
@@ -634,7 +684,9 @@ struct Logger {
 fn level_allowed(level: log::Level, target: &str, own: &[&str], debug: bool) -> bool {
     let mine = target == "diag"
         || own.is_empty()
-        || own.iter().any(|o| target == *o || (target.starts_with(o) && target[o.len()..].starts_with("::")));
+        || own.iter().any(|o| {
+            target == *o || (target.starts_with(o) && target[o.len()..].starts_with("::"))
+        });
     let limit = match (mine, debug) {
         (true, true) => log::Level::Debug,
         (true, false) | (false, true) => log::Level::Info,
@@ -656,7 +708,11 @@ impl log::Log for Logger {
         let _ = write!(line, "{:<5} {}: {}", r.level(), r.target(), r.args());
         cut(&mut line, LINE_MAX);
         line.push('\n');
-        if self.tx.try_send(Msg::Line(SystemTime::now(), line)).is_err() {
+        if self
+            .tx
+            .try_send(Msg::Line(SystemTime::now(), line))
+            .is_err()
+        {
             DROPPED.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -686,7 +742,9 @@ fn write_log(rx: Receiver<Msg>, mut file: RotatingFile, mut echo: bool, home: Op
                 let stamp = timestamp(t, true);
                 let dropped = DROPPED.swap(0, Ordering::Relaxed);
                 if dropped > 0 {
-                    file.write(&format!("{stamp} WARN  diag: {dropped} log lines dropped (the queue was full)\n"));
+                    file.write(&format!(
+                        "{stamp} WARN  diag: {dropped} log lines dropped (the queue was full)\n"
+                    ));
                 }
                 // (the home folder as `~`, in every crate's lines)
                 let full = scrub_with(&format!("{stamp} {line}"), home.as_deref());
@@ -716,7 +774,12 @@ struct RotatingFile {
 
 impl RotatingFile {
     fn new(path: PathBuf, max: u64, keep: usize) -> RotatingFile {
-        let mut r = RotatingFile { path, max, keep, file: None };
+        let mut r = RotatingFile {
+            path,
+            max,
+            keep,
+            file: None,
+        };
         r.open();
         r
     }
@@ -737,7 +800,10 @@ impl RotatingFile {
     }
 
     fn size(&self) -> u64 {
-        self.file.as_ref().and_then(|f| f.metadata().ok()).map_or(0, |m| m.len())
+        self.file
+            .as_ref()
+            .and_then(|f| f.metadata().ok())
+            .map_or(0, |m| m.len())
     }
 
     /// Appends `text`; rotates first when the file at the path (whoever
@@ -789,7 +855,12 @@ fn append_capped(path: &Path, text: &str, max: u64) {
 /// not with an entry without it). Returns (the write worked, the header went
 /// in with it).
 // gui-worker: as append_capped
-fn append_capped_with(path: &Path, text: &str, max: u64, header: Option<(&str, bool)>) -> (bool, bool) {
+fn append_capped_with(
+    path: &Path,
+    text: &str,
+    max: u64,
+    header: Option<(&str, bool)>,
+) -> (bool, bool) {
     let lock = lock_file(path);
     let mut due = header.is_some_and(|(_, written)| !written);
     if fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() > max) {
@@ -827,7 +898,12 @@ fn append_crash(text: &str) {
     };
     let header = lock(&CRASH_HEADER).clone();
     let written = HEADER_DONE.load(Ordering::Acquire);
-    let (_, with_header) = append_capped_with(&st.crash, text, CRASH_FILE_MAX, header.as_deref().map(|h| (h, written)));
+    let (_, with_header) = append_capped_with(
+        &st.crash,
+        text,
+        CRASH_FILE_MAX,
+        header.as_deref().map(|h| (h, written)),
+    );
     if with_header {
         HEADER_DONE.store(true, Ordering::Release);
     }
@@ -902,12 +978,20 @@ fn write_panic(info: &std::panic::PanicHookInfo<'_>) {
         .map(|l| format!("{}:{}:{}", scrub(l.file()), l.line(), l.column()))
         .unwrap_or_else(|| "unknown".into());
     let _ = writeln!(out, "at {place}");
-    let _ = writeln!(out, "message: {}", payload_text(info.payload(), st.panic_text, st.home.as_deref()));
+    let _ = writeln!(
+        out,
+        "message: {}",
+        payload_text(info.payload(), st.panic_text, st.home.as_deref())
+    );
     if let Some(line) = mine().and_then(|c| phases_line(&c.snapshot(), now_ms())) {
         let _ = writeln!(out, "{line}");
     }
     let bt = std::backtrace::Backtrace::force_capture().to_string();
-    let raw = if bt.lines().any(|l| l.contains("::")) { Vec::new() } else { platform::capture_here() };
+    let raw = if bt.lines().any(|l| l.contains("::")) {
+        Vec::new()
+    } else {
+        platform::capture_here()
+    };
     out.push_str("backtrace:\n");
     out.push_str(&scrub(&bt));
     if !out.ends_with('\n') {
@@ -984,7 +1068,8 @@ impl Crumbs {
             let (lo, hi) = platform::stack_bounds();
             self.stack_lo.store(lo, Ordering::Relaxed);
             self.stack_hi.store(hi, Ordering::Relaxed);
-            self.started.store(platform::thread_start(self.tid), Ordering::Relaxed);
+            self.started
+                .store(platform::thread_start(self.tid), Ordering::Relaxed);
             self.ours.store(true, Ordering::Release);
         }
     }
@@ -1040,13 +1125,21 @@ impl Crumbs {
                 .map(|&(p, l, t)| {
                     // SAFETY: a consistent snapshot (the sequence did not move)
                     // of a pointer and length taken from a &'static str.
-                    let s = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(p as *const u8, l)) };
+                    let s = unsafe {
+                        std::str::from_utf8_unchecked(std::slice::from_raw_parts(p as *const u8, l))
+                    };
                     (s, t)
                 })
                 .collect();
-            return Snapshot { phases, deeper: depth - n };
+            return Snapshot {
+                phases,
+                deeper: depth - n,
+            };
         }
-        Snapshot { phases: Vec::new(), deeper: 0 }
+        Snapshot {
+            phases: Vec::new(),
+            deeper: 0,
+        }
     }
 }
 
@@ -1078,7 +1171,11 @@ fn mine() -> Option<Arc<Crumbs>> {
 }
 
 fn registry() -> HashMap<u64, Arc<Crumbs>> {
-    lock(&REGISTRY).iter().filter_map(Weak::upgrade).map(|c| (c.tid, c)).collect()
+    lock(&REGISTRY)
+        .iter()
+        .filter_map(Weak::upgrade)
+        .map(|c| (c.tid, c))
+        .collect()
 }
 
 /// A breadcrumb, shown in every dump while it lives.
@@ -1091,7 +1188,9 @@ pub struct Phase {
 /// guard drops: every dump shows it. A few atomic stores.
 pub fn phase(name: &'static str) -> Phase {
     let _ = MINE.try_with(|c| c.0.push(name));
-    Phase { _not_send: PhantomData }
+    Phase {
+        _not_send: PhantomData,
+    }
 }
 
 /// [`phase`] without a guard (a library's own guard calls the pair).
@@ -1113,8 +1212,16 @@ impl Drop for Phase {
 fn phases_line(s: &Snapshot, now: u64) -> Option<String> {
     let (_, since) = s.phases.last()?;
     let names: Vec<&str> = s.phases.iter().map(|(n, _)| *n).collect();
-    let deeper = if s.deeper > 0 { format!(" (+{} deeper)", s.deeper) } else { String::new() };
-    Some(format!("    phases: {}{deeper} ({:.1} s)", names.join(" > "), now.saturating_sub(*since) as f64 / 1000.0))
+    let deeper = if s.deeper > 0 {
+        format!(" (+{} deeper)", s.deeper)
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "    phases: {}{deeper} ({:.1} s)",
+        names.join(" > "),
+        now.saturating_sub(*since) as f64 / 1000.0
+    ))
 }
 
 // ---------------------------------------------------------------- frames, watchdog
@@ -1149,7 +1256,9 @@ pub fn heartbeat() -> Frame {
     LAST_BEGIN.store(now_ms(), Ordering::Relaxed);
     FRAME_DEPTH.fetch_add(1, Ordering::Release);
     FRAMES_BEGUN.fetch_add(1, Ordering::Release);
-    Frame { _phase: phase("frame") }
+    Frame {
+        _phase: phase("frame"),
+    }
 }
 
 /// Marks the calling thread as one of the tool's own: a dump lists it with
@@ -1230,7 +1339,11 @@ impl Gui {
             last_begin: LAST_BEGIN.load(Ordering::Relaxed),
             last_end: LAST_END.load(Ordering::Relaxed),
             waker,
-            parked: if probe { platform::waits_for_events(GUI_TID.load(Ordering::Relaxed)) } else { None },
+            parked: if probe {
+                platform::waits_for_events(GUI_TID.load(Ordering::Relaxed))
+            } else {
+                None
+            },
         }
     }
 }
@@ -1327,7 +1440,10 @@ impl Watch {
         }
         // (more frames since the last request than a request brings -
         // input, an animation: in use again)
-        if self.asked.is_none_or(|a| g.begun.saturating_sub(a) > OWN_FRAMES) {
+        if self
+            .asked
+            .is_none_or(|a| g.begun.saturating_sub(a) > OWN_FRAMES)
+        {
             self.every = self.limit;
         }
         if g.depth > 0 {
@@ -1335,7 +1451,11 @@ impl Watch {
             self.busy = 0;
             let open = g.now.saturating_sub(begin);
             if open >= self.limit {
-                return self.stall(g, begin, format!("a frame has been running for {:.1} s", open as f64 / 1000.0));
+                return self.stall(
+                    g,
+                    begin,
+                    format!("a frame has been running for {:.1} s", open as f64 / 1000.0),
+                );
             }
             return Act::Nothing;
         }
@@ -1348,7 +1468,10 @@ impl Watch {
                 return self.stall(
                     g,
                     end,
-                    format!("no frame for {:.1} s, one asked for was not drawn", quiet as f64 / 1000.0),
+                    format!(
+                        "no frame for {:.1} s, one asked for was not drawn",
+                        quiet as f64 / 1000.0
+                    ),
                 );
             }
             return Act::Nothing;
@@ -1380,7 +1503,9 @@ impl Watch {
         self.stalled = Some((since, g.ended));
         self.ping = None;
         let every = STALL_DUMP_EVERY.as_millis() as u64;
-        let dump = self.last_dump.is_none_or(|t| g.now.saturating_sub(t) >= every);
+        let dump = self
+            .last_dump
+            .is_none_or(|t| g.now.saturating_sub(t) >= every);
         if dump {
             self.last_dump = Some(g.now);
         }
@@ -1570,8 +1695,16 @@ fn dump(reason: &str, scope: Scope) {
             Some(c) if !c.name.is_empty() => c.name.as_str(),
             _ => t.name.as_str(),
         };
-        let mark = if gui != 0 && t.id == gui { " [GUI]" } else { "" };
-        let state = if t.state.is_empty() { String::new() } else { format!(" {}", t.state) };
+        let mark = if gui != 0 && t.id == gui {
+            " [GUI]"
+        } else {
+            ""
+        };
+        let state = if t.state.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", t.state)
+        };
         let _ = writeln!(out, "--- thread {} \"{name}\"{mark}{state}", t.id);
         if let Some(line) = c.and_then(|c| phases_line(&c.snapshot(), now)) {
             let _ = writeln!(out, "{line}");
@@ -1591,7 +1724,11 @@ fn dump(reason: &str, scope: Scope) {
 
 fn write_frames(out: &mut String, frames: &[usize], mods: &platform::Mods) {
     for (i, ip) in frames.iter().enumerate() {
-        let _ = writeln!(out, "    #{i:<2} {ip:#018x} {}", platform::describe(mods, *ip, i > 0));
+        let _ = writeln!(
+            out,
+            "    #{i:<2} {ip:#018x} {}",
+            platform::describe(mods, *ip, i > 0)
+        );
     }
 }
 
@@ -1676,7 +1813,10 @@ mod exit {
         if let Ok(rd) = fs::read_dir(&st.dir) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                let Some(old) = name.strip_prefix(MARKER_PREFIX).and_then(|n| n.parse::<u32>().ok()) else {
+                let Some(old) = name
+                    .strip_prefix(MARKER_PREFIX)
+                    .and_then(|n| n.parse::<u32>().ok())
+                else {
                     continue;
                 };
                 if old == pid || stale.len() >= 8 {
@@ -1707,7 +1847,11 @@ mod exit {
             }
         }
         for (old, version, started) in &stale {
-            let started = if started.is_empty() { "at an unknown time" } else { started };
+            let started = if started.is_empty() {
+                "at an unknown time"
+            } else {
+                started
+            };
             let text = format!(
                 "=== {} {}: the previous run (pid {old}, {version}, started {started}) ended without a clean exit (killed or crashed) ===\n\
                  No \"exited normally\" line and no marker removal: the process was killed (the out-of-memory killer, kill -9, a power loss) or died in a way no handler saw.\n\
@@ -1737,7 +1881,8 @@ mod exit {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
-                o.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+                o.mode(0o600)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
             }
             match o.open(&path) {
                 Ok(mut f) => {
@@ -1821,7 +1966,10 @@ mod exit {
             // a line in the log (this thread, its code addresses), not an
             // entry in crash.log - a tool that does not call mark_exit would
             // fill the file at every normal end
-            let name = std::thread::current().name().unwrap_or("unnamed").to_string();
+            let name = std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_string();
             let raw = platform::capture_here();
             let mods = platform::modules();
             let mut at = String::new();
@@ -1852,7 +2000,12 @@ mod exit {
         {
             let s = fs::read_to_string("/proc/self/status").ok()?;
             let get = |k: &str| -> Option<u64> {
-                s.lines().find_map(|l| l.strip_prefix(k))?.split_whitespace().next()?.parse().ok()
+                s.lines()
+                    .find_map(|l| l.strip_prefix(k))?
+                    .split_whitespace()
+                    .next()?
+                    .parse()
+                    .ok()
             };
             Some((get("VmRSS:")?, get("VmHWM:").unwrap_or(0)))
         }
@@ -1875,7 +2028,11 @@ mod exit {
 
     impl Beat {
         pub fn new(every: Duration) -> Beat {
-            Beat { every, last: Instant::now(), base: 0 }
+            Beat {
+                every,
+                last: Instant::now(),
+                base: 0,
+            }
         }
 
         /// Once per period: the line at debug level, at info when the
@@ -1939,7 +2096,14 @@ mod fatal {
     use std::mem::MaybeUninit;
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
-    const SIGS: [c_int; 6] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGABRT, libc::SIGSYS];
+    const SIGS: [c_int; 6] = [
+        libc::SIGSEGV,
+        libc::SIGBUS,
+        libc::SIGILL,
+        libc::SIGFPE,
+        libc::SIGABRT,
+        libc::SIGSYS,
+    ];
     const OUT: usize = 64 * 1024;
     const MAPS: usize = 48 * 1024;
     const CHUNK: usize = 8 * 1024;
@@ -2053,11 +2217,13 @@ mod fatal {
                     continue;
                 }
                 let mut sa: libc::sigaction = std::mem::zeroed();
-                sa.sa_sigaction = on_fatal as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize;
+                sa.sa_sigaction =
+                    on_fatal as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize;
                 // (no other signal runs inside, our own SIGUSR1/2 included;
                 // SA_RESETHAND: a second fault in here, or the re-raise, takes
                 // the default action)
-                sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESETHAND | libc::SA_NODEFER;
+                sa.sa_flags =
+                    libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESETHAND | libc::SA_NODEFER;
                 libc::sigfillset(&mut sa.sa_mask);
                 libc::sigaction(*sig, &sa, std::ptr::null_mut());
             }
@@ -2072,7 +2238,9 @@ mod fatal {
         // mapping is never freed (the thread may use it until it ends).
         unsafe {
             let mut cur: libc::stack_t = std::mem::zeroed();
-            if libc::sigaltstack(std::ptr::null(), &mut cur) != 0 || cur.ss_flags & libc::SS_DISABLE == 0 {
+            if libc::sigaltstack(std::ptr::null(), &mut cur) != 0
+                || cur.ss_flags & libc::SS_DISABLE == 0
+            {
                 return;
             }
             let min = libc::getauxval(libc::AT_MINSIGSTKSZ) as usize;
@@ -2091,7 +2259,11 @@ mod fatal {
             }
             // (the lowest page: a guard against an overflow of the handler)
             libc::mprotect(base, page, libc::PROT_NONE);
-            let st = libc::stack_t { ss_sp: (base as *mut u8).add(page) as *mut c_void, ss_flags: 0, ss_size: size };
+            let st = libc::stack_t {
+                ss_sp: (base as *mut u8).add(page) as *mut c_void,
+                ss_flags: 0,
+                ss_size: size,
+            };
             libc::sigaltstack(&st, std::ptr::null_mut());
         }
     }
@@ -2236,7 +2408,10 @@ mod fatal {
         let all = unsafe { std::slice::from_raw_parts(MAPSBUF.ptr(), n) };
         let mut at = 0;
         while at < all.len() {
-            let end = all[at..].iter().position(|c| *c == b'\n').map_or(all.len(), |p| at + p + 1);
+            let end = all[at..]
+                .iter()
+                .position(|c| *c == b'\n')
+                .map_or(all.len(), |p| at + p + 1);
             if !f(&all[at..end]) {
                 return;
             }
@@ -2251,7 +2426,10 @@ mod fatal {
         // SAFETY: open/read/close on a path of ours, into the static
         // buffers this handler owns.
         unsafe {
-            let fd = libc::open(c"/proc/self/maps".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
+            let fd = libc::open(
+                c"/proc/self/maps".as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC,
+            );
             if fd < 0 {
                 return;
             }
@@ -2324,7 +2502,10 @@ mod fatal {
                 && addr < e
             {
                 let path = &l[a..b];
-                let base = path.iter().rposition(|c| *c == b'/').map_or(path, |p| &path[p + 1..]);
+                let base = path
+                    .iter()
+                    .rposition(|c| *c == b'/')
+                    .map_or(path, |p| &path[p + 1..]);
                 if base.is_empty() {
                     o.s("[anonymous]");
                 } else {
@@ -2352,10 +2533,18 @@ mod fatal {
         if NO_VM.load(Ordering::Relaxed) || len == 0 {
             return 0;
         }
-        let local = libc::iovec { iov_base: dst as *mut c_void, iov_len: len };
-        let remote = libc::iovec { iov_base: addr as *mut c_void, iov_len: len };
+        let local = libc::iovec {
+            iov_base: dst as *mut c_void,
+            iov_len: len,
+        };
+        let remote = libc::iovec {
+            iov_base: addr as *mut c_void,
+            iov_len: len,
+        };
         // SAFETY: the kernel copies into dst (len bytes) or fails.
-        let n = unsafe { libc::process_vm_readv(PID.load(Ordering::Relaxed), &local, 1, &remote, 1, 0) };
+        let n = unsafe {
+            libc::process_vm_readv(PID.load(Ordering::Relaxed), &local, 1, &remote, 1, 0)
+        };
         if n < 0 {
             let e = std::io::Error::last_os_error().raw_os_error();
             if e != Some(libc::EFAULT) && e != Some(libc::ESRCH) {
@@ -2419,7 +2608,12 @@ mod fatal {
         unsafe {
             let fd = libc::open(
                 PATH_BUF.ptr() as *const libc::c_char,
-                libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                libc::O_WRONLY
+                    | libc::O_APPEND
+                    | libc::O_CREAT
+                    | libc::O_NOFOLLOW
+                    | libc::O_CLOEXEC
+                    | libc::O_NONBLOCK,
                 0o600,
             );
             if fd < 0 {
@@ -2443,7 +2637,11 @@ mod fatal {
         // SAFETY: poll/write on descriptor 2; sigtimedwait drains the pending
         // SIGPIPE of this very write.
         unsafe {
-            let mut p = libc::pollfd { fd: 2, events: libc::POLLOUT, revents: 0 };
+            let mut p = libc::pollfd {
+                fd: 2,
+                events: libc::POLLOUT,
+                revents: 0,
+            };
             if libc::poll(&mut p, 1, 0) != 1 || p.revents & libc::POLLOUT == 0 {
                 return;
             }
@@ -2452,7 +2650,10 @@ mod fatal {
                 let mut set: libc::sigset_t = std::mem::zeroed();
                 libc::sigemptyset(&mut set);
                 libc::sigaddset(&mut set, libc::SIGPIPE);
-                let zero = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+                let zero = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
                 libc::sigtimedwait(&set, std::ptr::null_mut(), &zero);
             }
         }
@@ -2529,7 +2730,10 @@ mod fatal {
             Err(_) => {
                 // another thread died first and is writing: no interleaving,
                 // and its re-raise ends the process
-                let ts = libc::timespec { tv_sec: 3, tv_nsec: 0 };
+                let ts = libc::timespec {
+                    tv_sec: 3,
+                    tv_nsec: 0,
+                };
                 // SAFETY: nanosleep and _exit are async-signal-safe.
                 unsafe {
                     libc::nanosleep(&ts, std::ptr::null_mut());
@@ -2546,10 +2750,12 @@ mod fatal {
             unsafe {
                 let old = (*OLD[i].0.get()).assume_init_ref();
                 let h = old.sa_sigaction;
-                let me = on_fatal as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize;
+                let me =
+                    on_fatal as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize;
                 if h != libc::SIG_DFL && h != libc::SIG_IGN && h != me {
                     if old.sa_flags & libc::SA_SIGINFO != 0 {
-                        let f: extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) = std::mem::transmute(h);
+                        let f: extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) =
+                            std::mem::transmute(h);
                         f(sig, info, uc);
                     } else {
                         let f: extern "C" fn(c_int) = std::mem::transmute(h);
@@ -2563,7 +2769,12 @@ mod fatal {
             // now at its default action (it waits, blocked, for the return)
             // SAFETY: tgkill on our own thread.
             unsafe {
-                libc::syscall(libc::SYS_tgkill, PID.load(Ordering::Relaxed), tid as libc::pid_t, sig);
+                libc::syscall(
+                    libc::SYS_tgkill,
+                    PID.load(Ordering::Relaxed),
+                    tid as libc::pid_t,
+                    sig,
+                );
             }
         }
         // (a fault returns to its instruction, which faults again, now with
@@ -2591,12 +2802,17 @@ mod fatal {
         if due {
             // SAFETY: the header's bytes, set at start.
             o.bytes(unsafe {
-                std::slice::from_raw_parts(FILE_HEADER.ptr(), FILE_HEADER_LEN.load(Ordering::Acquire).min(2047))
+                std::slice::from_raw_parts(
+                    FILE_HEADER.ptr(),
+                    FILE_HEADER_LEN.load(Ordering::Acquire).min(2047),
+                )
             });
         }
         let sum_from = o.len;
         // SAFETY: the head, set at start.
-        o.bytes(unsafe { std::slice::from_raw_parts(HEAD.ptr(), HEAD_LEN.load(Ordering::Acquire).min(511)) });
+        o.bytes(unsafe {
+            std::slice::from_raw_parts(HEAD.ptr(), HEAD_LEN.load(Ordering::Acquire).min(511))
+        });
         o.s("signal: ");
         o.s(sig_name(sig));
         o.s(" (");
@@ -2612,7 +2828,10 @@ mod fatal {
         }
         o.s("\n");
         // the time (UTC: no zone database in a handler)
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: clock_gettime into a local.
         unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts) };
         let (y, mo, d, h, mi, s) = super::civil(ts.tv_sec);
@@ -2631,7 +2850,15 @@ mod fatal {
         o.s(" UTC, thread \"");
         let mut name = [0u8; 17];
         // SAFETY: PR_GET_NAME writes at most 16 bytes.
-        unsafe { libc::prctl(libc::PR_GET_NAME, name.as_mut_ptr() as libc::c_ulong, 0, 0, 0) };
+        unsafe {
+            libc::prctl(
+                libc::PR_GET_NAME,
+                name.as_mut_ptr() as libc::c_ulong,
+                0,
+                0,
+                0,
+            )
+        };
         let n = name.iter().position(|c| *c == 0).unwrap_or(16);
         o.bytes(&name[..n]);
         o.s("\" (tid ");
@@ -2660,13 +2887,17 @@ mod fatal {
             super::HEADER_DONE.store(true, Ordering::Release);
         }
         // SAFETY: as above.
-        note_stderr(unsafe { std::slice::from_raw_parts(OUTBUF.ptr().add(sum_from), sum_to - sum_from) });
+        note_stderr(unsafe {
+            std::slice::from_raw_parts(OUTBUF.ptr().add(sum_from), sum_to - sum_from)
+        });
 
         // the frames: the pc, the frame-pointer chain, and words of the
         // stack that point into code
         let mut o = Out::new(OUTBUF.ptr(), OUT);
         read_maps();
-        o.s("frames (address, file+offset in the file; `addr2line -f -C -e <unstripped build>`):\n");
+        o.s(
+            "frames (address, file+offset in the file; `addr2line -f -C -e <unstripped build>`):\n",
+        );
         let mut n = 0u32;
         let mut frame = |o: &mut Out, a: usize| {
             o.s("    #");
@@ -2794,7 +3025,11 @@ mod unix {
     /// The calling thread's own stack (not in a signal handler).
     pub fn capture_here() -> Vec<usize> {
         let mut buf = [0usize; super::MAX_FRAMES];
-        let mut w = Walk { buf: buf.as_mut_ptr(), cap: buf.len(), n: 0 };
+        let mut w = Walk {
+            buf: buf.as_mut_ptr(),
+            cap: buf.len(),
+            n: 0,
+        };
         // SAFETY: `trace` writes at most `cap` entries into `buf`.
         unsafe { _Unwind_Backtrace(trace, &mut w as *mut Walk as *mut c_void) };
         buf[..w.n].to_vec()
@@ -2811,7 +3046,12 @@ mod unix {
         unsafe {
             libc::__error()
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd"
+        )))]
         std::ptr::null_mut()
     }
 
@@ -2838,14 +3078,18 @@ mod unix {
         // SAFETY: sigaction with zeroed structs, reading the old one first.
         unsafe {
             let mut old: libc::sigaction = std::mem::zeroed();
-            if libc::sigaction(sig, std::ptr::null(), &mut old) != 0 || old.sa_sigaction != libc::SIG_DFL {
+            if libc::sigaction(sig, std::ptr::null(), &mut old) != 0
+                || old.sa_sigaction != libc::SIG_DFL
+            {
                 return false;
             }
             let mut sa: libc::sigaction = std::mem::zeroed();
             sa.sa_sigaction = handler;
             // (SA_ONSTACK: a thread near its stack's end takes the signal on
             // its alternate stack, std's, where it has one)
-            sa.sa_flags = (libc::SA_RESTART | libc::SA_ONSTACK | if siginfo { libc::SA_SIGINFO } else { 0 }) as _;
+            sa.sa_flags = (libc::SA_RESTART
+                | libc::SA_ONSTACK
+                | if siginfo { libc::SA_SIGINFO } else { 0 }) as _;
             libc::sigemptyset(&mut sa.sa_mask);
             libc::sigaction(sig, &sa, std::ptr::null_mut()) == 0
         }
@@ -2892,7 +3136,8 @@ mod unix {
         // SAFETY: reads the disposition only.
         let default = unsafe {
             let mut old: libc::sigaction = std::mem::zeroed();
-            libc::sigaction(libc::SIGUSR1, std::ptr::null(), &mut old) == 0 && old.sa_sigaction == libc::SIG_DFL
+            libc::sigaction(libc::SIGUSR1, std::ptr::null(), &mut old) == 0
+                && old.sa_sigaction == libc::SIG_DFL
         };
         if default {
             usr1_mask(libc::SIG_BLOCK);
@@ -2923,7 +3168,10 @@ mod unix {
             libc::sigaddset(&mut set, libc::SIGUSR1);
             libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old);
         }
-        let r = std::thread::Builder::new().name(name.into()).spawn(f).map(|_| ());
+        let r = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(f)
+            .map(|_| ());
         // SAFETY: the mask from before.
         unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut()) };
         r
@@ -2936,11 +3184,17 @@ mod unix {
         READ_FD.store(r, Ordering::Relaxed);
         WAKE_FD.store(w, Ordering::Relaxed);
         let handler = on_usr1 as extern "C" fn(c_int);
-        if install(libc::SIGUSR1, handler as usize, false) { Some(w as usize) } else { None }
+        if install(libc::SIGUSR1, handler as usize, false) {
+            Some(w as usize)
+        } else {
+            None
+        }
     }
 
     pub fn hint(_tool: &str, pid: u32) -> String {
-        format!("(hanging? kill -USR1 {pid} writes every thread here, with the stacks of the program's own)")
+        format!(
+            "(hanging? kill -USR1 {pid} writes every thread here, with the stacks of the program's own)"
+        )
     }
 
     /// Wakes the diag thread (a dump asked for by [`super::write_dump`]).
@@ -2960,7 +3214,11 @@ mod unix {
             std::thread::sleep(std::time::Duration::from_millis(ms));
             return false;
         }
-        let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        let mut p = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SIGUSR1 is unblocked only while the diag thread waits here: a
         // flood of it is one pending signal the rest of the time, never a
         // stream of interrupted sleeps (Linux: ppoll's mask, atomically;
@@ -2972,8 +3230,10 @@ mod unix {
                 let mut mask: libc::sigset_t = std::mem::zeroed();
                 libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &mut mask);
                 libc::sigdelset(&mut mask, libc::SIGUSR1);
-                let ts =
-                    libc::timespec { tv_sec: (ms / 1000) as libc::time_t, tv_nsec: ((ms % 1000) * 1_000_000) as _ };
+                let ts = libc::timespec {
+                    tv_sec: (ms / 1000) as libc::time_t,
+                    tv_nsec: ((ms % 1000) * 1_000_000) as _,
+                };
                 libc::ppoll(&mut p, 1, &ts, &mask)
             };
             #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -3007,11 +3267,20 @@ mod unix {
                 return "?".into();
             }
             let path = CStr::from_ptr(info.dli_fname).to_string_lossy();
-            let mut s = format!("{}+{:#x}", super::file_name(&path), ip.wrapping_sub(info.dli_fbase as usize));
+            let mut s = format!(
+                "{}+{:#x}",
+                super::file_name(&path),
+                ip.wrapping_sub(info.dli_fbase as usize)
+            );
             if !info.dli_sname.is_null() {
-                let mut sym = CStr::from_ptr(info.dli_sname).to_string_lossy().into_owned();
+                let mut sym = CStr::from_ptr(info.dli_sname)
+                    .to_string_lossy()
+                    .into_owned();
                 super::cut(&mut sym, 200);
-                s.push_str(&format!(" ({sym}+{:#x})", ip.wrapping_sub(info.dli_saddr as usize)));
+                s.push_str(&format!(
+                    " ({sym}+{:#x})",
+                    ip.wrapping_sub(info.dli_saddr as usize)
+                ));
             }
             s
         }
@@ -3039,7 +3308,8 @@ mod unix {
 #[cfg(target_os = "linux")]
 mod platform {
     pub use super::unix::{
-        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release, trigger as usr1_trigger, wait,
+        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release,
+        trigger as usr1_trigger, wait,
     };
     use super::unix::{errno_ptr, install};
     use super::{Crumbs, MAX_FRAMES, Scope, ThreadDump};
@@ -3084,7 +3354,10 @@ mod platform {
     // SAFETY: written only by the one handler that won REQUESTED ->
     // CAPTURING, read only by the diag thread after DONE.
     unsafe impl Sync for Slot {}
-    static SLOT: Slot = Slot { regs: UnsafeCell::new([0; NREGS + 1]), stack: UnsafeCell::new([0; WINDOW]) };
+    static SLOT: Slot = Slot {
+        regs: UnsafeCell::new([0; NREGS + 1]),
+        stack: UnsafeCell::new([0; WINDOW]),
+    };
 
     fn pack(tid: u64, generation: u64, state: u64) -> u64 {
         ((tid & 0xffff_ffff) << 32) | ((generation & 0x1fff_ffff) << 3) | state
@@ -3118,7 +3391,11 @@ mod platform {
             let mut size: libc::size_t = 0;
             let ok = libc::pthread_attr_getstack(&attr, &mut addr, &mut size) == 0;
             libc::pthread_attr_destroy(&mut attr);
-            if ok { (addr as usize, addr as usize + size) } else { (0, 0) }
+            if ok {
+                (addr as usize, addr as usize + size)
+            } else {
+                (0, 0)
+            }
         }
     }
 
@@ -3182,7 +3459,12 @@ mod platform {
         }
         #[cfg(target_arch = "aarch64")]
         {
-            (sp, regs[NREGS] as usize, regs[29] as usize, regs[30] as usize)
+            (
+                sp,
+                regs[NREGS] as usize,
+                regs[29] as usize,
+                regs[30] as usize,
+            )
         }
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         {
@@ -3202,7 +3484,10 @@ mod platform {
         let req = REQUEST.load(Ordering::Acquire);
         if req >> 32 == me && req & 7 == REQUESTED {
             let base = req & !7;
-            if REQUEST.compare_exchange(req, base | CAPTURING, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if REQUEST
+                .compare_exchange(req, base | CAPTURING, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
                 // SAFETY: the slot is ours (we won the request); the copy
                 // stays inside this thread's own stack ([sp, its top)) and
                 // inside the slot (at most WINDOW bytes).
@@ -3211,9 +3496,17 @@ mod platform {
                     let sp = context_regs(uc, regs);
                     let lo = REQ_LO.load(Ordering::Relaxed);
                     let hi = REQ_HI.load(Ordering::Relaxed);
-                    let len = if sp >= lo && sp < hi { (hi - sp).min(WINDOW) } else { 0 };
+                    let len = if sp >= lo && sp < hi {
+                        (hi - sp).min(WINDOW)
+                    } else {
+                        0
+                    };
                     if len > 0 {
-                        std::ptr::copy_nonoverlapping(sp as *const u8, SLOT.stack.get() as *mut u8, len);
+                        std::ptr::copy_nonoverlapping(
+                            sp as *const u8,
+                            SLOT.stack.get() as *mut u8,
+                            len,
+                        );
                     }
                     COPY_BASE.store(sp, Ordering::Relaxed);
                     COPY_LEN.store(len, Ordering::Relaxed);
@@ -3236,7 +3529,10 @@ mod platform {
     /// One of our threads' registers and stack copy: ask it, wait (a
     /// second), take the copy out, unwind it here.
     fn capture(tid: u64, c: &Crumbs, mods: &[Module]) -> Result<Vec<usize>, &'static str> {
-        let (lo, hi) = (c.stack_lo.load(Ordering::Relaxed), c.stack_hi.load(Ordering::Relaxed));
+        let (lo, hi) = (
+            c.stack_lo.load(Ordering::Relaxed),
+            c.stack_hi.load(Ordering::Relaxed),
+        );
         if !CAPTURE.load(Ordering::Relaxed) {
             return Err("SIGUSR2 is taken: no stacks");
         }
@@ -3246,7 +3542,9 @@ mod platform {
         let still_ours = unsafe {
             let mut old: libc::sigaction = std::mem::zeroed();
             libc::sigaction(SIG, std::ptr::null(), &mut old) == 0
-                && old.sa_sigaction == on_capture as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize
+                && old.sa_sigaction
+                    == on_capture as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void)
+                        as usize
         };
         if !still_ours {
             return Err("SIGUSR2 has another handler now: no stacks");
@@ -3261,12 +3559,14 @@ mod platform {
         REQUEST.store(asked, Ordering::Release);
         // (looked at once more right before the signal: a thread that ended
         // meanwhile is never signalled, its tid may be another's)
-        if !c.ours.load(Ordering::Acquire) || c.started.load(Ordering::Relaxed) != thread_start(tid) {
+        if !c.ours.load(Ordering::Acquire) || c.started.load(Ordering::Relaxed) != thread_start(tid)
+        {
             REQUEST.store(pack(0, generation, IDLE), Ordering::Release);
             return Err("not one of ours (any more): not interrupted, the kernel's view only");
         }
         // SAFETY: tgkill to a thread of this process.
-        let sent = unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid as libc::pid_t, SIG) };
+        let sent =
+            unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid as libc::pid_t, SIG) };
         if sent != 0 {
             REQUEST.store(pack(0, generation, IDLE), Ordering::Release);
             return Err("gone");
@@ -3288,7 +3588,12 @@ mod platform {
                 }
                 REQUESTED if started.elapsed() > Duration::from_secs(1) => {
                     if REQUEST
-                        .compare_exchange(asked, pack(0, generation, IDLE), Ordering::AcqRel, Ordering::Relaxed)
+                        .compare_exchange(
+                            asked,
+                            pack(0, generation, IDLE),
+                            Ordering::AcqRel,
+                            Ordering::Relaxed,
+                        )
                         .is_ok()
                     {
                         return Err("no answer within a second");
@@ -3321,7 +3626,10 @@ mod platform {
 
         /// The end of the segment that holds `a`.
         fn seg_end(&self, a: usize) -> Option<usize> {
-            self.segs.iter().find(|&&(s, e, _)| a >= s && a < e).map(|&(_, e, _)| e)
+            self.segs
+                .iter()
+                .find(|&&(s, e, _)| a >= s && a < e)
+                .map(|&(_, e, _)| e)
         }
     }
 
@@ -3336,8 +3644,14 @@ mod platform {
             return 0;
         }
         if !PVR_REFUSED.load(Ordering::Relaxed) {
-            let local = libc::iovec { iov_base: buf.as_mut_ptr() as *mut c_void, iov_len: buf.len() };
-            let remote = libc::iovec { iov_base: addr as *mut c_void, iov_len: buf.len() };
+            let local = libc::iovec {
+                iov_base: buf.as_mut_ptr() as *mut c_void,
+                iov_len: buf.len(),
+            };
+            let remote = libc::iovec {
+                iov_base: addr as *mut c_void,
+                iov_len: buf.len(),
+            };
             // SAFETY: the kernel copies into `buf` (its length) or fails.
             let n = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
             if n >= 0 {
@@ -3380,7 +3694,11 @@ mod platform {
     /// The list a dump works from.
     pub type Mods = Arc<Vec<Module>>;
 
-    extern "C" fn each_object(info: *mut libc::dl_phdr_info, _size: libc::size_t, data: *mut c_void) -> c_int {
+    extern "C" fn each_object(
+        info: *mut libc::dl_phdr_info,
+        _size: libc::size_t,
+        data: *mut c_void,
+    ) -> c_int {
         // SAFETY: the loader's own record of one object, for this call;
         // `data` is the Vec handed to dl_iterate_phdr.
         unsafe {
@@ -3405,7 +3723,12 @@ mod platform {
             } else {
                 CStr::from_ptr(i.dlpi_name).to_string_lossy().into_owned()
             };
-            out.push(Module { name, segs, base, hdr });
+            out.push(Module {
+                name,
+                segs,
+                base,
+                hdr,
+            });
         }
         0
     }
@@ -3414,7 +3737,12 @@ mod platform {
         ENUMERATIONS.fetch_add(1, Ordering::Relaxed);
         let mut out: Vec<Module> = Vec::new();
         // SAFETY: the callback only reads the loader's records into `out`.
-        unsafe { libc::dl_iterate_phdr(Some(each_object), &mut out as *mut Vec<Module> as *mut c_void) };
+        unsafe {
+            libc::dl_iterate_phdr(
+                Some(each_object),
+                &mut out as *mut Vec<Module> as *mut c_void,
+            )
+        };
         let exe = std::fs::read_link("/proc/self/exe")
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -3448,7 +3776,8 @@ mod platform {
             MODULES_BUSY.store(false, Ordering::Release);
             return cached();
         }
-        rx.recv_timeout(Duration::from_millis(500)).unwrap_or_else(|_| cached())
+        rx.recv_timeout(Duration::from_millis(500))
+            .unwrap_or_else(|_| cached())
     }
 
     /// `module+0xoffset` from the dump's list: file names only, never paths.
@@ -3458,7 +3787,10 @@ mod platform {
 
     fn describe_in(mods: &[Module], ip: usize, is_return: bool) -> String {
         let probe = if is_return { ip.saturating_sub(1) } else { ip };
-        match mods.iter().find(|m| m.segs.iter().any(|&(s, e, _)| probe >= s && probe < e)) {
+        match mods
+            .iter()
+            .find(|m| m.segs.iter().any(|&(s, e, _)| probe >= s && probe < e))
+        {
             Some(m) => format!("{}+{:#x}", m.name, ip.wrapping_sub(m.base)),
             None => "?".into(),
         }
@@ -3487,7 +3819,13 @@ mod platform {
 
     impl<'a> Cur<'a> {
         fn new(m: &'a Module, pos: usize) -> Cur<'a> {
-            Cur { m, pos, win: [0; 256], win_at: 0, win_len: 0 }
+            Cur {
+                m,
+                pos,
+                win: [0; 256],
+                win_at: 0,
+                win_len: 0,
+            }
         }
 
         fn byte(&mut self) -> Option<u8> {
@@ -3629,7 +3967,11 @@ mod platform {
     /// The length field of a CIE or FDE: (start of the body, its end).
     fn entry(c: &mut Cur<'_>) -> Option<(usize, usize)> {
         let len = c.u32()?;
-        let len = if len == 0xffff_ffff { c.u64()? as usize } else { len as usize };
+        let len = if len == 0xffff_ffff {
+            c.u64()? as usize
+        } else {
+            len as usize
+        };
         if len == 0 {
             return None;
         }
@@ -3659,7 +4001,11 @@ mod platform {
         }
         let code_align = c.uleb()?;
         let data_align = c.sleb()?;
-        let ra = if version == 1 { u64::from(c.u8()?) } else { c.uleb()? } as usize;
+        let ra = if version == 1 {
+            u64::from(c.u8()?)
+        } else {
+            c.uleb()?
+        } as usize;
         let mut fde_enc = 0;
         let aug_z = aug.first() == Some(&b'z');
         if aug_z {
@@ -3681,7 +4027,14 @@ mod platform {
             }
             c.pos = data_end;
         }
-        (ra < NREGS && c.pos <= end).then_some(Cie { code_align, data_align, ra, fde_enc, aug_z, instr: (c.pos, end) })
+        (ra < NREGS && c.pos <= end).then_some(Cie {
+            code_align,
+            data_align,
+            ra,
+            fde_enc,
+            aug_z,
+            instr: (c.pos, end),
+        })
     }
 
     /// The FDE at `at` when it covers `pc`: its CIE, its first address and
@@ -3727,7 +4080,8 @@ mod platform {
         // (scaled factors: an overflow ends the run)
         let data = |v: i64| -> Option<i64> { v.checked_mul(cie.data_align) };
         let udata = |v: u64| -> Option<i64> { i64::try_from(v).ok()?.checked_mul(cie.data_align) };
-        let code = |v: u64| -> Option<usize> { usize::try_from(v.checked_mul(cie.code_align)?).ok() };
+        let code =
+            |v: u64| -> Option<usize> { usize::try_from(v.checked_mul(cie.code_align)?).ok() };
         // (bounded: no real CFA program is this long or this deep)
         let mut steps = 0u32;
         while c.pos < span.1 {
@@ -3876,7 +4230,11 @@ mod platform {
                 }
                 0x14 | 0x15 => {
                     let r = c.uleb()?;
-                    let off = if op == 0x14 { udata(c.uleb()?)? } else { data(c.sleb()?)? };
+                    let off = if op == 0x14 {
+                        udata(c.uleb()?)?
+                    } else {
+                        data(c.sleb()?)?
+                    };
                     if let Some(r) = reg(r) {
                         row.regs[r] = Rule::ValOffset(off);
                     }
@@ -3928,19 +4286,29 @@ mod platform {
             }
             let loc = i32::from_le_bytes(b[..4].try_into().ok()?);
             let fde = i32::from_le_bytes(b[4..].try_into().ok()?);
-            Some(((m.hdr as i64 + i64::from(loc)) as usize, (m.hdr as i64 + i64::from(fde)) as usize))
+            Some((
+                (m.hdr as i64 + i64::from(loc)) as usize,
+                (m.hdr as i64 + i64::from(fde)) as usize,
+            ))
         };
         let (mut lo, mut hi) = (0usize, count.min(1 << 24));
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
-            if entry(mid)?.0 <= pc { lo = mid } else { hi = mid }
+            if entry(mid)?.0 <= pc {
+                lo = mid
+            } else {
+                hi = mid
+            }
         }
         let (start, fde_at) = entry(lo)?;
         if start > pc {
             return None;
         }
         let (cie, begin, instr) = fde(m, fde_at, pc)?;
-        let mut init = Row { cfa: Cfa::Other, regs: [Rule::Same; NREGS] };
+        let mut init = Row {
+            cfa: Cfa::Other,
+            regs: [Rule::Same; NREGS],
+        };
         let none = init;
         run(m, &cie, cie.instr, 0, usize::MAX, &mut init, &none)?;
         let mut row = init;
@@ -4017,11 +4385,34 @@ mod platform {
     #[cfg(test)]
     pub fn test_run(bytes: &[u8]) -> bool {
         let at = bytes.as_ptr() as usize;
-        let m = Module { name: "test".into(), segs: vec![(at, at + bytes.len(), false)], base: at, hdr: 0 };
-        let cie = Cie { code_align: 1, data_align: -8, ra: RA, fde_enc: 0x1b, aug_z: true, instr: (at, at) };
-        let mut row = Row { cfa: Cfa::RegOffset(SP as u16, 8), regs: [Rule::Same; NREGS] };
+        let m = Module {
+            name: "test".into(),
+            segs: vec![(at, at + bytes.len(), false)],
+            base: at,
+            hdr: 0,
+        };
+        let cie = Cie {
+            code_align: 1,
+            data_align: -8,
+            ra: RA,
+            fde_enc: 0x1b,
+            aug_z: true,
+            instr: (at, at),
+        };
+        let mut row = Row {
+            cfa: Cfa::RegOffset(SP as u16, 8),
+            regs: [Rule::Same; NREGS],
+        };
         let init = row;
-        let _ = run(&m, &cie, (at, at + bytes.len()), 0, usize::MAX, &mut row, &init);
+        let _ = run(
+            &m,
+            &cie,
+            (at, at + bytes.len()),
+            0,
+            usize::MAX,
+            &mut row,
+            &init,
+        );
         true
     }
 
@@ -4031,14 +4422,21 @@ mod platform {
     #[cfg(test)]
     pub fn test_row_after_dlclose() -> Option<&'static str> {
         let before = enumerate();
-        for lib in ["libz.so.1", "libbz2.so.1.0", "liblzma.so.5", "libexpat.so.1"] {
+        for lib in [
+            "libz.so.1",
+            "libbz2.so.1.0",
+            "liblzma.so.5",
+            "libexpat.so.1",
+        ] {
             let c = std::ffi::CString::new(lib).ok()?;
             // SAFETY: a plain library, loaded and unloaded by name.
             let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
             if h.is_null() {
                 continue;
             }
-            let fresh = enumerate().into_iter().find(|m| m.name == lib && !before.iter().any(|b| b.base == m.base));
+            let fresh = enumerate()
+                .into_iter()
+                .find(|m| m.name == lib && !before.iter().any(|b| b.base == m.base));
             let Some(m) = fresh else {
                 // SAFETY: the handle from above.
                 unsafe { libc::dlclose(h) };
@@ -4197,7 +4595,15 @@ mod platform {
         }
         Some(matches!(
             syscall_name(nr),
-            Some("poll" | "ppoll" | "select" | "pselect6" | "epoll_wait" | "epoll_pwait" | "epoll_pwait2")
+            Some(
+                "poll"
+                    | "ppoll"
+                    | "select"
+                    | "pselect6"
+                    | "epoll_wait"
+                    | "epoll_pwait"
+                    | "epoll_pwait2"
+            )
         ))
     }
 
@@ -4238,7 +4644,9 @@ mod platform {
     fn blocks_sig(tid: u64) -> bool {
         read(tid, "status")
             .and_then(|s| {
-                s.lines().find_map(|l| l.strip_prefix("SigBlk:")).and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
+                s.lines()
+                    .find_map(|l| l.strip_prefix("SigBlk:"))
+                    .and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
             })
             .is_some_and(|mask| mask & (1u64 << (SIG - 1)) != 0)
     }
@@ -4247,10 +4655,17 @@ mod platform {
     /// threads (heartbeat, register_thread) - only the GUI thread for the
     /// watchdog's dump - also with their stacks. A thread that is not ours
     /// is never signalled (docs/diag.md).
-    pub fn threads(scope: Scope, crumbs: &HashMap<u64, Arc<Crumbs>>, mods: &Mods) -> Vec<ThreadDump> {
+    pub fn threads(
+        scope: Scope,
+        crumbs: &HashMap<u64, Arc<Crumbs>>,
+        mods: &Mods,
+    ) -> Vec<ThreadDump> {
         let me = tid();
         let mut tids: Vec<u64> = std::fs::read_dir("/proc/self/task")
-            .map(|d| d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect())
+            .map(|d| {
+                d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+                    .collect()
+            })
             .unwrap_or_default();
         tids.sort_unstable();
         let mut out = Vec::with_capacity(tids.len());
@@ -4277,10 +4692,17 @@ mod platform {
                     Err("not one of ours (any more): not interrupted, the kernel's view only")
                 }
                 Some(_) if blocks_sig(t) => Err("it blocks SIGUSR2: no stack"),
-                Some(_) if budget.elapsed() > Duration::from_secs(20) => Err("the dump ran out of time"),
+                Some(_) if budget.elapsed() > Duration::from_secs(20) => {
+                    Err("the dump ran out of time")
+                }
                 Some(c) => capture(t, c, mods),
             };
-            out.push(ThreadDump { id: t, name: name.trim().to_string(), state, frames });
+            out.push(ThreadDump {
+                id: t,
+                name: name.trim().to_string(),
+                state,
+                frames,
+            });
         }
         out
     }
@@ -4293,7 +4715,8 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     pub use super::unix::{
-        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release, trigger, wait,
+        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release, trigger,
+        wait,
     };
     use super::{MAX_FRAMES, ThreadDump};
     use std::ffi::{CStr, c_char, c_int};
@@ -4365,7 +4788,12 @@ mod platform {
                 }
                 if let Some((start, end)) = range {
                     let path = CStr::from_ptr(name).to_string_lossy();
-                    out.push(Image { name: super::file_name(&path).to_string(), header: h as usize, start, end });
+                    out.push(Image {
+                        name: super::file_name(&path).to_string(),
+                        header: h as usize,
+                        start,
+                        end,
+                    });
                 }
             }
         }
@@ -4394,7 +4822,8 @@ mod platform {
             IMAGES_BUSY.store(false, Ordering::Release);
             return cached();
         }
-        rx.recv_timeout(Duration::from_millis(500)).unwrap_or_else(|_| cached())
+        rx.recv_timeout(Duration::from_millis(500))
+            .unwrap_or_else(|_| cached())
     }
 
     /// `image+0xoffset` (from its Mach-O header) from the dump's list.
@@ -4451,7 +4880,13 @@ mod platform {
         fn thread_suspend(t: Port) -> Kern;
         fn thread_resume(t: Port) -> Kern;
         fn thread_get_state(t: Port, flavor: c_int, state: *mut u32, count: *mut u32) -> Kern;
-        fn mach_vm_read_overwrite(task: Port, addr: u64, size: u64, data: u64, out: *mut u64) -> Kern;
+        fn mach_vm_read_overwrite(
+            task: Port,
+            addr: u64,
+            size: u64,
+            data: u64,
+            out: *mut u64,
+        ) -> Kern;
         fn mach_port_deallocate(task: Port, name: Port) -> Kern;
         fn vm_deallocate(task: Port, addr: usize, size: usize) -> Kern;
     }
@@ -4492,7 +4927,8 @@ mod platform {
         let mut out = [0u64; 2];
         let mut got = 0u64;
         // SAFETY: the kernel copies into `out` (16 bytes) or fails.
-        let kr = unsafe { mach_vm_read_overwrite(task(), addr, 16, out.as_mut_ptr() as u64, &mut got) };
+        let kr =
+            unsafe { mach_vm_read_overwrite(task(), addr, 16, out.as_mut_ptr() as u64, &mut got) };
         (kr == 0 && got == 16).then_some(out)
     }
 
@@ -4502,7 +4938,14 @@ mod platform {
         let mut regs = [0u64; STATE_WORDS];
         let mut count = (STATE_WORDS * 2) as u32;
         // SAFETY: the kernel fills `regs` (count in 32-bit words).
-        let kr = unsafe { thread_get_state(port, STATE_FLAVOR, regs.as_mut_ptr() as *mut u32, &mut count) };
+        let kr = unsafe {
+            thread_get_state(
+                port,
+                STATE_FLAVOR,
+                regs.as_mut_ptr() as *mut u32,
+                &mut count,
+            )
+        };
         if kr != 0 {
             return Err("no registers");
         }
@@ -4560,12 +5003,17 @@ mod platform {
         let me = unsafe { mach_thread_self() };
         let mut out = Vec::with_capacity(ports.len());
         for &port in &ports {
-            let id = info::<IdentifierInfo>(port, THREAD_IDENTIFIER_INFO).map_or(0, |i| i.thread_id);
+            let id =
+                info::<IdentifierInfo>(port, THREAD_IDENTIFIER_INFO).map_or(0, |i| i.thread_id);
             let ext = info::<ExtendedInfo>(port, THREAD_EXTENDED_INFO);
             let name = ext
                 .as_ref()
                 // SAFETY: the kernel's name is NUL-terminated within 64 bytes.
-                .map(|e| unsafe { CStr::from_ptr(e.name.as_ptr()) }.to_string_lossy().into_owned())
+                .map(|e| {
+                    unsafe { CStr::from_ptr(e.name.as_ptr()) }
+                        .to_string_lossy()
+                        .into_owned()
+                })
                 .unwrap_or_default();
             let state = match ext.as_ref().map(|e| e.run_state) {
                 Some(1) => "running",
@@ -4592,7 +5040,12 @@ mod platform {
                 };
                 got.map(|n| buf[..n].to_vec())
             };
-            out.push(ThreadDump { id, name, state, frames });
+            out.push(ThreadDump {
+                id,
+                name,
+                state,
+                frames,
+            });
         }
         // SAFETY: give back every port right and the array.
         unsafe {
@@ -4600,7 +5053,11 @@ mod platform {
                 mach_port_deallocate(task(), port);
             }
             mach_port_deallocate(task(), me);
-            vm_deallocate(task(), list as usize, count as usize * std::mem::size_of::<Port>());
+            vm_deallocate(
+                task(),
+                list as usize,
+                count as usize * std::mem::size_of::<Port>(),
+            );
         }
         out
     }
@@ -4614,7 +5071,8 @@ mod platform {
 mod platform {
     use super::ThreadDump;
     pub use super::unix::{
-        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release, trigger, wait,
+        TRIGGER_NAME, block_usr1, capture_here, diag_thread_start, hint, poke, release, trigger,
+        wait,
     };
 
     pub fn tid() -> u64 {
@@ -4686,7 +5144,8 @@ mod platform {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn CreateEventW(attr: *const c_void, manual: i32, initial: i32, name: *const u16) -> Handle;
+        fn CreateEventW(attr: *const c_void, manual: i32, initial: i32, name: *const u16)
+        -> Handle;
         fn SetEvent(h: Handle) -> i32;
         fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
         fn CloseHandle(h: Handle) -> i32;
@@ -4698,7 +5157,12 @@ mod platform {
         fn GetModuleHandleW(name: *const u16) -> Handle;
         fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
         fn LocalFree(p: *mut c_void) -> *mut c_void;
-        fn RtlCaptureStackBackTrace(skip: u32, n: u32, out: *mut *mut c_void, hash: *mut u32) -> u16;
+        fn RtlCaptureStackBackTrace(
+            skip: u32,
+            n: u32,
+            out: *mut *mut c_void,
+            hash: *mut u32,
+        ) -> u16;
         fn GetModuleHandleExW(flags: u32, addr: *const u16, out: *mut Handle) -> i32;
         fn GetModuleFileNameW(module: Handle, buf: *mut u16, n: u32) -> u32;
         fn GetLastError() -> u32;
@@ -4796,8 +5260,9 @@ mod platform {
             let name = if i == 0 {
                 base.clone()
             } else {
-                let t =
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+                let t = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.subsec_nanos());
                 format!("{base}-{:08x}", t ^ (i.wrapping_mul(0x9e37_79b9)))
             };
             let w = wide(&name);
@@ -4824,7 +5289,10 @@ mod platform {
     }
 
     pub fn hint(tool: &str, pid: u32) -> String {
-        let name = EVENT_NAME.get().cloned().unwrap_or_else(|| event_name(tool, pid));
+        let name = EVENT_NAME
+            .get()
+            .cloned()
+            .unwrap_or_else(|| event_name(tool, pid));
         format!(
             "(hanging? in PowerShell: [System.Threading.EventWaitHandle]::OpenExisting('{name}').Set() writes every thread here)"
         )
@@ -4856,7 +5324,9 @@ mod platform {
     pub fn capture_here() -> Vec<usize> {
         let mut buf = [std::ptr::null_mut::<c_void>(); MAX_FRAMES];
         // SAFETY: at most MAX_FRAMES entries into `buf`.
-        let n = unsafe { RtlCaptureStackBackTrace(0, MAX_FRAMES as u32, buf.as_mut_ptr(), std::ptr::null_mut()) };
+        let n = unsafe {
+            RtlCaptureStackBackTrace(0, MAX_FRAMES as u32, buf.as_mut_ptr(), std::ptr::null_mut())
+        };
         buf[..usize::from(n)].iter().map(|p| *p as usize).collect()
     }
 
@@ -4871,7 +5341,11 @@ mod platform {
             let mut buf = [0u16; 520];
             let n = GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) as usize;
             let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
-            format!("{}+{:#x}", super::file_name(&path), ip.wrapping_sub(module as usize))
+            format!(
+                "{}+{:#x}",
+                super::file_name(&path),
+                ip.wrapping_sub(module as usize)
+            )
         }
     }
 
@@ -4988,15 +5462,20 @@ mod tests {
         // window-subsystem program; buddy's tests/no_console_window.rs)
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-        cmd.args([test_name("child").as_str(), "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, scenario)
-            .env(CHILD_DIR, dir)
-            .env_remove(STALL_ENV)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(stderr)
-            .spawn()
-            .unwrap()
+        cmd.args([
+            test_name("child").as_str(),
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, scenario)
+        .env(CHILD_DIR, dir)
+        .env_remove(STALL_ENV)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(stderr)
+        .spawn()
+        .unwrap()
     }
 
     fn child_config(dir: &Path, stall: Option<Duration>) -> Config {
@@ -5128,7 +5607,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         #[cfg(target_os = "linux")]
-        say(&format!("enumerations {}", platform::ENUMERATIONS.load(Ordering::Relaxed) - before));
+        say(&format!(
+            "enumerations {}",
+            platform::ENUMERATIONS.load(Ordering::Relaxed) - before
+        ));
         drop(held);
         t.join().unwrap();
         say(&format!("survived {ok}"));
@@ -5198,11 +5680,18 @@ mod tests {
             })
             .unwrap();
         // SAFETY: a plain handler that does nothing.
-        unsafe { libc::signal(libc::SIGUSR2, theirs as extern "C" fn(std::ffi::c_int) as usize) };
+        unsafe {
+            libc::signal(
+                libc::SIGUSR2,
+                theirs as extern "C" fn(std::ffi::c_int) as usize,
+            )
+        };
         std::thread::sleep(Duration::from_millis(200));
         write_dump("their SIGUSR2");
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(10) && !crash_text(dir).contains("=== end of thread dump ===") {
+        while started.elapsed() < Duration::from_secs(10)
+            && !crash_text(dir).contains("=== end of thread dump ===")
+        {
             std::thread::sleep(Duration::from_millis(20));
         }
         drop(held);
@@ -5247,7 +5736,8 @@ mod tests {
             .unwrap()
             .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
             .find(|t: &u64| {
-                fs::read_to_string(format!("/proc/self/task/{t}/comm")).is_ok_and(|n| n.trim() == "diag-poll")
+                fs::read_to_string(format!("/proc/self/task/{t}/comm"))
+                    .is_ok_and(|n| n.trim() == "diag-poll")
             })
             .unwrap();
         let mut c = Crumbs::new();
@@ -5283,7 +5773,11 @@ mod tests {
     #[cfg(unix)]
     fn foreign_threads(
         stop: &Arc<AtomicBool>,
-    ) -> (Vec<std::thread::JoinHandle<()>>, Arc<AtomicUsize>, std::ffi::c_int) {
+    ) -> (
+        Vec<std::thread::JoinHandle<()>>,
+        Arc<AtomicUsize>,
+        std::ffi::c_int,
+    ) {
         use std::ffi::c_int;
         let eintr = Arc::new(AtomicUsize::new(0));
         let mut fds = [0 as c_int; 2];
@@ -5297,7 +5791,11 @@ mod tests {
                 .name("diag-poll".into())
                 .spawn(move || {
                     while !st.load(Ordering::Relaxed) {
-                        let mut p = libc::pollfd { fd: rd, events: libc::POLLIN, revents: 0 };
+                        let mut p = libc::pollfd {
+                            fd: rd,
+                            events: libc::POLLIN,
+                            revents: 0,
+                        };
                         // SAFETY: poll on one pollfd, no timeout.
                         let r = unsafe { libc::poll(&mut p, 1, -1) };
                         if r < 0 {
@@ -5319,7 +5817,10 @@ mod tests {
                         // SAFETY: an epoll set with the pipe's read end, waited on.
                         unsafe {
                             let ep = libc::epoll_create1(libc::EPOLL_CLOEXEC);
-                            let mut ev = libc::epoll_event { events: libc::EPOLLIN as u32, u64: 0 };
+                            let mut ev = libc::epoll_event {
+                                events: libc::EPOLLIN as u32,
+                                u64: 0,
+                            };
                             libc::epoll_ctl(ep, libc::EPOLL_CTL_ADD, rd, &mut ev);
                             while !st.load(Ordering::Relaxed) {
                                 let mut out = [libc::epoll_event { events: 0, u64: 0 }; 1];
@@ -5338,7 +5839,11 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn end_foreign(stop: &AtomicBool, handles: Vec<std::thread::JoinHandle<()>>, wr: std::ffi::c_int) {
+    fn end_foreign(
+        stop: &AtomicBool,
+        handles: Vec<std::thread::JoinHandle<()>>,
+        wr: std::ffi::c_int,
+    ) {
         stop.store(true, Ordering::Relaxed);
         // SAFETY: one byte into our own pipe.
         unsafe { libc::write(wr, b"x".as_ptr() as *const std::ffi::c_void, 1) };
@@ -5413,7 +5918,11 @@ mod tests {
         #[cfg(target_os = "linux")]
         let loader = hold_loader_lock(Arc::clone(&release));
         std::thread::sleep(Duration::from_millis(300));
-        say(&format!("ready {} {:#x}", std::process::id(), parked as fn(&Mutex<()>) as usize));
+        say(&format!(
+            "ready {} {:#x}",
+            std::process::id(),
+            parked as fn(&Mutex<()>) as usize
+        ));
         let mut line = String::new();
         let _ = std::io::stdin().read_line(&mut line);
         #[cfg(target_os = "linux")]
@@ -5517,7 +6026,11 @@ mod tests {
                         std::thread::sleep(Duration::from_secs(5));
                         // (the requests of the hang: read below)
                     }
-                    let mut p = libc::pollfd { fd: rd, events: libc::POLLIN, revents: 0 };
+                    let mut p = libc::pollfd {
+                        fd: rd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
                     // SAFETY: one pollfd of ours.
                     if unsafe { libc::poll(&mut p, 1, 1000) } <= 0 {
                         continue;
@@ -5548,7 +6061,10 @@ mod tests {
         let mut line = String::new();
         loop {
             line.clear();
-            assert!(out.read_line(&mut line).unwrap() > 0, "no '{prefix}' from the child");
+            assert!(
+                out.read_line(&mut line).unwrap() > 0,
+                "no '{prefix}' from the child"
+            );
             // (libtest's "test ... " can come first on the line)
             let marker = format!("diag-child: {prefix}");
             if let Some(at) = line.find(&marker) {
@@ -5585,12 +6101,18 @@ mod tests {
         assert!(out.status.success(), "{out:?}");
         let crash = crash_text(&dir);
         assert!(crash.contains("--- diag-test 1.2.3, pid "), "{crash}");
-        assert!(!crash.contains(&home_dir().unwrap_or_else(|| "\u{0}".into())), "{crash}");
+        assert!(
+            !crash.contains(&home_dir().unwrap_or_else(|| "\u{0}".into())),
+            "{crash}"
+        );
         #[cfg(unix)]
         assert!(crash.contains("(hanging? kill -USR1 "), "{crash}");
         #[cfg(windows)]
         assert!(crash.contains("EventWaitHandle"), "{crash}");
-        assert!(crash.contains("panic in thread \"diag-panicker\""), "{crash}");
+        assert!(
+            crash.contains("panic in thread \"diag-panicker\""),
+            "{crash}"
+        );
         assert!(crash.contains("message: diag test panic 4711"), "{crash}");
         assert!(crash.contains("phases: about to panic"), "{crash}");
         assert!(crash.contains("diag.rs:"), "{crash}");
@@ -5602,7 +6124,10 @@ mod tests {
         if home_dir().is_some() {
             assert!(log.contains("the home is ~/x"), "{log}");
         }
-        assert!(log.contains("ERROR diag: panic in thread \"diag-panicker\""), "{log}");
+        assert!(
+            log.contains("ERROR diag: panic in thread \"diag-panicker\""),
+            "{log}"
+        );
         #[cfg(unix)]
         {
             assert_eq!(mode(&dir.join(CRASH_FILE)), 0o600);
@@ -5620,7 +6145,10 @@ mod tests {
             fn SetEvent(h: *mut std::ffi::c_void) -> i32;
             fn CloseHandle(h: *mut std::ffi::c_void) -> i32;
         }
-        let name: Vec<u16> = platform::event_name("diag-test", pid).encode_utf16().chain(std::iter::once(0)).collect();
+        let name: Vec<u16> = platform::event_name("diag-test", pid)
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         // SAFETY: EVENT_MODIFY_STATE on the child's event, set, closed.
         unsafe {
             let h = OpenEventW(2, 0, name.as_ptr());
@@ -5692,15 +6220,26 @@ mod tests {
         let _ = writeln!(stdin, "go");
         drop(stdin);
         assert!(crash.contains("=== end of thread dump ==="), "{crash}");
-        assert!(crash.contains(&format!("thread dump ({}), pid {pid}", platform::TRIGGER_NAME)), "{crash}");
+        assert!(
+            crash.contains(&format!(
+                "thread dump ({}), pid {pid}",
+                platform::TRIGGER_NAME
+            )),
+            "{crash}"
+        );
         let section = |name: &str| -> String {
-            let start = crash.find(&format!("\"{name}\"")).unwrap_or_else(|| panic!("no thread {name}: {crash}"));
+            let start = crash
+                .find(&format!("\"{name}\""))
+                .unwrap_or_else(|| panic!("no thread {name}: {crash}"));
             let rest = &crash[start..];
             let end = rest[1..].find("--- thread").map_or(rest.len(), |e| e + 1);
             rest[..end].to_string()
         };
         let blocked = section("diag-blocked");
-        assert!(blocked.contains("phases: waiting for the lock"), "{blocked}");
+        assert!(
+            blocked.contains("phases: waiting for the lock"),
+            "{blocked}"
+        );
         let listed = section("diag-listed");
         assert!(listed.contains("phases: listed work"), "{listed}");
         #[cfg(target_os = "linux")]
@@ -5718,23 +6257,34 @@ mod tests {
                 .filter_map(|a| usize::from_str_radix(a.trim_start_matches("0x"), 16).ok())
                 .collect();
             assert!(
-                frames.iter().any(|&f| f > parked_at && f < parked_at + 0x1000),
+                frames
+                    .iter()
+                    .any(|&f| f > parked_at && f < parked_at + 0x1000),
                 "no frame in parked() at {parked_at:#x}: {blocked}"
             );
         }
         #[cfg(target_os = "linux")]
         {
             assert!(blocked.contains(" futex"), "{blocked}");
-            assert!(blocked.contains("diag+0x") || blocked.contains("+0x"), "{blocked}");
+            assert!(
+                blocked.contains("diag+0x") || blocked.contains("+0x"),
+                "{blocked}"
+            );
             // (not ours: listed with the kernel's view, never interrupted)
             assert!(sleeper.contains("not one of ours"), "{sleeper}");
-            assert!(sleeper.contains("clock_nanosleep") || sleeper.contains("nanosleep"), "{sleeper}");
+            assert!(
+                sleeper.contains("clock_nanosleep") || sleeper.contains("nanosleep"),
+                "{sleeper}"
+            );
             for name in ["diag-epoll", "diag-poll", "diag-loader"] {
                 assert!(section(name).contains("not one of ours"), "{name}: {crash}");
             }
             // (and the dump's own helper, stuck on the loader's lock)
-            let listed: usize =
-                crash.lines().find_map(|l| l.strip_suffix(" threads")).and_then(|n| n.parse().ok()).unwrap();
+            let listed: usize = crash
+                .lines()
+                .find_map(|l| l.strip_suffix(" threads"))
+                .and_then(|n| n.parse().ok())
+                .unwrap();
             assert!(listed == tids.len() || listed == tids.len() + 1, "{crash}");
             for t in &tids {
                 assert!(crash.contains(&format!("--- thread {t} ")), "{t}: {crash}");
@@ -5747,7 +6297,11 @@ mod tests {
         #[cfg(windows)]
         let _ = parked_at;
         #[cfg(unix)]
-        assert_eq!(read_until(&mut out, "eintr"), "0", "a foreign thread saw EINTR");
+        assert_eq!(
+            read_until(&mut out, "eintr"),
+            "0",
+            "a foreign thread saw EINTR"
+        );
         assert_eq!(read_until(&mut out, "alive"), "");
         assert!(child.wait().unwrap().success());
         let _ = fs::remove_dir_all(&dir);
@@ -5765,7 +6319,11 @@ mod tests {
         let log = fs::read_to_string(dir.join("diag-test.log")).unwrap_or_default();
         assert!(log.contains("epipe line 199"), "{log}");
         assert!(log.contains("FINAL LINE"), "{log}");
-        assert!(!crash_text(&dir).contains("panic in thread"), "{}", crash_text(&dir));
+        assert!(
+            !crash_text(&dir).contains("panic in thread"),
+            "{}",
+            crash_text(&dir)
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5780,7 +6338,12 @@ mod tests {
             // (one dump with frames: one list - not one per frame)
             assert!(n <= 2, "{n} object lists for one dump");
         }
-        assert_eq!(read_until(&mut out, "survived"), "true", "{}", crash_text(&dir));
+        assert_eq!(
+            read_until(&mut out, "survived"),
+            "true",
+            "{}",
+            crash_text(&dir)
+        );
         assert!(child.wait().unwrap().success());
         assert!(crash_text(&dir).contains("a test's panic inside a dump"));
         let _ = fs::remove_dir_all(&dir);
@@ -5841,7 +6404,10 @@ mod tests {
         assert!(platform::test_run(&[0x0a; 100_000]));
     }
 
-    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     #[test]
     fn a_walk_that_goes_astray_prints_no_stack_word() {
         let frames = platform::test_unwind_junk();
@@ -5871,9 +6437,17 @@ mod tests {
         c.write("C LATE\n");
         c.flush();
         assert!(fs::read_to_string(&path).unwrap().contains("C LATE"));
-        assert!(!fs::read_to_string(dir.join("moved.log")).unwrap().contains("C LATE"));
+        assert!(
+            !fs::read_to_string(dir.join("moved.log"))
+                .unwrap()
+                .contains("C LATE")
+        );
         for i in 0..3 {
-            let p = if i == 0 { path.clone() } else { dir.join(format!("t.log.{i}")) };
+            let p = if i == 0 {
+                path.clone()
+            } else {
+                dir.join(format!("t.log.{i}"))
+            };
             if let Ok(m) = fs::metadata(&p) {
                 assert!(m.len() <= 300, "{}: {}", p.display(), m.len());
             }
@@ -5889,7 +6463,10 @@ mod tests {
         let path = dir.join("l.log");
         let held = lock_file(&path).expect("the lock");
         let other = open_private_as(&dir.join("l.log.lock"), true).unwrap();
-        assert!(matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        assert!(matches!(
+            other.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
         drop(held);
         other.try_lock().unwrap();
         drop(other);
@@ -5916,7 +6493,10 @@ mod tests {
             t.join().unwrap();
         }
         let older = fs::metadata(dir.join("c.log.1")).unwrap().len();
-        assert!(older > 4000, "c.log.1 is {older} bytes: a small file was rotated over a full one");
+        assert!(
+            older > 4000,
+            "c.log.1 is {older} bytes: a small file was rotated over a full one"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5969,7 +6549,10 @@ mod tests {
         let t = timestamp(SystemTime::now(), false);
         let sign = if off < 0 { '-' } else { '+' };
         let a = off.unsigned_abs();
-        assert!(t.ends_with(&format!("{sign}{:02}{:02}", a / 3600, a % 3600 / 60)), "{t}");
+        assert!(
+            t.ends_with(&format!("{sign}{:02}{:02}", a / 3600, a % 3600 / 60)),
+            "{t}"
+        );
     }
 
     #[cfg(unix)]
@@ -6037,7 +6620,10 @@ mod tests {
             append_capped(&d.join("c.log"), "written\n", 1000);
             started.elapsed()
         });
-        assert!(took >= LOCK_WAIT && took < LOCK_WAIT + Duration::from_secs(1), "{took:?}");
+        assert!(
+            took >= LOCK_WAIT && took < LOCK_WAIT + Duration::from_secs(1),
+            "{took:?}"
+        );
         assert_eq!(fs::read_to_string(dir.join("c.log")).unwrap(), "written\n");
         drop(held);
         let _ = fs::remove_dir_all(&dir);
@@ -6084,7 +6670,10 @@ mod tests {
         let _ = writeln!(stdin, "go");
         drop(stdin);
         let ms: i64 = read_until(&mut out, "after").parse().unwrap();
-        assert!((0..2000).contains(&ms), "the dump after the flood took {ms} ms");
+        assert!(
+            (0..2000).contains(&ms),
+            "the dump after the flood took {ms} ms"
+        );
         assert!(child.wait().unwrap().success());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -6108,7 +6697,11 @@ mod tests {
         let mut child = spawn_child(scenario, &dir);
         let mut out = BufReader::new(child.stdout.take().unwrap());
         #[cfg(unix)]
-        assert_eq!(read_until(&mut out, "eintr"), "0", "{scenario}: a foreign thread saw EINTR");
+        assert_eq!(
+            read_until(&mut out, "eintr"),
+            "0",
+            "{scenario}: a foreign thread saw EINTR"
+        );
         let frames: u32 = read_until(&mut out, "done").parse().unwrap();
         assert!(child.wait().unwrap().success());
         let crash = crash_text(&dir);
@@ -6121,9 +6714,16 @@ mod tests {
     fn the_watchdog_writes_one_dump_for_a_stall_and_none_when_idle() {
         let idle = std::thread::spawn(|| gui_run("idle"));
         let (crash, log, _) = gui_run("stall");
-        assert_eq!(crash.matches("thread dump (GUI stall").count(), 1, "{crash}");
+        assert_eq!(
+            crash.matches("thread dump (GUI stall").count(),
+            1,
+            "{crash}"
+        );
         assert!(crash.contains("a frame has been running for 5."), "{crash}");
-        assert!(crash.contains("phases: frame > artificial stall"), "{crash}");
+        assert!(
+            crash.contains("phases: frame > artificial stall"),
+            "{crash}"
+        );
         assert!(crash.contains("[GUI]"), "{crash}");
         #[cfg(target_os = "linux")]
         {
@@ -6132,8 +6732,15 @@ mod tests {
             assert!(crash.contains("not interrupted for this dump"), "{crash}");
             assert!(crash.contains("not one of ours"), "{crash}");
         }
-        assert_eq!(log.matches("WARN  diag: the GUI thread is stalled").count(), 1, "{log}");
-        assert!(log.contains("INFO  diag: the GUI thread answers again"), "{log}");
+        assert_eq!(
+            log.matches("WARN  diag: the GUI thread is stalled").count(),
+            1,
+            "{log}"
+        );
+        assert!(
+            log.contains("INFO  diag: the GUI thread answers again"),
+            "{log}"
+        );
 
         let (crash, log, frames) = idle.join().unwrap();
         assert!(!crash.contains("thread dump"), "{crash}");
@@ -6146,7 +6753,10 @@ mod tests {
     /// Whether this system shows where a thread waits (a /proc without
     /// `syscall`, or one this process may not read, does not: the tests of
     /// that view say so and pass - the watchdog then goes by time alone).
-    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     fn kernel_says() -> bool {
         let says = platform::waits_for_events(os_tid()).is_some();
         if !says {
@@ -6159,7 +6769,10 @@ mod tests {
     /// often (2 s, then 4 s, then 8 s after its last one - not every 2 s),
     /// and a GUI thread that hangs between two frames while the next
     /// request is 6 s away is still found within the hang.
-    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     #[test]
     fn a_window_at_rest_costs_fewer_frames_and_its_hang_is_still_dumped() {
         if !kernel_says() {
@@ -6178,10 +6791,19 @@ mod tests {
         let (before, after) = asked.split_once(' ').unwrap();
         // (every 2 s it would be three in the first 8 s)
         assert_eq!(before, "2", "requests at rest\n{log}");
-        assert_eq!(crash.matches("thread dump (GUI stall: no frame for").count(), 1, "{crash}\n{log}");
+        assert_eq!(
+            crash
+                .matches("thread dump (GUI stall: no frame for")
+                .count(),
+            1,
+            "{crash}\n{log}"
+        );
         assert!(crash.contains("one asked for was not drawn"), "{crash}");
         assert!(crash.contains("[GUI]"), "{crash}");
-        assert!(log.contains("INFO  diag: the GUI thread answers again"), "{log}");
+        assert!(
+            log.contains("INFO  diag: the GUI thread answers again"),
+            "{log}"
+        );
         assert!(after.parse::<u32>().unwrap() >= 1, "{asked}");
     }
 
@@ -6195,10 +6817,22 @@ mod tests {
         let env = |vars: Vec<(&'static str, PathBuf)>| {
             move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
         };
-        let linux = env(vec![("HOME", home.clone()), ("XDG_STATE_HOME", state.clone())]);
-        assert_eq!(dir_for("t", "linux", linux), Some(state.join("t").join("logs")));
-        let relative = env(vec![("HOME", home.clone()), ("XDG_STATE_HOME", "st".into())]);
-        assert_eq!(dir_for("t", "linux", relative), Some(home.join(".local").join("state").join("t").join("logs")));
+        let linux = env(vec![
+            ("HOME", home.clone()),
+            ("XDG_STATE_HOME", state.clone()),
+        ]);
+        assert_eq!(
+            dir_for("t", "linux", linux),
+            Some(state.join("t").join("logs"))
+        );
+        let relative = env(vec![
+            ("HOME", home.clone()),
+            ("XDG_STATE_HOME", "st".into()),
+        ]);
+        assert_eq!(
+            dir_for("t", "linux", relative),
+            Some(home.join(".local").join("state").join("t").join("logs"))
+        );
         assert_eq!(
             dir_for("t", "macos", env(vec![("HOME", home.clone())])),
             Some(home.join("Library").join("Logs").join("t"))
@@ -6216,11 +6850,21 @@ mod tests {
 
     #[test]
     fn home_is_scrubbed() {
-        assert_eq!(scrub_with("/home/u/x and /home/u", Some("/home/u/")), "~/x and ~");
-        assert_eq!(scrub_with("C:\\Users\\u\\a C:/Users/u/b", Some("C:\\Users\\u")), "~\\a ~/b");
+        assert_eq!(
+            scrub_with("/home/u/x and /home/u", Some("/home/u/")),
+            "~/x and ~"
+        );
+        assert_eq!(
+            scrub_with("C:\\Users\\u\\a C:/Users/u/b", Some("C:\\Users\\u")),
+            "~\\a ~/b"
+        );
         assert_eq!(scrub_with("/x", Some("/")), "/x");
         assert_eq!(scrub_with("/x", None), "/x");
-        let p = payload_text(&String::from("open /home/u/secret failed"), true, Some("/home/u"));
+        let p = payload_text(
+            &String::from("open /home/u/secret failed"),
+            true,
+            Some("/home/u"),
+        );
         assert_eq!(p, "open ~/secret failed");
         let q = payload_text(&String::from("SMS text"), false, None);
         assert!(!q.contains("SMS"), "{q}");
@@ -6251,11 +6895,21 @@ mod tests {
         assert!(!level_allowed(Info, "axross_ampx", &own, false));
         assert!(level_allowed(Info, "diag", &own, false));
         assert_eq!(stall_limit(Some(STALL_AFTER), Some("0")), (None, false));
-        assert_eq!(stall_limit(None, Some("2.5")), (Some(Duration::from_millis(2500)), false));
-        assert_eq!(stall_limit(Some(STALL_AFTER), None), (Some(STALL_AFTER), false));
+        assert_eq!(
+            stall_limit(None, Some("2.5")),
+            (Some(Duration::from_millis(2500)), false)
+        );
+        assert_eq!(
+            stall_limit(Some(STALL_AFTER), None),
+            (Some(STALL_AFTER), false)
+        );
         // (not a start's panic: ignored, and said)
         for bad in ["x", "5s", "1e20", "-3", "0.1", "inf", "NaN"] {
-            assert_eq!(stall_limit(Some(STALL_AFTER), Some(bad)), (Some(STALL_AFTER), true), "{bad}");
+            assert_eq!(
+                stall_limit(Some(STALL_AFTER), Some(bad)),
+                (Some(STALL_AFTER), true),
+                "{bad}"
+            );
         }
     }
 
@@ -6269,8 +6923,15 @@ mod tests {
             f.write(&format!("line {i:02} .......................\n"));
         }
         f.flush();
-        let names: Vec<_> =
-            (0..4).map(|i| if i == 0 { path.clone() } else { dir.join(format!("t.log.{i}")) }).collect();
+        let names: Vec<_> = (0..4)
+            .map(|i| {
+                if i == 0 {
+                    path.clone()
+                } else {
+                    dir.join(format!("t.log.{i}"))
+                }
+            })
+            .collect();
         assert!(names[0].exists() && names[1].exists() && names[2].exists());
         assert!(!names[3].exists());
         for n in &names[..3] {
@@ -6310,7 +6971,18 @@ mod tests {
     }
 
     fn gui(now: u64, depth: usize, begun: u64, ended: u64, last_begin: u64, last_end: u64) -> Gui {
-        Gui { now, seen: true, closed: false, depth, begun, ended, last_begin, last_end, waker: true, parked: None }
+        Gui {
+            now,
+            seen: true,
+            closed: false,
+            depth,
+            begun,
+            ended,
+            last_begin,
+            last_end,
+            waker: true,
+            parked: None,
+        }
     }
 
     #[test]
@@ -6325,15 +6997,30 @@ mod tests {
         assert_eq!(w.tick(gui(15_200, 0, 2, 2, 5_150, 5_160)), Act::Poke);
         // a poke not answered for the limit: a stall, once
         assert_eq!(w.tick(gui(20_100, 0, 2, 2, 5_150, 5_160)), Act::Nothing);
-        assert!(matches!(w.tick(gui(20_300, 0, 2, 2, 5_150, 5_160)), Act::Stall(_, true)));
+        assert!(matches!(
+            w.tick(gui(20_300, 0, 2, 2, 5_150, 5_160)),
+            Act::Stall(_, true)
+        ));
         assert_eq!(w.tick(gui(25_300, 0, 2, 2, 5_150, 5_160)), Act::Nothing);
-        assert_eq!(w.tick(gui(26_000, 0, 3, 3, 25_900, 25_950)), Act::Recovered(20_840));
+        assert_eq!(
+            w.tick(gui(26_000, 0, 3, 3, 25_900, 25_950)),
+            Act::Recovered(20_840)
+        );
         // a long frame: a stall, a warning only within 10 minutes
         assert_eq!(w.tick(gui(27_000, 1, 4, 3, 26_000, 25_950)), Act::Nothing);
-        assert!(matches!(w.tick(gui(31_000, 1, 4, 3, 26_000, 25_950)), Act::Stall(_, false)));
+        assert!(matches!(
+            w.tick(gui(31_000, 1, 4, 3, 26_000, 25_950)),
+            Act::Stall(_, false)
+        ));
         assert_eq!(w.tick(gui(32_000, 1, 4, 3, 26_000, 25_950)), Act::Nothing);
-        assert!(matches!(w.tick(gui(32_100, 0, 4, 4, 26_000, 32_050)), Act::Recovered(_)));
-        assert!(matches!(w.tick(gui(700_000, 1, 5, 4, 690_000, 32_050)), Act::Stall(_, true)));
+        assert!(matches!(
+            w.tick(gui(32_100, 0, 4, 4, 26_000, 32_050)),
+            Act::Recovered(_)
+        ));
+        assert!(matches!(
+            w.tick(gui(700_000, 1, 5, 4, 690_000, 32_050)),
+            Act::Stall(_, true)
+        ));
         // no waker: no pokes
         let mut w = Watch::new(Duration::from_secs(5));
         let mut g = gui(60_000, 0, 1, 1, 0, 100);
@@ -6382,8 +7069,14 @@ mod tests {
         // however long the window had been at rest
         let last = at - 60_000;
         assert_eq!(w.tick(gui(at, 0, begun, begun, last - 20, last)), Act::Poke);
-        assert_eq!(w.tick(gui(at + 4_900, 0, begun, begun, last - 20, last)), Act::Nothing);
-        assert!(matches!(w.tick(gui(at + 5_000, 0, begun, begun, last - 20, last)), Act::Stall(_, true)));
+        assert_eq!(
+            w.tick(gui(at + 4_900, 0, begun, begun, last - 20, last)),
+            Act::Nothing
+        );
+        assert!(matches!(
+            w.tick(gui(at + 5_000, 0, begun, begun, last - 20, last)),
+            Act::Stall(_, true)
+        ));
         // the window in use again (more frames than a request brings):
         // from then on every 5 s again
         let mut w = Watch::new(Duration::from_secs(5));
@@ -6462,7 +7155,10 @@ mod tests {
 
     /// The kernel's view tells an idle event loop from a thread that is
     /// stuck or busy.
-    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     #[test]
     fn the_kernel_says_whether_a_thread_waits_for_events() {
         if !kernel_says() {
@@ -6489,7 +7185,11 @@ mod tests {
             "poll",
             Box::new(move || {
                 while !s.load(Ordering::Relaxed) {
-                    let mut p = libc::pollfd { fd: rd, events: libc::POLLIN, revents: 0 };
+                    let mut p = libc::pollfd {
+                        fd: rd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
                     // SAFETY: one pollfd of ours.
                     unsafe { libc::poll(&mut p, 1, 200) };
                 }
@@ -6556,7 +7256,10 @@ mod tests {
         w.resumed(9_000);
         assert_eq!(w.tick(gui(9_100, 1, 1, 0, 900, 0)), Act::Nothing);
         // (still the same frame a full limit after the resume: a stall)
-        assert!(matches!(w.tick(gui(14_100, 1, 1, 0, 900, 0)), Act::Stall(_, true)));
+        assert!(matches!(
+            w.tick(gui(14_100, 1, 1, 0, 900, 0)),
+            Act::Stall(_, true)
+        ));
         // a poke outstanding across a stop
         let mut w = Watch::new(Duration::from_secs(5));
         assert_eq!(w.tick(gui(5_200, 0, 1, 1, 0, 100)), Act::Poke);
@@ -6619,7 +7322,12 @@ mod tests {
             // SAFETY: a plain pthread: it faults and the process ends.
             unsafe {
                 let mut t: libc::pthread_t = std::mem::zeroed();
-                libc::pthread_create(&mut t, std::ptr::null(), foreign_fault, std::ptr::null_mut());
+                libc::pthread_create(
+                    &mut t,
+                    std::ptr::null(),
+                    foreign_fault,
+                    std::ptr::null_mut(),
+                );
                 libc::pthread_join(t, std::ptr::null_mut());
             }
             return;
@@ -6637,7 +7345,9 @@ mod tests {
                         // SAFETY: a read of an address that is not mapped: the
                         // fault is the test (a null pointer is refused by the
                         // debug checks of read_volatile; this is the same fault)
-                        unsafe { std::ptr::read_volatile(std::hint::black_box(8usize as *const u8)) };
+                        unsafe {
+                            std::ptr::read_volatile(std::hint::black_box(8usize as *const u8))
+                        };
                     }
                     "fatal-null" => null_store(),
                     "fatal-abort" => std::process::abort(),
@@ -6655,7 +7365,9 @@ mod tests {
                     "fatal-after-panic" => {
                         let _ = std::panic::catch_unwind(|| panic!("first, a panic"));
                         // SAFETY: as fatal-segv
-                        unsafe { std::ptr::read_volatile(std::hint::black_box(8usize as *const u8)) };
+                        unsafe {
+                            std::ptr::read_volatile(std::hint::black_box(8usize as *const u8))
+                        };
                     }
                     other => panic!("unknown fatal scenario {other}"),
                 }
@@ -6669,7 +7381,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn fatal_run(scenario: &str) -> (std::process::ExitStatus, String, String, PathBuf) {
         let dir = temp(scenario);
-        let out = spawn_child_with(scenario, &dir, Stdio::piped()).wait_with_output().unwrap();
+        let out = spawn_child_with(scenario, &dir, Stdio::piped())
+            .wait_with_output()
+            .unwrap();
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         (out.status, err, crash_text(&dir), dir)
     }
@@ -6677,7 +7391,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn check_fatal(crash: &str, name: &str, thread: &str) {
         assert!(crash.contains("--- diag-test 1.2.3, pid "), "{crash}");
-        assert_eq!(crash.matches("--- diag-test 1.2.3, pid ").count(), 1, "{crash}");
+        assert_eq!(
+            crash.matches("--- diag-test 1.2.3, pid ").count(),
+            1,
+            "{crash}"
+        );
         assert!(crash.contains("FATAL SIGNAL"), "{crash}");
         assert!(crash.contains(&format!("signal: {name} (")), "{crash}");
         assert!(crash.contains(&format!("thread \"{thread}\"")), "{crash}");
@@ -6710,7 +7428,10 @@ mod tests {
         // no normal end: no "exited normally", the marker stays for the next start
         assert!(!log.contains("exited normally"), "{log}");
         assert!(
-            fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("running.")),
+            fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("running.")),
             "the marker of the killed run is left"
         );
         assert_eq!(mode(&dir.join(CRASH_FILE)), 0o600);
@@ -6757,7 +7478,10 @@ mod tests {
     fn a_stack_overflow_is_written_and_std_still_says_so() {
         use std::os::unix::process::ExitStatusExt;
         let (status, err, crash, dir) = fatal_run("fatal-stack");
-        assert!(matches!(status.signal(), Some(libc::SIGSEGV) | Some(libc::SIGABRT)), "{status:?}");
+        assert!(
+            matches!(status.signal(), Some(libc::SIGSEGV) | Some(libc::SIGABRT)),
+            "{status:?}"
+        );
         check_fatal(&crash, "SIGSEGV", "fatal-thread");
         assert!(crash.contains("stack overflow, most likely"), "{crash}");
         assert!(err.contains("overflowed its stack"), "{err}");
@@ -6781,7 +7505,10 @@ mod tests {
     fn the_header_is_written_once_when_a_panic_came_first() {
         let (status, _err, crash, dir) = fatal_run("fatal-after-panic");
         died_of(status, libc::SIGSEGV);
-        assert!(crash.contains("panic in thread \"fatal-thread\""), "{crash}");
+        assert!(
+            crash.contains("panic in thread \"fatal-thread\""),
+            "{crash}"
+        );
         check_fatal(&crash, "SIGSEGV", "fatal-thread");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -6810,10 +7537,15 @@ mod tests {
     #[test]
     fn an_exit_without_mark_exit_is_said_in_the_log() {
         let dir = temp("exitlib");
-        let out = spawn_child("exit-library", &dir).wait_with_output().unwrap();
+        let out = spawn_child("exit-library", &dir)
+            .wait_with_output()
+            .unwrap();
         assert_eq!(out.status.code(), Some(3), "{out:?}");
         let log = fs::read_to_string(dir.join("diag-test.log")).unwrap();
-        assert!(log.contains("ended through exit() without diag::mark_exit"), "{log}");
+        assert!(
+            log.contains("ended through exit() without diag::mark_exit"),
+            "{log}"
+        );
         assert!(!log.contains("exited normally"), "{log}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -6831,16 +7563,31 @@ mod tests {
         assert!(dir.join(format!("running.{pid}")).exists());
         child.kill().unwrap();
         let _ = child.wait();
-        assert!(dir.join(format!("running.{pid}")).exists(), "a kill leaves the marker");
+        assert!(
+            dir.join(format!("running.{pid}")).exists(),
+            "a kill leaves the marker"
+        );
         let again = spawn_child("quiet", &dir).wait_with_output().unwrap();
         assert!(again.status.success(), "{again:?}");
         let crash = crash_text(&dir);
-        assert!(crash.contains(&format!("the previous run (pid {pid}, 1.2.3, started ")), "{crash}");
-        assert!(crash.contains("ended without a clean exit (killed or crashed)"), "{crash}");
+        assert!(
+            crash.contains(&format!("the previous run (pid {pid}, 1.2.3, started ")),
+            "{crash}"
+        );
+        assert!(
+            crash.contains("ended without a clean exit (killed or crashed)"),
+            "{crash}"
+        );
         assert!(crash.contains("journalctl -k -b | grep"), "{crash}");
-        assert!(!dir.join(format!("running.{pid}")).exists(), "reported once");
+        assert!(
+            !dir.join(format!("running.{pid}")).exists(),
+            "reported once"
+        );
         let log = fs::read_to_string(dir.join("diag-test.log")).unwrap();
-        assert!(log.contains(&format!("the previous run (pid {pid}")), "{log}");
+        assert!(
+            log.contains(&format!("the previous run (pid {pid}")),
+            "{log}"
+        );
         // (and the second start reports nothing again)
         let third = spawn_child("quiet", &dir).wait_with_output().unwrap();
         assert!(third.status.success());
@@ -6882,7 +7629,12 @@ mod tests {
         make_private_dir(&dir).unwrap();
         let path = dir.join("crash.log");
         // a failed write: not written
-        let (ok, with) = append_capped_with(&dir.join("nope/crash.log"), "e\n", 100, Some(("H\n", false)));
+        let (ok, with) = append_capped_with(
+            &dir.join("nope/crash.log"),
+            "e\n",
+            100,
+            Some(("H\n", false)),
+        );
         assert!(!ok && !with);
         // the first entry takes it
         let (ok, with) = append_capped_with(&path, "one\n", 100, Some(("H\n", false)));
@@ -6897,7 +7649,11 @@ mod tests {
         assert!(ok && with);
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("H\nthree"), "{text}");
-        assert!(fs::read_to_string(dir.join("crash.log.1")).unwrap().starts_with("H\none"));
+        assert!(
+            fs::read_to_string(dir.join("crash.log.1"))
+                .unwrap()
+                .starts_with("H\none")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
