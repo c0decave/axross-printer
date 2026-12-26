@@ -126,10 +126,12 @@ name = "axross-printer-cli"
 version = "0.1.0"
 dependencies = [
  "axross-printer-core",
+ "axross-printer-diag",
  "axross-printer-discover",
  "axross-printer-engine",
  "axross-printer-ipp",
  "axross-printer-raw",
+ "axross-printer-testkit",
  "axross-printer-usb",
  "log",
  "serde_json",
@@ -141,6 +143,18 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "toml",
+]
+
+[[package]]
+name = "axross-printer-desktop"
+version = "0.1.0"
+
+[[package]]
+name = "axross-printer-diag"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "log",
 ]
 
 [[package]]

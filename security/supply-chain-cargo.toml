@@ -8,7 +8,7 @@
 # Entries for crates and versions the other axross projects reviewed are
 # copied from their baselines (the same .crate, the same SHA-256).
 lock = "../Cargo.lock"
-own = ["axross-printer-core", "axross-printer-ipp", "axross-printer-raw", "axross-printer-discover", "axross-printer-usb", "axross-printer-raster", "axross-printer-render", "axross-printer-engine", "axross-printer-testkit", "axross-printer-cli", "axross-printer-gui"]
+own = ["axross-printer-core", "axross-printer-ipp", "axross-printer-raw", "axross-printer-discover", "axross-printer-usb", "axross-printer-raster", "axross-printer-render", "axross-printer-engine", "axross-printer-testkit", "axross-printer-cli", "axross-printer-gui", "axross-printer-diag", "axross-printer-desktop"]
 baseline_dir = "cargo_baseline"
 cache_dir = "../target/supply-chain-cache"
 min_age_days = 14

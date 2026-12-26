@@ -50,8 +50,15 @@ fn merge_status(into: &mut PrinterStatus, other: PrinterStatus) {
 }
 
 /// Status of a raw, LPD or USB printer: SNMP and PJL, each best effort.
-fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) {
+fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) -> Result<()> {
     let host = spec.uri.host.clone();
+    // is anything there? (one connect, short): a dead address fails here, once
+    let tcp = axross_printer_core::net::connect(&host, spec.uri.port, axross_printer_core::Deadline::after(ctx.timeout.min(Duration::from_secs(3))), &ctx.cancel);
+    let tcp_err = match tcp {
+        Ok(_) => None,
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(e) => Some(e),
+    };
     if spec.saved.snmp && spec.uri.scheme != Scheme::Usb {
         match snmp::printer_info(&host, 161, &ctx.snmp_community, Duration::from_secs(4), &ctx.cancel) {
             Ok(s) => {
@@ -67,7 +74,7 @@ fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) {
             Err(e) => info.notes.push(format!("SNMP: {e}")),
         }
     }
-    if spec.uri.scheme == Scheme::Socket {
+    if spec.uri.scheme == Scheme::Socket && tcp_err.is_none() {
         if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(&spec.uri, Query::Status, Duration::from_millis(1500), &ctx.cancel) {
             merge_status(&mut info.status, pjl::status_of(&r));
         }
@@ -82,7 +89,7 @@ fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) {
             }
         }
     }
-    if spec.uri.scheme == Scheme::Lpd {
+    if spec.uri.scheme == Scheme::Lpd && tcp_err.is_none() {
         if let Ok(t) = axross_printer_raw::lpd::queue_status(&spec.uri, axross_printer_core::Deadline::after(Duration::from_secs(4)), &ctx.cancel) {
             if info.status.message.is_empty() {
                 info.status.message = t.lines().next().unwrap_or("").trim().to_string();
@@ -92,6 +99,14 @@ fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) {
             }
         }
     }
+    if let Some(e) = tcp_err {
+        // nothing answered on the TCP port and SNMP said nothing either: unreachable
+        if info.status.sources.is_empty() {
+            return Err(e);
+        }
+        info.notes.push(format!("{}: {e}", spec.uri.authority()));
+    }
+    Ok(())
 }
 
 pub fn printer_info(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterInfo> {
@@ -116,7 +131,7 @@ pub fn printer_info(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterInfo> {
             info.notes.push("USB printers report no status over the bus here".into());
         }
         Scheme::Socket | Scheme::Lpd => {
-            side_channel_status(spec, ctx, &mut info);
+            side_channel_status(spec, ctx, &mut info)?;
         }
     }
     if let Some(l) = spec.saved.language {
@@ -134,7 +149,10 @@ pub fn printer_status(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterStatus> {
         }
         _ => {
             let mut i = PrinterInfo::default();
-            side_channel_status(spec, ctx, &mut i);
+            side_channel_status(spec, ctx, &mut i)?;
+            if i.status.sources.is_empty() {
+                i.status.message = "reachable; this printer reports no status".into();
+            }
             Ok(i.status)
         }
     }

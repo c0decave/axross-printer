@@ -1,0 +1,4 @@
+crates/axross-printer-diag/src/diag.rs -text
+crates/axross-printer-desktop/src/desktop_entry.rs -text
+*.der binary
+*.gz binary

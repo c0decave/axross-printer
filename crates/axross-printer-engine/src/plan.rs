@@ -109,8 +109,9 @@ fn choose_dpi(spec: &PrinterSpec, caps: Option<&Capabilities>, lang: Language, o
         return nearest(want, &list).ok_or_else(|| Error::Unsupported("no usable resolution".into()));
     }
     // no list: the user's choice, the profile's, or 300
-    let d = opts.dpi.or(spec.saved.dpi).unwrap_or(match lang {
-        Language::Pclxl | Language::Pcl | Language::PostScript => nearest(want, &[150, 300, 600]).unwrap_or(300),
+    let d = opts.dpi.or(spec.saved.dpi).map(|d| if lang == Language::Pcl { nearest(d, &[75, 100, 150, 200, 300, 600]).unwrap_or(300) } else { d }).unwrap_or(match lang {
+        Language::Pcl => nearest(want, &[75, 100, 150, 200, 300, 600]).unwrap_or(300),
+        Language::Pclxl | Language::PostScript => nearest(want, &[150, 300, 600]).unwrap_or(300),
         _ => 300,
     });
     Ok(d)

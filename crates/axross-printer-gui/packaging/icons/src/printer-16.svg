@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>axross-printer (16 px)</title>
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="#0D1013"/>
+  <rect x="4.5" y="1.8" width="7" height="5" rx="0.8" fill="#ECEFF2"/>
+  <rect x="1.8" y="6" width="12.4" height="5.6" rx="1.8" fill="#15191C" stroke="#6EBCFC" stroke-width="1.2"/>
+  <rect x="4.5" y="10" width="7" height="4.4" rx="0.6" fill="#ECEFF2"/>
+  <circle cx="11.7" cy="8" r="0.9" fill="#61CB7C"/>
+</svg>

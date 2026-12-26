@@ -1,0 +1,18 @@
+# icons_lock 1
+# tool printer
+# id io.github.c0decave.axross-printer
+# generator make_icons.py
+# renderer Qt 6.11.0 QtSvg
+4f24d22a6b432779d4c77803dd0836f409dcc30790273f5cf5aee5998f5da108  src/printer-16.svg
+c99ee9d9baf55e29fd6e5c859e8c6ad6785359f8707d3882ec4d8ecfa907d6fd  src/printer.svg
+2f966116fb58bba2b9bc072ef3c710559e175b3b5ef11ddc03807e713ec688d6  hicolor/128x128/apps/io.github.c0decave.axross-printer.png
+43276bb6780a86b0a4a603e87c141b616d741ad6e7a15f1ddaf80cb38e19a82e  hicolor/16x16/apps/io.github.c0decave.axross-printer.png
+d6361c6fdc567c1faeb2f68a7b8e019bb601cc3d9c4c77eb72e75f2753eb058c  hicolor/24x24/apps/io.github.c0decave.axross-printer.png
+7f31c408ab9043b03d1dc2de01e2448e2ae7931bbb69d708513dc7ba3d37b623  hicolor/256x256/apps/io.github.c0decave.axross-printer.png
+ce052818317a30bb3abdb7f7843f136f4e102c74d73fcead9ad5aaf38395954e  hicolor/32x32/apps/io.github.c0decave.axross-printer.png
+dee2766f210cd3b3fcfbb2f223a986a10debfda00798fd8be8c473f9c6fa6204  hicolor/48x48/apps/io.github.c0decave.axross-printer.png
+ea5e8e7dc1948b3d76a08c52c9361d25d7b8121329d3cae5be8edc117f72182a  hicolor/512x512/apps/io.github.c0decave.axross-printer.png
+f5df8c1fc7ecc5bde756a50d9668e941a7cecb10739fbdcb32045e53946e373c  hicolor/64x64/apps/io.github.c0decave.axross-printer.png
+c99ee9d9baf55e29fd6e5c859e8c6ad6785359f8707d3882ec4d8ecfa907d6fd  hicolor/scalable/apps/io.github.c0decave.axross-printer.svg
+b8ec21e7a952cf69b9b60990e59dfc1b36a38de879d9f4e70cf04082bd852ccb  io.github.c0decave.axross-printer.icns
+acd80dec8c663316acfcbc11f669a968f573cdfd3b71bb6d7227c4d713048d95  io.github.c0decave.axross-printer.ico

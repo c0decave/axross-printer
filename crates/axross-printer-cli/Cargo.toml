@@ -1,12 +1,18 @@
 [package]
 name = "axross-printer-cli"
-description = "axross-printer: the command line"
+description = "axross-printer: the command line (print, discover, status, jobs, cancel, info, add, remove)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 authors.workspace = true
+keywords = ["printer", "ipp", "airprint", "pdf", "usb"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[[bin]]
+name = "axross-printer"
+path = "src/main.rs"
 
 [dependencies]
 axross-printer-core.workspace = true
@@ -15,5 +21,9 @@ axross-printer-ipp.workspace = true
 axross-printer-raw.workspace = true
 axross-printer-discover.workspace = true
 axross-printer-usb.workspace = true
+axross-printer-diag.workspace = true
 serde_json.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+axross-printer-testkit.workspace = true

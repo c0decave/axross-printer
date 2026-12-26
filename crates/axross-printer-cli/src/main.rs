@@ -1,0 +1,76 @@
+//! axross-printer: print directly to network and USB printers.
+#![forbid(unsafe_code)]
+
+mod args;
+mod cmd;
+mod out;
+
+use axross_printer_core::Error;
+
+pub const HELP: &str = "\
+axross-printer: print directly to the printer (IPP, raw 9100, LPD, USB), no print system needed
+
+USAGE
+  axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]
+  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]
+                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]
+  axross-printer add NAME --usb [N]       save a USB printer (N: its number in `discover --usb`)
+  axross-printer remove NAME
+  axross-printer printers [--json]
+  axross-printer info    -P PRINTER [--json]
+  axross-printer status  -P PRINTER [--json]
+  axross-printer print FILE... -P PRINTER [options]
+  axross-printer jobs    -P PRINTER [--all] [--json]
+  axross-printer cancel  -P PRINTER JOBID
+  axross-printer identify -P PRINTER
+  axross-printer trust   -P PRINTER [--remove]
+  axross-printer history [--clear]
+  axross-printer gui [--foreground]
+
+PRINTER is a saved name or an address: ipps://host/ipp/print  socket://host[:9100]  lpd://host/queue  usb://Make/Model
+
+PRINT OPTIONS
+  -n, --copies N     --duplex long|short|off     --media a4|letter|iso_a4_210x297mm
+  --color | --gray | --mono     --quality draft|normal|high     --pages 1-3,7
+  --orientation portrait|landscape     --scale fit|fill|none     --dpi N
+  --format auto|pdf|pwg|urf|pclm|pclxl|pcl|ps|jpeg|text     --title TEXT     --hide-name
+  --dry-run         show the plan and convert, send nothing
+  --save FILE       write the converted data to FILE instead of sending it
+  --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg
+  --wait            wait until an IPP job is finished
+  --allow-printer-control   let ready-made PS/PCL files carry PJL/PostScript control (off by default)
+
+CONNECTION OPTIONS
+  --timeout S                  per-request time budget (default 15)
+  --trust-fingerprint SHA256:..  trust this certificate (ipps), pin it on success
+  --replace-pin                with --trust-fingerprint: replace a CHANGED pin (explicit, never automatic)
+  --insecure-tls               accept any certificate for this one command (never stored)
+  --allow-plain-ipp            allow ipp:// (unencrypted) for an address given on the command line
+  --user NAME  --password-file FILE | --password-stdin     (or AXROSS_PRINTER_PASSWORD)
+  --community NAME             SNMP community (default public)
+  --json                       machine-readable output
+  --debug                      log to the terminal too
+
+EXIT CODES  0 ok   1 local error   2 usage   3 printer unreachable   4 printer refused   5 certificate trust   6 conversion failed
+";
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let debug = argv.iter().any(|a| a == "--debug");
+    let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
+    cfg.debug = debug;
+    cfg.stall_after = None;
+    cfg.targets = vec!["axross_printer_cli", "axross_printer_engine", "axross_printer_ipp", "axross_printer_raw", "axross_printer_usb", "axross_printer_discover"];
+    axross_printer_diag::init(cfg);
+    match cmd::run(&argv) {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            out::error(&e);
+            if matches!(e, Error::Usage(_)) {
+                eprintln!("(axross-printer --help lists the commands)");
+            }
+            axross_printer_diag::flush();
+            std::process::exit(e.exit_code());
+        }
+    }
+}

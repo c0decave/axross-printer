@@ -137,6 +137,10 @@ fn handle(mut s: TcpStream, st: Arc<Mutex<State>>) -> std::io::Result<()> {
             break;
         }
     }
-    st.lock().unwrap().jobs.push(data);
+    // probes (a bare connect) and status queries are not jobs
+    let query = data.len() < 200 && String::from_utf8_lossy(&data).contains("@PJL INFO ");
+    if !data.is_empty() && !query {
+        st.lock().unwrap().jobs.push(data);
+    }
     Ok(())
 }

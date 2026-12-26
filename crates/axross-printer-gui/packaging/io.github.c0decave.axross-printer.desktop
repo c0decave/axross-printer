@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=axross-printer
+GenericName=Printer
+Comment=Print directly to network and USB printers: IPP, raw 9100, LPD, no print system needed
+Exec=axross-printer-gui
+Icon=io.github.c0decave.axross-printer
+Terminal=false
+Categories=Utility;Printing;
+Keywords=printer;print;ipp;airprint;pdf;usb;
+StartupNotify=true
+StartupWMClass=io.github.c0decave.axross-printer

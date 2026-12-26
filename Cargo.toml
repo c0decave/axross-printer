@@ -12,6 +12,8 @@ members = [
     "crates/axross-printer-testkit",
     "crates/axross-printer-cli",
     "crates/axross-printer-gui",
+    "crates/axross-printer-diag",
+    "crates/axross-printer-desktop",
 ]
 
 [workspace.package]
@@ -33,6 +35,8 @@ axross-printer-usb = { path = "crates/axross-printer-usb", version = "0.1.0" }
 axross-printer-raster = { path = "crates/axross-printer-raster", version = "0.1.0" }
 axross-printer-render = { path = "crates/axross-printer-render", version = "0.1.0" }
 axross-printer-engine = { path = "crates/axross-printer-engine", version = "0.1.0" }
+axross-printer-diag = { path = "crates/axross-printer-diag", version = "0.1.0" }
+axross-printer-desktop = { path = "crates/axross-printer-desktop", version = "0.1.0" }
 axross-printer-testkit = { path = "crates/axross-printer-testkit", version = "0.1.0" }
 libc = "0.2.191"
 log = "0.4"
@@ -44,3 +48,10 @@ toml = { version = "1.1.8", default-features = false, features = ["std", "serde"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# (the sandbox shares a small disk: dev and test builds carry line tables only)
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

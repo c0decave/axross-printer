@@ -1,0 +1,12 @@
+[package]
+name = "axross-printer-desktop"
+description = "axross shared kit: opt-in desktop menu entry and icons (a byte-identical copy of axross-shared desktop_entry.rs, see kit.lock)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+path = "src/desktop_entry.rs"

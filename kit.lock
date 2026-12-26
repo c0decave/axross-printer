@@ -1,0 +1,17 @@
+{
+  "kit_lock": 1,
+  "source": "axross-shared",
+  "commit": "220ba135e5736453f4b6c4bcd37bef98500fbd8c",
+  "files": [
+    {
+      "path": "crates/axross-printer-desktop/src/desktop_entry.rs",
+      "from": "desktop-entry/desktop_entry.rs",
+      "sha256": "b4ac3062d2105bfb9aebda2c32578bd33674927a4da17ddd98062b3523f882e3"
+    },
+    {
+      "path": "crates/axross-printer-diag/src/diag.rs",
+      "from": "diag/diag.rs",
+      "sha256": "095081865c736fabbc17788258854b357be713e0a4dac668a563813a2b36e97d"
+    }
+  ]
+}

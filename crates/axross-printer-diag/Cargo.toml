@@ -1,0 +1,18 @@
+[package]
+name = "axross-printer-diag"
+description = "axross shared kit: log file, crash.log, thread dumps, GUI-stall watchdog (a byte-identical copy of axross-shared diag.rs, see kit.lock)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+path = "src/diag.rs"
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

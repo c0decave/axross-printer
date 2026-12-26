@@ -1,0 +1,258 @@
+//! The binary against the fake printers.
+
+use axross_printer_testkit::fake9100::Fake9100;
+use axross_printer_testkit::fakeipp::{FakeIpp, sha_hex};
+use axross_printer_testkit::{CERT1, sample_pdf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+struct T {
+    dir: std::path::PathBuf,
+}
+
+impl T {
+    fn new(tag: &str) -> T {
+        let dir = std::env::temp_dir().join(format!("axp-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("state")).unwrap();
+        T { dir }
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_axross-printer"))
+            .args(args)
+            .env("AXROSS_PRINTER_CONFIG_DIR", self.dir.join("cfg"))
+            .env("XDG_STATE_HOME", self.dir.join("state"))
+            .env("HOME", &self.dir)
+            .env_remove("AXROSS_PRINTER_PASSWORD")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+    fn file(&self, name: &str, data: &[u8]) -> String {
+        let p = self.dir.join(name);
+        std::fs::write(&p, data).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for T {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().unwrap_or(-1)
+}
+
+#[test]
+fn ipp_printer_lifecycle() {
+    let t = T::new("ipp");
+    let f = FakeIpp::start(false);
+    let uri = f.uri();
+    // plain ipp needs the opt-in, with a warning
+    let o = t.run(&["add", "office", &uri]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("not encrypted"));
+    let o = t.run(&["add", "office", &uri, "--allow-plain-ipp"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("WARNING") && err(&o).contains("plain ipp://"));
+    assert!(out(&o).contains("Axross Test LaserJet 9000"));
+    let o = t.run(&["printers"]);
+    assert!(out(&o).contains("office") && out(&o).contains("(from the printer)"), "{}", out(&o));
+    let o = t.run(&["info", "-P", "office"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("application/pdf") && s.contains("RS300-600") && s.contains("Magenta Toner"), "{s}");
+    let o = t.run(&["status", "-P", "office"]);
+    let s = out(&o);
+    assert!(s.contains("state    : idle") && s.contains("LOW") && s.contains("]   7%"), "{s}");
+    let o = t.run(&["status", "-P", "office", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(v["state"], "idle");
+    assert_eq!(v["supplies"][2]["level"], 7);
+    // print with options and wait
+    let pdf = t.file("a.pdf", &sample_pdf(2));
+    let o = t.run(&["print", &pdf, "-P", "office", "-n", "2", "--duplex", "long", "--media", "a4", "--wait"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("job 1") && out(&o).contains("completed"), "{}", out(&o));
+    assert_eq!(f.jobs()[0].data, sample_pdf(2));
+    let o = t.run(&["jobs", "-P", "office", "--all"]);
+    assert!(out(&o).contains("a.pdf"), "{}", out(&o));
+    let o = t.run(&["cancel", "-P", "office", "1"]);
+    assert_eq!(code(&o), 0);
+    let o = t.run(&["cancel", "-P", "office", "99"]);
+    assert_eq!(code(&o), 4, "{}", err(&o));
+    assert!(err(&o).contains("client-error-not-found"));
+    assert_eq!(code(&t.run(&["identify", "-P", "office"])), 0);
+    // --dry-run: plan + Validate-Job, nothing printed
+    let n = f.jobs().len();
+    let o = t.run(&["print", &pdf, "-P", "office", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(v["validate"], "accepted");
+    assert_eq!(f.jobs().len(), n);
+    let o = t.run(&["history"]);
+    assert!(out(&o).contains("a.pdf"));
+    assert_eq!(code(&t.run(&["remove", "office"])), 0);
+    assert_eq!(code(&t.run(&["remove", "office"])), 2);
+}
+
+#[test]
+fn raw_printer_probe_and_print() {
+    let t = T::new("raw");
+    let f = Fake9100::start();
+    let o = t.run(&["add", "raw1", &f.uri(), "--no-snmp"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // the fake lists PCL PCLXL POSTSCRIPT: the fixed preference takes PCL XL, and says where it came from
+    assert!(out(&o).contains("language: pclxl (reported by the printer through pjl"), "{}", out(&o));
+    let o = t.run(&["printers", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(v[0]["language"], "pclxl");
+    assert_eq!(v[0]["pjl"], true);
+    let pdf = t.file("b.pdf", &sample_pdf(1));
+    let o = t.run(&["print", &pdf, "-P", "raw1", "--dpi", "150", "--mono"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let job = f.wait_jobs(1).remove(0);
+    assert!(job.starts_with(b"\x1b%-12345X@PJL JOB"));
+    // without a language and with a printer that does not say: refused (the tool never guesses)
+    let o = t.run(&["add", "x", "socket://127.0.0.1:9", "--no-check"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("--language"));
+    let o = t.run(&["add", "x", "socket://127.0.0.1:9"]);
+    assert_eq!(code(&o), 6, "{}", err(&o));
+}
+
+#[test]
+fn offline_conversion_to_a_file() {
+    let t = T::new("offline");
+    let pdf = t.file("c.pdf", &sample_pdf(2));
+    for (lang, magic) in [("pwg", &b"RaS2"[..]), ("urf", b"UNIRAST\0"), ("pclxl", b") HP-PCL XL"), ("ps", b"%!PS-Adobe-3.0"), ("pcl", b"\x1bE"), ("pclm", b"%PCLm 1.0")] {
+        let outp = t.dir.join(format!("out.{lang}"));
+        let o = t.run(&["print", &pdf, "--offline", lang, "--save", outp.to_str().unwrap(), "--dpi", "72", "--pages", "2"]);
+        assert_eq!(code(&o), 0, "{lang}: {}", err(&o));
+        let data = std::fs::read(&outp).unwrap();
+        assert!(data.starts_with(magic), "{lang}: {:?}", &data[..16]);
+        assert!(out(&o).contains("1 page(s)"), "{}", out(&o));
+    }
+    // a PDF straight through
+    let outp = t.dir.join("out.pdf");
+    let o = t.run(&["print", &pdf, "--offline", "pdf", "--save", outp.to_str().unwrap()]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(std::fs::read(&outp).unwrap(), sample_pdf(2));
+    // --offline without --save
+    assert_eq!(code(&t.run(&["print", &pdf, "--offline", "pwg"])), 2);
+    // a bad page range
+    let o = t.run(&["print", &pdf, "--offline", "pwg", "--save", outp.to_str().unwrap(), "--pages", "9"]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+}
+
+#[test]
+fn refusing_printer_control_and_missing_files() {
+    let t = T::new("refuse");
+    let evil = t.file("evil.ps", b"%!PS-Adobe-3.0\n(x) deletefile\n");
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
+    assert_eq!(code(&o), 6);
+    assert!(err(&o).contains("--allow-printer-control"));
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap(), "--allow-printer-control"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = t.run(&["print", "/nonexistent.pdf", "--offline", "pwg", "--save", "/tmp/x"]);
+    assert_eq!(code(&o), 1);
+}
+
+#[test]
+fn tls_trust_on_the_command_line() {
+    let t = T::new("tls");
+    let f = FakeIpp::start(true);
+    let uri = f.uri();
+    let o = t.run(&["status", "-P", &uri]);
+    assert_eq!(code(&o), 5, "{}", err(&o));
+    let fp = axross_printer_core::error::fingerprint_display(&sha_hex(CERT1));
+    assert!(err(&o).contains(&format!("--trust-fingerprint {fp}")), "{}", err(&o));
+    assert_eq!(f.state.lock().unwrap().requests, 0);
+    // a wrong fingerprint is not enough
+    let o = t.run(&["status", "-P", &uri, "--trust-fingerprint", &format!("SHA256:{}", "00:".repeat(31) + "00")]);
+    assert_eq!(code(&o), 5);
+    let o = t.run(&["status", "-P", &uri, "--trust-fingerprint", &fp]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // saved printer: pinned from then on
+    let o = t.run(&["add", "sec", &uri, "--no-check"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = t.run(&["status", "-P", "sec"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = t.run(&["trust", "-P", "sec"]);
+    assert!(out(&o).contains(&fp));
+    // a changed certificate: hard error with both fingerprints
+    let g = FakeIpp::start_with(true, axross_printer_testkit::CERT2, axross_printer_testkit::KEY2);
+    let t2 = T::new("tls2");
+    // seed the pin of g's address with cert 1's hash
+    let guri = g.uri();
+    let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &fp]);
+    assert_eq!(code(&o), 5, "the wrong fingerprint for a new printer is just 'unknown'");
+    let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &axross_printer_core::error::fingerprint_display(&sha_hex(axross_printer_testkit::CERT2))]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let h = FakeIpp::start_with(true, CERT1, axross_printer_testkit::KEY1);
+    // same host:port cannot be reused for a second server, so change the pin by hand
+    let pin_file = t2.dir.join("cfg/known_printers.toml");
+    let text = std::fs::read_to_string(&pin_file).unwrap();
+    assert!(text.contains(&sha_hex(axross_printer_testkit::CERT2)));
+    std::fs::write(&pin_file, text.replace(&sha_hex(axross_printer_testkit::CERT2), &sha_hex(CERT1))).unwrap();
+    let o = t2.run(&["status", "-P", &guri]);
+    assert_eq!(code(&o), 5);
+    assert!(err(&o).contains("CHANGED"), "{}", err(&o));
+    let new_fp = axross_printer_core::error::fingerprint_display(&sha_hex(axross_printer_testkit::CERT2));
+    let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &new_fp]);
+    assert_eq!(code(&o), 5, "no replacement without --replace-pin");
+    let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &new_fp, "--replace-pin"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    drop(h);
+}
+
+#[test]
+fn usage_and_unreachable_exit_codes() {
+    let t = T::new("codes");
+    assert_eq!(code(&t.run(&["nonsense"])), 2);
+    assert_eq!(code(&t.run(&["print"])), 2);
+    assert_eq!(code(&t.run(&["status"])), 2);
+    assert_eq!(code(&t.run(&["status", "-P", "nobody"])), 2);
+    assert_eq!(code(&t.run(&["print", "x", "-P", "socket://h", "--copies", "abc"])), 2);
+    assert_eq!(code(&t.run(&["print", "x", "-P", "socket://h", "--duplex", "sideways"])), 2);
+    assert_eq!(code(&t.run(&["--version"])), 0);
+    assert_eq!(code(&t.run(&["print", "--help"])), 0);
+    // nothing listens here
+    let o = t.run(&["status", "-P", "socket://127.0.0.1:1", "--timeout", "2"]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    // a black hole: bounded
+    let start = Instant::now();
+    // (in this sandbox a proxy completes the TCP connect to any address, so the exit code can be 0 or 3)
+    let o = t.run(&["status", "-P", "socket://192.0.2.1", "--timeout", "2", "--community", "x"]);
+    assert!(matches!(code(&o), 0 | 3), "{}", err(&o));
+    let o = t.run(&["status", "-P", "ipp://192.0.2.1/ipp/print", "--allow-plain-ipp", "--timeout", "2"]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(start.elapsed() < Duration::from_secs(12), "{:?}", start.elapsed());
+    // credentials never on the command line
+    assert_eq!(code(&t.run(&["status", "-P", "socket://h", "--user", "u"])), 2);
+}
+
+#[test]
+fn password_from_a_file_goes_only_over_tls() {
+    let t = T::new("auth");
+    let f = FakeIpp::start(true);
+    f.state.lock().unwrap().require_auth = Some("Basic dTpzZWNyZXQ=".into());
+    let pw = t.file("pw", b"secret\n");
+    let fp = axross_printer_core::error::fingerprint_display(&sha_hex(CERT1));
+    let o = t.run(&["status", "-P", &f.uri(), "--trust-fingerprint", &fp]);
+    assert_eq!(code(&o), 4, "{}", err(&o));
+    let o = t.run(&["status", "-P", &f.uri(), "--trust-fingerprint", &fp, "--user", "u", "--password-file", &pw]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // plain http never gets a password
+    let p = FakeIpp::start(false);
+    let o = t.run(&["status", "-P", &p.uri(), "--allow-plain-ipp", "--user", "u", "--password-file", &pw]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(p.state.lock().unwrap().auth_headers.is_empty());
+}
