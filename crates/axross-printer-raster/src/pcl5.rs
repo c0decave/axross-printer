@@ -40,10 +40,7 @@ pub fn packbits_row(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<()> {
-    if pages.is_empty() {
-        return Err("no pages".into());
-    }
+pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
     if job.dpi_x != job.dpi_y || ![75, 100, 150, 200, 300, 600, 1200].contains(&job.dpi_x) {
         return Err("PCL 5 raster needs 75, 100, 150, 200, 300, 600 or 1200 dpi".into());
     }
@@ -59,7 +56,10 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<
     o.extend_from_slice(format!("\x1b&u{}D\x1b*t{}R", job.dpi_x, job.dpi_x).as_bytes());
     w.write_all(&o).map_err(io)?;
     let mut comp = Vec::new();
+    let mut count = 0usize;
     for p in pages {
+        let p = &p?;
+        count += 1;
         if p.format != PixelFormat::Mono1 {
             return Err("PCL 5 raster takes 1-bit pages (dither first)".into());
         }
@@ -85,6 +85,9 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<
             w.write_all(&o).map_err(io)?;
         }
         w.write_all(b"\x1b*rC\x0c").map_err(io)?;
+    }
+    if count == 0 {
+        return Err("no pages".into());
     }
     w.write_all(b"\x1bE").map_err(io)
 }
@@ -259,7 +262,7 @@ mod tests {
             j.copies = 2;
             j.duplex = Duplex::Short;
             let mut o = Vec::new();
-            write_pcl5(&mut o, &j, &pages).unwrap();
+            write_pcl5(&mut o, &j, crate::ok_pages(&pages)).unwrap();
             assert!(o.starts_with(b"\x1bE\x1b&l26A"));
             let d = read_pcl5(&o, 1 << 28).unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
             assert_eq!((d.paper, d.copies, d.duplex, d.dpi), (26, 2, 2, 300));
@@ -275,14 +278,14 @@ mod tests {
     #[test]
     fn only_mono_and_known_resolutions() {
         let mut o = Vec::new();
-        assert!(write_pcl5(&mut o, &JobSpec::new(300, (595, 842), "x"), &[Page::blank(8, 8, PixelFormat::Gray8)]).is_err());
-        assert!(write_pcl5(&mut o, &JobSpec::new(333, (595, 842), "x"), &[mono(8, 8)]).is_err());
+        assert!(write_pcl5(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[Page::blank(8, 8, PixelFormat::Gray8)])).is_err());
+        assert!(write_pcl5(&mut o, &JobSpec::new(333, (595, 842), "x"), crate::ok_pages(&[mono(8, 8)])).is_err());
     }
 
     #[test]
     fn reader_survives_mutations() {
         let mut o = Vec::new();
-        write_pcl5(&mut o, &JobSpec::new(300, (595, 842), "x"), &[mono(64, 20)]).unwrap();
+        write_pcl5(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[mono(64, 20)])).unwrap();
         let mut seed = 77u32;
         let mut rnd = || {
             seed ^= seed << 13;

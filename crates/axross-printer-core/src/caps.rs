@@ -53,6 +53,8 @@ pub struct Capabilities {
     pub operations: Vec<u16>,
     pub pwg_resolutions: Vec<(u32, u32)>,
     pub pwg_color_types: Vec<String>,
+    /// `pwg-raster-document-sheet-back`: normal, rotated, manual-tumble, flipped.
+    pub pwg_sheet_back: String,
     /// `urf-supported` tokens: `V1.4`, `W8`, `SRGB24`, `RS300-600`, `DM1`, ...
     pub urf: Vec<String>,
     pub pclm_resolutions: Vec<(u32, u32)>,

@@ -161,7 +161,7 @@ fn pclm_written_by_us_renders_back_the_same() {
     let page = Page::new(w, h, PixelFormat::Rgb8, data).unwrap();
     let job = JobSpec::new(72, (w, h), "custom_x_200x120");
     let mut pdf = Vec::new();
-    axross_printer_raster::pclm::write_pclm(&mut pdf, &job, &[page.clone()], &Default::default()).unwrap();
+    axross_printer_raster::pclm::write_pclm(&mut pdf, &job, axross_printer_raster::ok_pages(&[page.clone()]), &Default::default()).unwrap();
     let b = Budget::default();
     // (the PCLm header differs from "%PDF-": sniff by hand through a PDF-headed copy)
     assert!(pdf.starts_with(b"%PCLm 1.0"));
@@ -176,4 +176,24 @@ fn pclm_written_by_us_renders_back_the_same() {
     }
     let mean = err as f64 / page.data.len() as f64;
     assert!(mean < 8.0, "mean error {mean}");
+}
+
+#[test]
+fn image_wrapped_into_a_pdf_renders_back() {
+    let mut rgb = image::RgbImage::new(300, 200);
+    for (x, _y, p) in rgb.enumerate_pixels_mut() {
+        *p = if x < 150 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) };
+    }
+    let mut bytes = Vec::new();
+    rgb.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    let b = Budget::default();
+    let doc = open_bytes(bytes, (595, 842), &b).unwrap();
+    let pdf = axross_printer_render::wrap::image_to_pdf(&doc, (595, 842), Scaling::Fit, Orientation::Auto, &b).unwrap();
+    let d2 = open_bytes(pdf, (595, 842), &b).unwrap();
+    assert_eq!(d2.kind, Kind::Pdf);
+    assert_eq!(d2.pages, vec![(595.0, 842.0)]);
+    let p = &render_pages(&d2, &[0], &target(298, 421, 36), &b).unwrap()[0];
+    let red = p.data.chunks_exact(3).filter(|c| c[0] > 200 && c[1] < 60).count();
+    let blue = p.data.chunks_exact(3).filter(|c| c[2] > 200 && c[0] < 60).count();
+    assert!(red > 5000 && blue > 5000, "{red} {blue}");
 }

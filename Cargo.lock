@@ -162,8 +162,12 @@ dependencies = [
  "axross-printer-raster",
  "axross-printer-raw",
  "axross-printer-render",
+ "axross-printer-testkit",
  "axross-printer-usb",
+ "image",
  "log",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -216,6 +220,7 @@ dependencies = [
  "axross-printer-core",
  "axross-printer-raster",
  "axross-printer-testkit",
+ "flate2",
  "hayro",
  "image",
  "log",

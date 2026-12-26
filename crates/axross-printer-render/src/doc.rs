@@ -12,6 +12,17 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+impl Document {
+    /// The document as PDF bytes: the file itself, or the PDF made from text.
+    pub fn as_pdf(&self) -> Option<&Arc<Vec<u8>>> {
+        match self.kind {
+            Kind::Pdf => Some(&self.bytes),
+            Kind::Text => self.pdf.as_ref(),
+            _ => None,
+        }
+    }
+}
+
 /// Hard limits for one document operation.
 #[derive(Clone, Debug)]
 pub struct Budget {
@@ -283,4 +294,13 @@ pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, bu
         }
         _ => Err(Error::Conversion("ready printer data is not rendered".into())),
     }
+}
+
+/// (for the wrapper module)
+pub(crate) fn run_budgeted_pub<T: Send + 'static>(budget: &Budget, what: &str, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    run_budgeted(budget, what, f)
+}
+
+pub(crate) fn image_decode_pub(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
+    image_decode(bytes, max_pixels)
 }

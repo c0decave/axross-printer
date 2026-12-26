@@ -9,6 +9,7 @@ pub mod doc;
 pub mod layout;
 pub mod sniff;
 pub mod text;
+pub mod wrap;
 
 pub use doc::{Budget, Document, RenderTarget, open_bytes, render_pages};
 pub use sniff::{Kind, sniff};

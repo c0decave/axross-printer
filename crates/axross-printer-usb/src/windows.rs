@@ -13,7 +13,7 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
     SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
-use windows_sys::Win32::Foundation::GUID;
+use windows_sys::core::GUID;
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
 /// GUID_DEVINTERFACE_USBPRINT {28d78fad-5a12-11d1-ae5b-0000f803a8c2} [verify]
@@ -44,7 +44,7 @@ fn device_paths() -> Vec<String> {
             // a u32-aligned buffer for SP_DEVICE_INTERFACE_DETAIL_DATA_W
             let mut buf = vec![0u32; (needed as usize).div_ceil(4) + 1];
             let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-            (*detail).cbSize = if cfg!(target_pointer_width = "64") { 8 } else { 6 };
+            (*detail).cbSize = if cfg!(target_pointer_width = "64") { 8 } else { 6 }; // the documented sizes of the fixed part
             if SetupDiGetDeviceInterfaceDetailW(set, &data, detail, needed, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
                 continue;
             }

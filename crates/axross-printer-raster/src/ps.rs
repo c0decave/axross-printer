@@ -80,16 +80,17 @@ pub fn unascii85(s: &str, max: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn write_ps<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<()> {
-    if pages.is_empty() {
+pub fn write_ps<W: Write>(w: &mut W, job: &JobSpec, total: usize, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
+    if total == 0 {
         return Err("no pages".into());
     }
     let io = |e: std::io::Error| e.to_string();
     let mut head = String::new();
     head.push_str("%!PS-Adobe-3.0\n%%Creator: axross-printer\n");
-    head.push_str(&format!("%%Pages: {}\n%%DocumentMedia: {} {} {} 0 () ()\n%%EndComments\n", pages.len(), crate::ps::media_token(&job.media_name), job.media_pt.0, job.media_pt.1));
+    head.push_str(&format!("%%Pages: {}\n%%DocumentMedia: {} {} {} 0 () ()\n%%EndComments\n", total, crate::ps::media_token(&job.media_name), job.media_pt.0, job.media_pt.1));
     w.write_all(head.as_bytes()).map_err(io)?;
-    for (i, p) in pages.iter().enumerate() {
+    for (i, p) in pages.into_iter().enumerate() {
+        let p = &p?;
         let (cs, bits, decode, comps) = match p.format {
             PixelFormat::Rgb8 => ("DeviceRGB", 8, "[0 1 0 1 0 1]", 3),
             PixelFormat::Gray8 => ("DeviceGray", 8, "[0 1]", 1),
@@ -221,7 +222,7 @@ mod tests {
             j.copies = 2;
             j.duplex = Duplex::Short;
             let mut o = Vec::new();
-            write_ps(&mut o, &j, &pages).unwrap();
+            write_ps(&mut o, &j, pages.len(), crate::ok_pages(&pages)).unwrap();
             let s = String::from_utf8_lossy(&o);
             assert!(s.starts_with("%!PS-Adobe-3.0\n"));
             assert!(s.contains("%%Pages: 2") && s.contains("/NumCopies 2 /Duplex true /Tumble true"));
@@ -237,7 +238,7 @@ mod tests {
     #[test]
     fn reader_survives_mutations() {
         let mut o = Vec::new();
-        write_ps(&mut o, &JobSpec::new(300, (595, 842), "x"), &[page(16, 16, PixelFormat::Gray8)]).unwrap();
+        write_ps(&mut o, &JobSpec::new(300, (595, 842), "x"), 1, crate::ok_pages(&[page(16, 16, PixelFormat::Gray8)])).unwrap();
         let mut seed = 5u32;
         let mut rnd = || {
             seed ^= seed << 13;

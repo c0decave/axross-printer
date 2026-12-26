@@ -90,10 +90,7 @@ pub fn media_code(pt: (u32, u32)) -> u8 {
 
 /// The stream, from the `) HP-PCL XL` line to the closing `EndSession`
 /// (no PJL, no UEL: the job wrapper adds those).
-pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<()> {
-    if pages.is_empty() {
-        return Err("no pages".into());
-    }
+pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
     if job.dpi_x != job.dpi_y || job.dpi_x == 0 || job.dpi_x > 65535 {
         return Err("PCL XL needs a square resolution".into());
     }
@@ -108,7 +105,10 @@ pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result
     ubyte(&mut o, A_DATA_ORG, 1);
     o.push(OPEN_DATA_SOURCE);
     w.write_all(&o).map_err(io)?;
-    for (i, p) in pages.iter().enumerate() {
+    let mut count = 0usize;
+    for (i, p) in pages.into_iter().enumerate() {
+        let p = &p?;
+        count += 1;
         if p.width == 0 || p.height == 0 || p.width > 65535 || p.height > 65535 {
             return Err("page too large for PCL XL (65535 pixels)".into());
         }
@@ -181,6 +181,9 @@ pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result
         uint16(&mut o, A_PAGE_COPIES, job.copies.clamp(1, 999) as u16);
         o.push(END_PAGE);
         w.write_all(&o).map_err(io)?;
+    }
+    if count == 0 {
+        return Err("no pages".into());
     }
     o.clear();
     o.push(CLOSE_DATA_SOURCE);
@@ -366,7 +369,7 @@ mod tests {
         let mut o = Vec::new();
         let mut j = JobSpec::new(600, (595, 842), "iso_a4_210x297mm");
         j.copies = 2;
-        write_pclxl(&mut o, &j, &[page(10, 10, PixelFormat::Gray8)]).unwrap();
+        write_pclxl(&mut o, &j, crate::ok_pages(&[page(10, 10, PixelFormat::Gray8)])).unwrap();
         assert!(o.starts_with(b") HP-PCL XL;2;0;"));
         assert_eq!(*o.last().unwrap(), END_SESSION);
         // BeginSession is preceded by Measure(inch), UnitsPerMeasure(600,600)
@@ -383,7 +386,7 @@ mod tests {
                 let mut j = JobSpec::new(300, (595, 842), "x");
                 j.copies = 3;
                 j.duplex = Duplex::Long;
-                write_pclxl(&mut o, &j, &pages).unwrap();
+                write_pclxl(&mut o, &j, crate::ok_pages(&pages)).unwrap();
                 let dec = read_pclxl(&o, 1 << 28).unwrap_or_else(|e| panic!("{f:?} {w}x{h}: {e}"));
                 assert_eq!(dec.len(), 2);
                 assert_eq!(dec[0].copies, 3);
@@ -398,7 +401,7 @@ mod tests {
     fn rejects_garbage_without_panicking() {
         assert!(read_pclxl(b"nope", 100).is_err());
         let mut o = Vec::new();
-        write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), &[page(8, 8, PixelFormat::Rgb8)]).unwrap();
+        write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[page(8, 8, PixelFormat::Rgb8)])).unwrap();
         let mut seed = 21u32;
         let mut rnd = || {
             seed ^= seed << 13;
@@ -423,6 +426,6 @@ mod tests {
     fn page_too_large() {
         let mut o = Vec::new();
         let p = Page { width: 70000, height: 1, format: PixelFormat::Gray8, data: vec![0; 70000] };
-        assert!(write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), &[p]).is_err());
+        assert!(write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[p])).is_err());
     }
 }

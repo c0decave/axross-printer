@@ -210,36 +210,40 @@ impl PwgHeader {
     }
 }
 
-fn check_pages(job: &JobSpec, pages: &[Page]) -> Result<()> {
-    if pages.is_empty() {
+fn check_job(job: &JobSpec, total: usize) -> Result<()> {
+    if total == 0 {
         return Err("no pages".into());
     }
     if job.dpi_x == 0 || job.dpi_y == 0 {
         return Err("resolution is zero".into());
     }
-    for p in pages {
-        if p.width == 0 || p.height == 0 || (p.width as usize).saturating_mul(p.height as usize) > MAX_PIXELS || p.data.len() != p.stride() * p.height as usize {
-            return Err("a page has bad dimensions".into());
-        }
+    Ok(())
+}
+
+fn check_page(p: &Page) -> Result<()> {
+    if p.width == 0 || p.height == 0 || (p.width as usize).saturating_mul(p.height as usize) > MAX_PIXELS || p.data.len() != p.stride() * p.height as usize {
+        return Err("a page has bad dimensions".into());
     }
     Ok(())
 }
 
 /// Write a PWG Raster document. `Mono1` pages are `black_1`, `Gray8`
 /// `sgray_8`, `Rgb8` `srgb_8`.
-pub fn write_pwg<W: Write>(w: &mut W, job: &JobSpec, back: SheetBack, pages: &[Page]) -> Result<()> {
-    check_pages(job, pages)?;
+pub fn write_pwg<W: Write>(w: &mut W, job: &JobSpec, back: SheetBack, total: usize, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
+    check_job(job, total)?;
     let io = |e: std::io::Error| e.to_string();
     w.write_all(SYNC).map_err(io)?;
     let mut buf = Vec::new();
-    for (i, p) in pages.iter().enumerate() {
+    for (i, p) in pages.into_iter().enumerate() {
+        let p = p?;
+        check_page(&p)?;
         let back_side = job.duplex != Duplex::Off && i % 2 == 1;
         let transformed;
         let page = if back_side {
-            transformed = back.apply(job.duplex == Duplex::Short, p);
+            transformed = back.apply(job.duplex == Duplex::Short, &p);
             &transformed
         } else {
-            p
+            &p
         };
         let h = PwgHeader::for_page(job, page, back, back_side, 0)?;
         w.write_all(&h.to_bytes()).map_err(io)?;
@@ -316,17 +320,19 @@ pub fn urf_page_header(job: &JobSpec, page: &Page) -> Result<[u8; 32]> {
 }
 
 /// Write an Apple Raster (URF) document. The two resolutions must be equal.
-pub fn write_urf<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page]) -> Result<()> {
-    check_pages(job, pages)?;
+pub fn write_urf<W: Write>(w: &mut W, job: &JobSpec, total: usize, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
+    check_job(job, total)?;
     if job.dpi_x != job.dpi_y {
         return Err("URF needs square resolution".into());
     }
     let io = |e: std::io::Error| e.to_string();
     w.write_all(URF_MAGIC).map_err(io)?;
-    w.write_all(&(pages.len() as u32).to_be_bytes()).map_err(io)?;
+    w.write_all(&(total as u32).to_be_bytes()).map_err(io)?;
     let mut buf = Vec::new();
     for p in pages {
-        w.write_all(&urf_page_header(job, p)?).map_err(io)?;
+        let p = p?;
+        check_page(&p)?;
+        w.write_all(&urf_page_header(job, &p)?).map_err(io)?;
         buf.clear();
         let bpp = (p.format.bits_per_pixel() / 8) as usize;
         packbits::encode_page(&p.data, p.stride(), p.height as usize, bpp, &mut buf);
@@ -421,7 +427,7 @@ mod tests {
             for (w, hh) in [(1u32, 1u32), (7, 3), (8, 8), (101, 40), (300, 2)] {
                 let pages = vec![test_page(w, hh, f), test_page(w, hh, f)];
                 let mut out = Vec::new();
-                write_pwg(&mut out, &job(Duplex::Off), SheetBack::Normal, &pages).unwrap();
+                write_pwg(&mut out, &job(Duplex::Off), SheetBack::Normal, pages.len(), crate::ok_pages(&pages)).unwrap();
                 let dec = read_pwg(&out, 1 << 24).unwrap();
                 assert_eq!(dec.len(), 2);
                 assert_eq!(dec[0].rows, pages[0].data, "{f:?} {w}x{hh}");
@@ -435,7 +441,7 @@ mod tests {
         let front = test_page(40, 30, PixelFormat::Gray8);
         let back_p = test_page(40, 30, PixelFormat::Gray8);
         let mut out = Vec::new();
-        write_pwg(&mut out, &job(Duplex::Long), SheetBack::Flipped, &[front.clone(), back_p.clone()]).unwrap();
+        write_pwg(&mut out, &job(Duplex::Long), SheetBack::Flipped, 2, crate::ok_pages(&[front.clone(), back_p.clone()])).unwrap();
         let dec = read_pwg(&out, 1 << 24).unwrap();
         assert_eq!((dec[0].header.cross_feed_transform, dec[0].header.feed_transform), (1, 1));
         assert_eq!((dec[1].header.cross_feed_transform, dec[1].header.feed_transform), (1, -1));
@@ -454,7 +460,7 @@ mod tests {
         // the 32 bytes of libcupsfilters' urf_test_file_4pg.urf (duplex, 600 dpi, 4961 wide) except the height
         assert_eq!(&h[..4], [8, 0, 3, 4]);
         let mut o = Vec::new();
-        write_urf(&mut o, &j, &[p.clone()]).unwrap();
+        write_urf(&mut o, &j, 1, crate::ok_pages(&[p.clone()])).unwrap();
         assert_eq!(&o[..8], b"UNIRAST\0");
         assert_eq!(&o[8..12], [0, 0, 0, 1]);
         let (n, pages) = read_urf(&o, 1 << 24).unwrap();
@@ -469,11 +475,11 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         let mut o = Vec::new();
-        assert!(write_pwg(&mut o, &job(Duplex::Off), SheetBack::Normal, &[]).is_err());
+        assert!(write_pwg(&mut o, &job(Duplex::Off), SheetBack::Normal, 0, crate::ok_pages(&[])).is_err());
         assert!(read_pwg(b"nope", 100).is_err());
         assert!(read_urf(b"UNIRAST\0\0\0\0\x01\x08", 100).is_err());
         let mut j = job(Duplex::Off);
         j.dpi_y = 600;
-        assert!(write_urf(&mut o, &j, &[test_page(2, 2, PixelFormat::Gray8)]).is_err());
+        assert!(write_urf(&mut o, &j, 1, crate::ok_pages(&[test_page(2, 2, PixelFormat::Gray8)])).is_err());
     }
 }

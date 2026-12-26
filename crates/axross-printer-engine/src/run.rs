@@ -1,0 +1,384 @@
+//! Printing: prepare the data (scan, plan, render, encode), then send it
+//! over the printer's transport. Rendering is one page at a time, so memory
+//! stays at one page bitmap plus the encoded output.
+
+use crate::ctx::{Ctx, PrinterSpec};
+use crate::history;
+use crate::plan::{Mode, Plan, plan_job};
+use crate::scan;
+use axross_printer_core::caps::{Capabilities, JobState};
+use axross_printer_core::{Deadline, Error, JobOptions, Language, Result, Scheme};
+use axross_printer_ipp::job_attributes;
+use axross_printer_raster::pwg::SheetBack;
+use axross_printer_raster::{JobSpec, Page, PixelFormat, convert};
+use axross_printer_raw::pjl::PjlJob;
+use axross_printer_render::{Budget, Document, Kind, RenderTarget, open_bytes, render_pages, sniff, wrap};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    Info(String),
+    Rendering { done: u32, total: u32 },
+    Sending { sent: u64, total: u64 },
+    Sent { job_id: Option<u32> },
+    State(JobState),
+}
+
+#[derive(Clone, Debug)]
+pub struct JobResult {
+    pub job_id: Option<u32>,
+    pub bytes: u64,
+    pub pages: u32,
+    pub plan: Plan,
+    pub final_state: Option<JobState>,
+}
+
+/// Everything ready to send.
+pub struct Prepared {
+    pub plan: Plan,
+    pub payload: Vec<u8>,
+    pub pages: u32,
+    pub name: String,
+}
+
+fn budget(ctx: &Ctx) -> Budget {
+    Budget { time: ctx.job_budget, cancel: ctx.cancel.clone(), ..Default::default() }
+}
+
+fn job_name(path: &str, opts: &JobOptions) -> String {
+    if opts.hide_name {
+        return "Untitled".into();
+    }
+    opts.title.clone().unwrap_or_else(|| Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "document".into()))
+}
+
+fn job_spec(plan: &Plan, opts: &JobOptions, ipp: bool) -> JobSpec {
+    let mut j = JobSpec::new(plan.dpi.max(1), plan.media_pt, &plan.media.name);
+    j.duplex = opts.duplex;
+    // over IPP the copies go as an attribute; in raw data they are written here
+    j.copies = if ipp { 1 } else { opts.copies };
+    j.quality = match opts.quality {
+        axross_printer_core::Quality::Draft => 3,
+        axross_printer_core::Quality::Normal => 4,
+        axross_printer_core::Quality::High => 5,
+    };
+    j
+}
+
+fn convert_page(p: Page, format: PixelFormat) -> Page {
+    match format {
+        PixelFormat::Rgb8 => p,
+        PixelFormat::Gray8 => convert::to_gray(&p),
+        PixelFormat::Mono1 => convert::to_mono(&p),
+    }
+}
+
+/// Render the pages one at a time and encode them.
+fn encode_raster(doc: &Document, plan: &Plan, spec: &PrinterSpec, caps: Option<&Capabilities>, opts: &JobOptions, ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<(Vec<u8>, u32)> {
+    let total_pages = doc.pages.len();
+    let sel: Vec<usize> = opts.ranges.pages(total_pages as u32).into_iter().map(|p| p as usize - 1).collect();
+    if sel.is_empty() {
+        return Err(Error::Usage(format!("the page range {} selects no page of this {}-page document", opts.ranges, total_pages)));
+    }
+    let (w, h) = plan.media.pixels(plan.dpi);
+    let target = RenderTarget { width_px: w, height_px: h, dpi: plan.dpi, scaling: opts.scaling, orientation: opts.orientation };
+    let b = budget(ctx);
+    let ipp = spec.is_ipp();
+    let job = job_spec(plan, opts, ipp);
+    let total = sel.len();
+    let mut err: Option<Error> = None;
+    let mut done = 0u32;
+    let ev_cell = std::cell::RefCell::new(&mut *ev);
+    let pages = sel.iter().map(|&i| -> std::result::Result<Page, String> {
+        if let Some(e) = &err {
+            return Err(e.to_string());
+        }
+        match render_pages(doc, &[i], &target, &b) {
+            Ok(mut v) => {
+                done += 1;
+                (ev_cell.borrow_mut())(Event::Rendering { done, total: total as u32 });
+                Ok(convert_page(v.remove(0), plan.format))
+            }
+            Err(e) => {
+                let s = e.to_string();
+                err = Some(e);
+                Err(s)
+            }
+        }
+    });
+    let mut out = Vec::new();
+    let res: std::result::Result<(), String> = match plan.language {
+        Language::Pwg => {
+            let back = caps.map(|c| SheetBack::parse(&c.pwg_sheet_back)).unwrap_or_default();
+            axross_printer_raster::pwg::write_pwg(&mut out, &job, back, total, pages)
+        }
+        Language::Urf => {
+            // URF has no 1-bit mode: gray at most (the planner chose)
+            axross_printer_raster::pwg::write_urf(&mut out, &job, total, pages)
+        }
+        Language::Pclm => {
+            let strip = caps.and_then(|c| c.pclm_strip_height).filter(|s| (1..=512).contains(s)).unwrap_or(16);
+            let comp = match caps.and_then(|c| c.pclm_compression.first().map(String::as_str)) {
+                Some("flate") => axross_printer_raster::pclm::Compression::Flate,
+                Some("rle") => axross_printer_raster::pclm::Compression::Rle,
+                _ => axross_printer_raster::pclm::Compression::Jpeg,
+            };
+            axross_printer_raster::pclm::write_pclm(&mut out, &job, pages, &axross_printer_raster::pclm::PclmOptions { strip_height: strip, compression: comp, jpeg_quality: 85 })
+        }
+        Language::Pclxl => axross_printer_raster::pclxl::write_pclxl(&mut out, &job, pages),
+        Language::Pcl => axross_printer_raster::pcl5::write_pcl5(&mut out, &job, pages),
+        Language::PostScript => axross_printer_raster::ps::write_ps(&mut out, &job, total, pages),
+        other => return Err(Error::Conversion(format!("{other} is not a raster language"))),
+    };
+    if let Some(e) = err {
+        return Err(e);
+    }
+    res.map_err(Error::Conversion)?;
+    Ok((out, total as u32))
+}
+
+/// Everything short of sending: read the file, check it, plan, convert.
+pub fn prepare(spec: &PrinterSpec, caps: Option<&Capabilities>, path: &str, opts: &JobOptions, ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<Prepared> {
+    let meta = std::fs::metadata(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    if meta.len() > 512 << 20 {
+        return Err(Error::Conversion(format!("{path} is larger than 512 MiB")));
+    }
+    let bytes = std::fs::read(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    prepare_bytes(spec, caps, bytes, &job_name(path, opts), opts, ctx, ev)
+}
+
+pub fn prepare_bytes(spec: &PrinterSpec, caps: Option<&Capabilities>, bytes: Vec<u8>, name: &str, opts: &JobOptions, ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<Prepared> {
+    let kind = sniff(&bytes);
+    // ready-made printer data is looked through first
+    if kind.is_printer_language() && !ctx.allow_printer_control {
+        let f = scan::scan(&bytes);
+        if let Some(first) = f.first() {
+            return Err(Error::Conversion(format!(
+                "refused: the file contains printer-control content ({}{}). Pass --allow-printer-control only for files you wrote yourself.",
+                first.what,
+                if f.len() > 1 { format!(", and {} more", f.len() - 1) } else { String::new() }
+            )));
+        }
+    }
+    let probe_plan = plan_job(spec, caps, kind, opts)?;
+    let b = budget(ctx);
+    if kind.is_printer_language() {
+        ev(Event::Info(probe_plan.describe()));
+        return Ok(Prepared { plan: probe_plan, payload: bytes, pages: 0, name: name.to_string() });
+    }
+    ev(Event::Info("reading the document".into()));
+    let doc = open_bytes(bytes.clone(), probe_plan.media_pt, &b)?;
+    // pages of the document, for the plan and the reports
+    let total = doc.pages.len() as u32;
+    let plan = probe_plan;
+    ev(Event::Info(plan.describe()));
+    let (payload, pages) = match plan.mode {
+        Mode::Passthrough => (bytes, if plan.language == Language::Pdf { total } else { 1 }),
+        Mode::WrapPdf => match doc.kind {
+            Kind::Text => (doc.as_pdf().map(|a| (**a).clone()).ok_or_else(|| Error::Conversion("no PDF for the text".into()))?, total),
+            _ => (wrap::image_to_pdf(&doc, plan.media_pt, opts.scaling, opts.orientation, &b)?, 1),
+        },
+        Mode::Raster => encode_raster(&doc, &plan, spec, caps, opts, ctx, ev)?,
+    };
+    // PJL-less PDF/text pass through: nothing else to do here
+    Ok(Prepared { plan, payload, pages, name: name.to_string() })
+}
+
+/// Send prepared data over the printer's transport.
+pub fn send(spec: &PrinterSpec, caps: Option<&Capabilities>, p: &Prepared, opts: &JobOptions, ctx: &Ctx, wait: bool, ev: &mut dyn FnMut(Event)) -> Result<JobResult> {
+    let total = p.payload.len() as u64;
+    let deadline = Deadline::after(ctx.job_budget);
+    let mut job_id = None;
+    let mut final_state = None;
+    match spec.uri.scheme {
+        Scheme::Ipp | Scheme::Ipps => {
+            let attrs = job_attributes(opts, caps, p.plan.ranges_by_printer);
+            let mime = p.plan.language.mime();
+            let payload = Arc::new(p.payload.clone());
+            let name = p.name.clone();
+            let id = spec.with_ipp(ctx, |c| {
+                // an unsupported option fails before any data is sent
+                if caps.is_none_or(|c| c.operations.is_empty() || c.operations.contains(&0x04)) {
+                    c.validate_job(attrs.clone(), mime, &name)?;
+                }
+                ev(Event::Sending { sent: 0, total });
+                c.print_job(attrs, mime, &name, Box::new(ArcReader::new(payload.clone())), Some(payload.len() as u64), deadline)
+            })?;
+            ev(Event::Sending { sent: total, total });
+            job_id = (id > 0).then_some(id);
+            ev(Event::Sent { job_id });
+            if wait {
+                if let Some(id) = job_id {
+                    final_state = Some(wait_for_job(spec, ctx, id, ev)?);
+                }
+            }
+        }
+        Scheme::Socket => {
+            let data = pjl_wrap(spec, p, opts)?;
+            let mut last = 0u64;
+            axross_printer_raw::send_raw(&spec.uri, &data[..], deadline, &ctx.cancel, &mut |n| {
+                if n - last > 256 * 1024 || n == data.len() as u64 {
+                    last = n;
+                    ev(Event::Sending { sent: n, total: data.len() as u64 });
+                }
+            })?;
+            ev(Event::Sent { job_id: None });
+        }
+        Scheme::Lpd => {
+            let data = pjl_wrap(spec, p, opts)?;
+            let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
+            ev(Event::Sending { sent: 0, total: data.len() as u64 });
+            axross_printer_raw::lpd::send_lpd(&spec.uri, &data, &p.name, &user, deadline, &ctx.cancel)?;
+            ev(Event::Sending { sent: data.len() as u64, total: data.len() as u64 });
+            ev(Event::Sent { job_id: None });
+        }
+        Scheme::Usb => {
+            let printer = axross_printer_usb::find(&spec.uri)?;
+            let data = Arc::new(pjl_wrap(spec, p, opts)?);
+            let n = data.len() as u64;
+            axross_printer_usb::send(&printer, data, deadline, &ctx.cancel, &mut |sent| ev(Event::Sending { sent, total: n }))?;
+            ev(Event::Sent { job_id: None });
+        }
+    }
+    Ok(JobResult { job_id, bytes: total, pages: p.pages, plan: p.plan.clone(), final_state })
+}
+
+/// The job wrapped in PJL when the profile says so (never for data that
+/// already carries its own PJL).
+fn pjl_wrap(spec: &PrinterSpec, p: &Prepared, opts: &JobOptions) -> Result<Vec<u8>> {
+    let lang = p.plan.language;
+    if !spec.saved.pjl || lang.pjl_language().is_none() || sniff(&p.payload) != sniff(&p.payload) || axross_printer_render::sniff::skip_pjl(&p.payload).len() != p.payload.len() {
+        return Ok(p.payload.clone());
+    }
+    let job = PjlJob {
+        name: p.name.clone(),
+        language: Some(lang),
+        copies: None,
+        duplex: None,
+        paper: axross_printer_raw::pjl::paper_name(&p.plan.media.name).map(str::to_string),
+        resolution: None,
+    };
+    let _ = opts;
+    job.wrap(&p.payload)
+}
+
+fn wait_for_job(spec: &PrinterSpec, ctx: &Ctx, id: u32, ev: &mut dyn FnMut(Event)) -> Result<JobState> {
+    let end = Deadline::after(Duration::from_secs(120));
+    let mut last = JobState::Unknown;
+    loop {
+        if ctx.cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let j = spec.with_ipp(ctx, |c| c.get_job(id))?;
+        if j.state != last {
+            last = j.state;
+            ev(Event::State(j.state));
+        }
+        if j.state.is_final() {
+            return Ok(j.state);
+        }
+        if end.expired() {
+            return Ok(j.state);
+        }
+        std::thread::sleep(Duration::from_millis(800));
+    }
+}
+
+struct ArcReader {
+    data: Arc<Vec<u8>>,
+    pos: usize,
+}
+
+impl ArcReader {
+    fn new(data: Arc<Vec<u8>>) -> Self {
+        ArcReader { data, pos: 0 }
+    }
+}
+
+impl std::io::Read for ArcReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(self.data.len() - self.pos);
+        buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+/// Print one file: capabilities, plan, convert, send, record.
+pub fn print_file(spec: &PrinterSpec, path: &str, opts: &JobOptions, ctx: &Ctx, wait: bool, ev: &mut dyn FnMut(Event)) -> Result<JobResult> {
+    let caps = if spec.is_ipp() { Some(spec.with_ipp(ctx, |c| c.capabilities())?.0) } else { None };
+    let prepared = prepare(spec, caps.as_ref(), path, opts, ctx, ev)?;
+    let r = send(spec, caps.as_ref(), &prepared, opts, ctx, wait, ev);
+    let entry = history::Entry {
+        time: history::now(),
+        printer: spec.name.clone(),
+        name: prepared.name.clone(),
+        pages: prepared.pages,
+        bytes: prepared.payload.len() as u64,
+        job_id: r.as_ref().ok().and_then(|j| j.job_id),
+        result: match &r {
+            Ok(_) => "sent".into(),
+            Err(e) => axross_printer_core::text::sanitize(&e.to_string(), 120),
+        },
+    };
+    history::record(&ctx.store(), &entry);
+    r
+}
+
+/// A low-resolution look at what will be printed: the page rendered onto the
+/// medium (the same layout the real job uses), as RGB.
+pub fn preview(path: &str, spec: Option<&PrinterSpec>, caps: Option<&Capabilities>, opts: &JobOptions, page: u32, max_px: u32, ctx: &Ctx) -> Result<(Page, u32)> {
+    let bytes = std::fs::read(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    let media = match &opts.media {
+        Some(m) => axross_printer_core::job::MediaSize::resolve(m)?,
+        None => caps
+            .and_then(|c| axross_printer_core::job::MediaSize::from_pwg(&c.media_default))
+            .or_else(|| spec.and_then(|s| s.saved.paper.as_deref().and_then(|p| axross_printer_core::job::MediaSize::resolve(p).ok())))
+            .unwrap_or_else(|| axross_printer_core::job::MediaSize::resolve("a4").expect("a4")),
+    };
+    let pt = ((media.w as f64 * 72.0 / 2540.0).round() as u32, (media.h as f64 * 72.0 / 2540.0).round() as u32);
+    let b = Budget { time: Duration::from_secs(60), cancel: ctx.cancel.clone(), max_pixels: 20_000_000, ..Default::default() };
+    let doc = open_bytes(bytes, pt, &b)?;
+    if doc.pages.is_empty() {
+        return Err(Error::Conversion("this is printer data: there is nothing to preview".into()));
+    }
+    let total = doc.pages.len() as u32;
+    let idx = (page.min(total.saturating_sub(1))) as usize;
+    // landscape pages turn like they will on paper: the medium's orientation decides
+    let scale = max_px as f64 / pt.0.max(pt.1) as f64;
+    let (w, h) = (((pt.0 as f64 * scale).round() as u32).max(8), ((pt.1 as f64 * scale).round() as u32).max(8));
+    let dpi = ((72.0 * scale).round() as u32).max(10);
+    let target = RenderTarget { width_px: w, height_px: h, dpi, scaling: opts.scaling, orientation: opts.orientation };
+    let mut v = if doc.kind == Kind::Jpeg || doc.kind == Kind::Png {
+        render_pages(&doc, &[0], &target, &b)?
+    } else {
+        render_pages(&doc, &[idx], &target, &b)?
+    };
+    Ok((v.remove(0), total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pjl_is_not_doubled() {
+        let spec = PrinterSpec {
+            name: "p".into(),
+            uri: axross_printer_core::PrinterUri::parse("socket://h").unwrap(),
+            saved: axross_printer_core::store::SavedPrinter { name: "p".into(), uri: "socket://h".into(), language: Some(Language::Pclxl), pjl: true, ..Default::default() },
+        };
+        let mk = |payload: &[u8]| Prepared {
+            plan: Plan { language: Language::Pclxl, mode: Mode::Raster, dpi: 300, format: PixelFormat::Gray8, media: axross_printer_core::job::MediaSize::resolve("a4").unwrap(), media_pt: (595, 842), ranges_by_printer: false, copies_in_data: true, notes: vec![] },
+            payload: payload.to_vec(),
+            pages: 1,
+            name: "t".into(),
+        };
+        let w = pjl_wrap(&spec, &mk(b") HP-PCL XL;2;0\n"), &JobOptions::default()).unwrap();
+        assert!(w.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"t\"") && w.windows(26).any(|x| x == b"@PJL ENTER LANGUAGE=PCLXL\r"));
+        let already = b"\x1b%-12345X@PJL ENTER LANGUAGE=PCLXL\r\n) HP-PCL XL;2;0\n".to_vec();
+        assert_eq!(pjl_wrap(&spec, &mk(&already), &JobOptions::default()).unwrap(), already);
+    }
+}

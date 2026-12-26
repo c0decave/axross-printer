@@ -1,0 +1,134 @@
+//! The context of one operation: where the store is, who may cancel it, the
+//! time budgets, and what the user has decided about trust and credentials.
+
+use axross_printer_core::store::{SavedPrinter, Store};
+use axross_printer_core::{CancelToken, Error, PrinterUri, Result, Scheme};
+use axross_printer_ipp::{IppClient, TrustMode};
+use std::time::Duration;
+
+#[derive(Clone)]
+pub struct Ctx {
+    pub store: std::sync::Arc<StoreHandle>,
+    pub cancel: CancelToken,
+    /// Time budget of one network request.
+    pub timeout: Duration,
+    /// Time budget of sending one job (and rendering it).
+    pub job_budget: Duration,
+    /// The user confirmed this certificate fingerprint (hex) for this printer.
+    pub trust_fingerprint: Option<String>,
+    /// The user explicitly agreed to replace a changed pin.
+    pub replace_pin: bool,
+    /// `--insecure-tls`: accept any certificate for this one command.
+    pub insecure_tls: bool,
+    pub auth: Option<(String, String)>,
+    /// `--allow-printer-control`: passthrough files may carry PJL/PS control.
+    pub allow_printer_control: bool,
+    pub snmp_community: String,
+}
+
+/// A store path (the `Store` itself holds only a path, but is not `Clone`).
+pub struct StoreHandle(pub std::path::PathBuf);
+
+impl StoreHandle {
+    pub fn store(&self) -> Store {
+        Store::at(&self.0)
+    }
+}
+
+impl Ctx {
+    pub fn new(store: &Store) -> Ctx {
+        Ctx {
+            store: std::sync::Arc::new(StoreHandle(store.dir().to_path_buf())),
+            cancel: CancelToken::new(),
+            timeout: Duration::from_secs(15),
+            job_budget: Duration::from_secs(600),
+            trust_fingerprint: None,
+            replace_pin: false,
+            insecure_tls: false,
+            auth: None,
+            allow_printer_control: false,
+            snmp_community: "public".into(),
+        }
+    }
+
+    pub fn store(&self) -> Store {
+        self.store.store()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrinterSpec {
+    pub name: String,
+    pub uri: PrinterUri,
+    pub saved: SavedPrinter,
+}
+
+/// A saved name, or an address.
+pub fn resolve(store: &Store, arg: &str) -> Result<PrinterSpec> {
+    if let Some(p) = store.find(arg)? {
+        let uri = p.parsed_uri()?;
+        return Ok(PrinterSpec { name: p.name.clone(), uri, saved: p });
+    }
+    if arg.contains("://") {
+        let uri = PrinterUri::parse(arg)?;
+        let saved = SavedPrinter { name: arg.to_string(), uri: uri.to_string(), ..Default::default() };
+        return Ok(PrinterSpec { name: arg.to_string(), uri, saved });
+    }
+    Err(Error::Usage(format!("no saved printer {arg:?} and not an address (see `axross-printer printers`, `discover`)")))
+}
+
+impl PrinterSpec {
+    pub fn is_ipp(&self) -> bool {
+        matches!(self.uri.scheme, Scheme::Ipp | Scheme::Ipps)
+    }
+
+    /// An IPP client with the trust decision of this context applied.
+    pub fn ipp_client(&self, ctx: &Ctx) -> Result<(IppClient, Option<String>)> {
+        let hostport = self.uri.authority();
+        let store = ctx.store();
+        let pinned = store.pin(&hostport)?;
+        let (mode, to_pin) = if ctx.insecure_tls {
+            (TrustMode::Insecure, None)
+        } else if let Some(fp) = &ctx.trust_fingerprint {
+            match &pinned {
+                Some(p) if p != fp && !ctx.replace_pin => (TrustMode::Pinned(Some(p.clone())), None),
+                _ => (TrustMode::Accept(fp.clone()), Some(fp.clone())),
+            }
+        } else {
+            (TrustMode::Pinned(pinned), None)
+        };
+        let mut c = IppClient::new(self.uri.clone(), mode, self.saved.allow_plain_ipp)?;
+        c.cancel = ctx.cancel.clone();
+        c.timeout = ctx.timeout;
+        c.auth = ctx.auth.clone();
+        Ok((c, to_pin))
+    }
+
+    /// Run an IPP operation; a certificate the user just confirmed is pinned
+    /// once it has carried a successful request.
+    pub fn with_ipp<T>(&self, ctx: &Ctx, f: impl FnOnce(&IppClient) -> Result<T>) -> Result<T> {
+        let (c, to_pin) = self.ipp_client(ctx)?;
+        let r = f(&c)?;
+        if let Some(fp) = to_pin {
+            ctx.store().set_pin(&self.uri.authority(), &fp)?;
+        }
+        Ok(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolving() {
+        let d = std::env::temp_dir().join(format!("axp-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let s = Store::at(&d);
+        s.upsert(SavedPrinter { name: "office".into(), uri: "socket://10.1.1.1".into(), ..Default::default() }).unwrap();
+        assert_eq!(resolve(&s, "office").unwrap().uri.port, 9100);
+        assert_eq!(resolve(&s, "ipps://p.local/ipp/print").unwrap().uri.scheme, Scheme::Ipps);
+        assert!(matches!(resolve(&s, "nope"), Err(Error::Usage(_))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "axross-printer-engine"
-description = "axross-printer: capability negotiation, planner, job runner"
+description = "axross-printer: capability negotiation, the pipeline planner and the job runner"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,4 +16,11 @@ axross-printer-discover.workspace = true
 axross-printer-usb.workspace = true
 axross-printer-raster.workspace = true
 axross-printer-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+axross-printer-ipp.workspace = true
+axross-printer-testkit.workspace = true

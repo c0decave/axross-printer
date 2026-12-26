@@ -66,10 +66,7 @@ pub fn run_length(data: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn write_pclm<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page], opts: &PclmOptions) -> Result<()> {
-    if pages.is_empty() {
-        return Err("no pages".into());
-    }
+pub fn write_pclm<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>, opts: &PclmOptions) -> Result<()> {
     if job.dpi_x != job.dpi_y || job.dpi_x == 0 {
         return Err("PCLm needs a square resolution".into());
     }
@@ -86,6 +83,7 @@ pub fn write_pclm<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page], opts: &Pcl
     let tree = alloc();
     let mut page_refs = Vec::new();
     for page in pages {
+        let page = &page?;
         let gray = match page.format {
             PixelFormat::Rgb8 => false,
             PixelFormat::Gray8 => true,
@@ -152,6 +150,9 @@ pub fn write_pclm<W: Write>(w: &mut W, job: &JobSpec, pages: &[Page], opts: &Pcl
         p.finish();
         page_refs.push(page_ref);
     }
+    if page_refs.is_empty() {
+        return Err("no pages".into());
+    }
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree).kids(page_refs.iter().copied()).count(page_refs.len() as i32);
     let mut bytes = pdf.finish();
@@ -214,7 +215,7 @@ mod tests {
         for comp in [Compression::Jpeg, Compression::Flate, Compression::Rle] {
             let job = JobSpec::new(300, (595, 842), "iso_a4_210x297mm");
             let mut out = Vec::new();
-            write_pclm(&mut out, &job, &[page(64, 40, PixelFormat::Rgb8), page(64, 17, PixelFormat::Gray8)], &PclmOptions { strip_height: 16, compression: comp, jpeg_quality: 80 }).unwrap();
+            write_pclm(&mut out, &job, crate::ok_pages(&[page(64, 40, PixelFormat::Rgb8), page(64, 17, PixelFormat::Gray8)]), &PclmOptions { strip_height: 16, compression: comp, jpeg_quality: 80 }).unwrap();
             assert!(out.starts_with(b"%PCLm 1.0\n"), "{:?}", &out[..12]);
             let s = String::from_utf8_lossy(&out);
             assert_eq!(s.matches("/Type /Page\n").count() + s.matches("/Type /Page ").count() + s.matches("/Type /Page>>").count(), 2, "{comp:?}");
@@ -235,7 +236,7 @@ mod tests {
     fn refuses_what_it_cannot_write() {
         let job = JobSpec::new(300, (595, 842), "x");
         let mut o = Vec::new();
-        assert!(write_pclm(&mut o, &job, &[], &PclmOptions::default()).is_err());
-        assert!(write_pclm(&mut o, &job, &[page(8, 8, PixelFormat::Mono1)], &PclmOptions::default()).is_err());
+        assert!(write_pclm(&mut o, &job, crate::ok_pages(&[]), &PclmOptions::default()).is_err());
+        assert!(write_pclm(&mut o, &job, crate::ok_pages(&[page(8, 8, PixelFormat::Mono1)]), &PclmOptions::default()).is_err());
     }
 }

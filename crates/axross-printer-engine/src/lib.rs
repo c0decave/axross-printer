@@ -1,1 +1,17 @@
-//! axross-printer: capability negotiation, planner, job runner
+//! axross-printer engine: the one place that knows both what the printer can
+//! take and what the document is. The CLI and the GUI call exactly this API
+//! (every GUI action has a CLI equivalent). Everything here blocks: callers
+//! run it on a worker thread and hold a [`Ctx`] with a cancel token.
+#![forbid(unsafe_code)]
+
+pub mod ctx;
+pub mod history;
+pub mod info;
+pub mod plan;
+pub mod run;
+pub mod scan;
+
+pub use ctx::{Ctx, PrinterSpec, resolve};
+pub use info::{PrinterInfo, jobs, cancel_job, identify, printer_info, printer_status};
+pub use plan::{Mode, Plan, plan_job};
+pub use run::{Event, JobResult, print_file, preview};

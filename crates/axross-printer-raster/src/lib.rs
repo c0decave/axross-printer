@@ -108,3 +108,9 @@ impl JobSpec {
 }
 
 pub type Result<T> = std::result::Result<T, String>;
+
+/// A slice of pages as the iterator the encoders take (tests and callers
+/// that already hold every page).
+pub fn ok_pages(p: &[Page]) -> impl Iterator<Item = Result<Page>> + '_ {
+    p.iter().cloned().map(Ok)
+}

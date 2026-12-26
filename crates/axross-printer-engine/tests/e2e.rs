@@ -1,0 +1,391 @@
+//! The whole pipeline against the fake printers: planning, conversion,
+//! transport, trust, refusals, and the time bound against hostile printers.
+
+use axross_printer_core::caps::JobState;
+use axross_printer_core::error::TrustError;
+use axross_printer_core::store::{SavedPrinter, Store};
+use axross_printer_core::{Error, JobOptions, Language, PageRanges};
+use axross_printer_engine::{Ctx, Event, Mode, cancel_job, jobs, plan_job, print_file, printer_info, printer_status, resolve, run};
+use axross_printer_raster::pwg;
+use axross_printer_testkit::fake9100::{Fake9100, Mode as Mode9100};
+use axross_printer_testkit::fakeipp::{FakeIpp, Mode as IppMode, sha_hex};
+use axross_printer_testkit::fakelpd::FakeLpd;
+use axross_printer_testkit::{CERT1, sample_pdf};
+use std::time::{Duration, Instant};
+
+struct Env {
+    dir: std::path::PathBuf,
+    ctx: Ctx,
+    store: Store,
+}
+
+fn env(tag: &str) -> Env {
+    let dir = std::env::temp_dir().join(format!("axp-e2e-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::at(&dir.join("cfg"));
+    let mut ctx = Ctx::new(&store);
+    ctx.timeout = Duration::from_secs(5);
+    Env { dir, ctx, store }
+}
+
+impl Env {
+    fn file(&self, name: &str, data: &[u8]) -> String {
+        let p = self.dir.join(name);
+        std::fs::write(&p, data).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+    fn save(&self, name: &str, uri: &str, f: impl FnOnce(&mut SavedPrinter)) {
+        let mut p = SavedPrinter { name: name.into(), uri: uri.into(), allow_plain_ipp: true, ..Default::default() };
+        f(&mut p);
+        self.store.upsert(p).unwrap();
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn no_events(_: Event) {}
+
+#[test]
+fn pdf_to_an_ipp_printer_goes_through_unchanged_with_options() {
+    let e = env("ipp-pdf");
+    let f = FakeIpp::start(false);
+    e.save("laser", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "laser").unwrap();
+    let pdf = sample_pdf(3);
+    let path = e.file("doc.pdf", &pdf);
+    let mut o = JobOptions { copies: 2, duplex: axross_printer_core::Duplex::Long, media: Some("a4".into()), ..Default::default() };
+    o.ranges = PageRanges::parse("2-3").unwrap();
+    let mut events = Vec::new();
+    let r = print_file(&spec, &path, &o, &e.ctx, true, &mut |ev| events.push(ev)).unwrap();
+    assert_eq!(r.plan.mode, Mode::Passthrough);
+    assert_eq!(r.job_id, Some(1));
+    assert_eq!(r.final_state, Some(JobState::Completed));
+    let j = &f.jobs()[0];
+    assert_eq!(j.format, "application/pdf");
+    assert_eq!(j.data, pdf, "the PDF is sent untouched");
+    assert_eq!(j.name, "doc.pdf");
+    let names: Vec<_> = j.attrs.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"copies") && names.contains(&"sides") && names.contains(&"media") && names.contains(&"page-ranges"), "{names:?}");
+    assert!(events.iter().any(|e| matches!(e, Event::Sent { job_id: Some(1) })));
+    // Validate-Job ran before Print-Job
+    let ops = f.state.lock().unwrap().ops.clone();
+    let v = ops.iter().position(|o| *o == 4).unwrap();
+    let p = ops.iter().position(|o| *o == 2).unwrap();
+    assert!(v < p);
+    // the history has it
+    let h = axross_printer_engine::history::load(&e.store);
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].result, "sent");
+}
+
+#[test]
+fn a_raster_only_ipp_printer_gets_pwg_raster_of_the_selected_pages() {
+    let e = env("ipp-pwg");
+    let f = FakeIpp::start(false);
+    // the printer takes PWG and URF only
+    {
+        let mut s = f.state.lock().unwrap();
+        for a in s.attrs.iter_mut() {
+            if a.name == "document-format-supported" {
+                a.values = vec![
+                    axross_printer_ipp::codec::Value::MimeType("image/pwg-raster".into()),
+                    axross_printer_ipp::codec::Value::MimeType("image/urf".into()),
+                ];
+            }
+        }
+    }
+    e.save("rasterprn", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "rasterprn").unwrap();
+    let path = e.file("three.pdf", &sample_pdf(3));
+    let mut o = JobOptions { dpi: Some(72), ..Default::default() };
+    o.ranges = PageRanges::parse("1,3").unwrap();
+    let mut rendering = 0;
+    let r = print_file(&spec, &path, &o, &e.ctx, false, &mut |ev| {
+        if let Event::Rendering { .. } = ev {
+            rendering += 1;
+        }
+    })
+    .unwrap();
+    assert_eq!((r.plan.language, r.plan.mode, r.pages), (Language::Pwg, Mode::Raster, 2));
+    assert_eq!(rendering, 2);
+    let j = &f.jobs()[0];
+    assert_eq!(j.format, "image/pwg-raster");
+    // the job decodes as PWG Raster of A4 at 300 dpi (the printer lists 300/600; 72 is not offered)
+    let doc = pwg::read_pwg(&j.data, 1 << 30).unwrap();
+    assert_eq!(doc.len(), 2);
+    let h = &doc[0].header;
+    assert_eq!((h.hw_resolution, h.page_size, h.bits_per_pixel), ((300, 300), (595, 842), 24));
+    assert_eq!((h.width, h.height), (2480, 3508));
+    // colour content is there: the blue rectangle
+    let stride = h.bytes_per_line as usize;
+    let y = 3508 - ((500 + 50) * 300 / 72); // inside the rectangle (500..600 pt from the bottom)
+    let x = (72 + 100) * 300 / 72;
+    let px = &doc[0].rows[y * stride + x * 3..y * stride + x * 3 + 3];
+    assert!(px[2] > 180 && px[0] < 90, "{px:?}");
+}
+
+#[test]
+fn an_image_to_a_pdf_printer_becomes_a_pdf_and_text_too() {
+    let e = env("ipp-wrap");
+    let f = FakeIpp::start(false);
+    {
+        let mut s = f.state.lock().unwrap();
+        for a in s.attrs.iter_mut() {
+            if a.name == "document-format-supported" {
+                a.values = vec![axross_printer_ipp::codec::Value::MimeType("application/pdf".into())];
+            }
+        }
+    }
+    e.save("pdfonly", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "pdfonly").unwrap();
+    let mut png = Vec::new();
+    image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let p = e.file("pic.png", &png);
+    let r = print_file(&spec, &p, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+    assert_eq!(r.plan.mode, Mode::WrapPdf);
+    assert!(f.jobs()[0].data.starts_with(b"%PDF-"));
+    let t = e.file("note.txt", b"Hello printer\nline two\n");
+    print_file(&spec, &t, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+    assert!(f.jobs()[1].data.starts_with(b"%PDF-"));
+    assert_eq!(f.jobs()[1].format, "application/pdf");
+}
+
+#[test]
+fn raw_9100_pclxl_with_a_profile() {
+    let e = env("raw");
+    let f = Fake9100::start();
+    e.save("rawprn", &f.uri(), |p| {
+        p.language = Some(Language::Pclxl);
+        p.pjl = true;
+        p.snmp = false;
+        p.color = false;
+    });
+    let spec = resolve(&e.store, "rawprn").unwrap();
+    let path = e.file("d.pdf", &sample_pdf(2));
+    let o = JobOptions { copies: 2, dpi: Some(150), ..Default::default() };
+    let r = print_file(&spec, &path, &o, &e.ctx, false, &mut no_events).unwrap();
+    assert_eq!((r.plan.language, r.pages), (Language::Pclxl, 2));
+    let got = f.wait_jobs(1).remove(0);
+    assert!(got.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"d.pdf\""), "{:?}", String::from_utf8_lossy(&got[..60]));
+    let at = got.windows(14).position(|w| w == b") HP-PCL XL;2;").unwrap();
+    assert!(String::from_utf8_lossy(&got[..at]).ends_with("@PJL ENTER LANGUAGE=PCLXL\r\n"));
+    let end = got.windows(9).rposition(|w| w == b"\x1b%-12345X").unwrap();
+    let xl = &got[at..end - "@PJL EOJ NAME=\"d.pdf\"\r\n".len()];
+    let pages = axross_printer_raster::pclxl::read_pclxl(xl, 1 << 30).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert_eq!((pages[0].width, pages[0].height, pages[0].copies, pages[0].media), (1240, 1754, 2, 2));
+    // gray, not colour (the profile says black and white)
+    assert!(pages[0].gray);
+}
+
+#[test]
+fn lpd_and_the_never_guess_rule() {
+    let e = env("lpd");
+    let f = FakeLpd::start();
+    e.save("lpdprn", &f.uri("raw"), |p| {
+        p.language = Some(Language::Pcl);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "lpdprn").unwrap();
+    let path = e.file("t.txt", b"hello from lpd\n");
+    print_file(&spec, &path, &JobOptions { dpi: Some(300), ..Default::default() }, &e.ctx, false, &mut no_events).unwrap();
+    let jobs = f.wait_jobs(1);
+    assert!(jobs[0].data.starts_with(b"\x1bE"), "PCL 5");
+    assert_eq!(jobs[0].queue, "raw");
+    // no language: refused before any byte is sent
+    e.save("nolang", &f.uri("raw"), |p| p.snmp = false);
+    let spec = resolve(&e.store, "nolang").unwrap();
+    let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    assert!(matches!(err, Error::Unsupported(ref m) if m.contains("--language")), "{err:?}");
+    assert_eq!(f.state.lock().unwrap().jobs.len(), 1);
+}
+
+#[test]
+fn printer_control_in_a_passthrough_file_is_refused() {
+    let e = env("scan");
+    let f = Fake9100::start();
+    e.save("psprn", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "psprn").unwrap();
+    let evil = e.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
+    let err = print_file(&spec, &evil, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    assert!(matches!(err, Error::Conversion(ref m) if m.contains("refused") && m.contains("--allow-printer-control")), "{err:?}");
+    assert_eq!(err.exit_code(), 6);
+    assert!(f.jobs().is_empty());
+    let pjl = e.file("evil.prn", b"\x1b%-12345X@PJL FSDELETE NAME=\"0:/x\"\r\n%!PS\n");
+    assert!(print_file(&spec, &pjl, &JobOptions::default(), &e.ctx, false, &mut no_events).is_err());
+    // the explicit override
+    let mut ctx = e.ctx.clone();
+    ctx.allow_printer_control = true;
+    print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut no_events).unwrap();
+    assert_eq!(f.wait_jobs(1).len(), 1);
+    // a clean PostScript file passes
+    let ok = e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+}
+
+#[test]
+fn tofu_flow_end_to_end() {
+    let e = env("tofu");
+    let f = FakeIpp::start(true);
+    e.save("secure", &f.uri(), |p| p.allow_plain_ipp = false);
+    let spec = resolve(&e.store, "secure").unwrap();
+    // first contact: stopped, nothing pinned, nothing sent
+    let err = printer_info(&spec, &e.ctx).unwrap_err();
+    let fp = match err {
+        Error::Trust(TrustError::Unknown(c)) => c.sha256,
+        o => panic!("{o:?}"),
+    };
+    assert_eq!(fp, sha_hex(CERT1));
+    assert_eq!(e.store.pin(&spec.uri.authority()).unwrap(), None);
+    assert_eq!(f.state.lock().unwrap().requests, 0);
+    // the user confirms: it works and the pin is stored
+    let mut ctx = e.ctx.clone();
+    ctx.trust_fingerprint = Some(fp.clone());
+    let info = printer_info(&spec, &ctx).unwrap();
+    assert_eq!(info.caps.make_model, "Axross Test LaserJet 9000");
+    assert_eq!(e.store.pin(&spec.uri.authority()).unwrap().as_deref(), Some(fp.as_str()));
+    // from now on no confirmation is needed
+    printer_status(&spec, &e.ctx).unwrap();
+    // a printer with another certificate on the same address
+    let g = FakeIpp::start_with(true, axross_printer_testkit::CERT2, axross_printer_testkit::KEY2);
+    e.store.set_pin(&format!("127.0.0.1:{}", g.port), &fp).unwrap();
+    e.save("changed", &g.uri(), |p| p.allow_plain_ipp = false);
+    let spec2 = resolve(&e.store, "changed").unwrap();
+    let err = printer_status(&spec2, &e.ctx).unwrap_err();
+    assert!(matches!(err, Error::Trust(TrustError::Changed { .. })), "{err:?}");
+    assert_eq!(err.exit_code(), 5);
+    // even a confirmed fingerprint does not replace the pin without the explicit flag
+    let new_fp = match err {
+        Error::Trust(TrustError::Changed { new, .. }) => new.sha256,
+        _ => unreachable!(),
+    };
+    let mut ctx2 = e.ctx.clone();
+    ctx2.trust_fingerprint = Some(new_fp.clone());
+    assert!(matches!(printer_status(&spec2, &ctx2), Err(Error::Trust(TrustError::Changed { .. }))));
+    ctx2.replace_pin = true;
+    printer_status(&spec2, &ctx2).unwrap();
+    assert_eq!(e.store.pin(&spec2.uri.authority()).unwrap().as_deref(), Some(new_fp.as_str()));
+    // plain ipp:// without the opt-in is refused for a saved printer
+    let h = FakeIpp::start(false);
+    e.save("plain", &h.uri(), |p| p.allow_plain_ipp = false);
+    let spec3 = resolve(&e.store, "plain").unwrap();
+    assert!(matches!(printer_status(&spec3, &e.ctx), Err(Error::Usage(_))));
+    assert_eq!(h.state.lock().unwrap().requests, 0);
+}
+
+#[test]
+fn jobs_and_cancel_through_the_engine() {
+    let e = env("jobs");
+    let f = FakeIpp::start(false);
+    e.save("p", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "p").unwrap();
+    let path = e.file("a.pdf", &sample_pdf(1));
+    print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+    let all = jobs(&spec, &e.ctx, true).unwrap();
+    assert_eq!(all.len(), 1);
+    cancel_job(&spec, &e.ctx, 1).unwrap();
+    assert!(cancel_job(&spec, &e.ctx, 7).is_err());
+    // raw printers have no job list
+    let raw = resolve(&e.store, "socket://127.0.0.1:9").unwrap();
+    assert!(matches!(jobs(&raw, &e.ctx, false), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn raw_printer_info_probes_languages_without_guessing() {
+    let e = env("probe");
+    let f = Fake9100::start();
+    e.save("rp", &f.uri(), |p| p.snmp = false);
+    let spec = resolve(&e.store, "rp").unwrap();
+    let info = printer_info(&spec, &e.ctx).unwrap();
+    // the fake answers INFO CONFIG with LANGUAGES=PCL PCLXL POSTSCRIPT
+    let langs: Vec<Language> = info.languages.iter().map(|(l, _)| *l).collect();
+    assert_eq!(langs, vec![Language::Pcl, Language::Pclxl, Language::PostScript]);
+    assert!(info.languages.iter().all(|(_, s)| *s == "pjl"));
+    assert_eq!(info.caps.make_model, "Axross Test LaserJet 9000");
+    assert_eq!(info.status.message, "Ready");
+}
+
+#[test]
+fn hostile_printers_cannot_hold_us() {
+    let e = env("hostile");
+    let path = e.file("d.pdf", &sample_pdf(1));
+    // IPP that stalls
+    let f = FakeIpp::start(false);
+    f.set_mode(IppMode::Stall);
+    e.save("stall", &f.uri(), |_| {});
+    let mut ctx = e.ctx.clone();
+    ctx.timeout = Duration::from_secs(2);
+    let spec = resolve(&e.store, "stall").unwrap();
+    let t = Instant::now();
+    assert!(print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut no_events).is_err());
+    assert!(printer_info(&spec, &ctx).is_err());
+    assert!(t.elapsed() < Duration::from_secs(7), "{:?}", t.elapsed());
+    // 9100 that never reads: a job much larger than the socket buffers
+    let r = Fake9100::start();
+    r.set_mode(Mode9100::Stall);
+    e.save("stall9100", &r.uri(), |p| {
+        p.language = Some(Language::Pclxl);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "stall9100").unwrap();
+    let mut ctx = e.ctx.clone();
+    ctx.job_budget = Duration::from_secs(3);
+    let t = Instant::now();
+    let err = print_file(&spec, &path, &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() }, &ctx, false, &mut no_events).unwrap_err();
+    assert!(matches!(err, Error::Timeout(_) | Error::Unreachable(_)), "{err:?}");
+    assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
+    // a black hole address
+    let spec = resolve(&e.store, "socket://192.0.2.1").unwrap();
+    let mut ctx = e.ctx.clone();
+    ctx.timeout = Duration::from_secs(2);
+    let t = Instant::now();
+    assert!(printer_status(&spec, &ctx).is_ok() || true);
+    assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn cancel_stops_a_running_job() {
+    let e = env("cancel");
+    let r = Fake9100::start();
+    r.set_mode(Mode9100::Stall);
+    e.save("c", &r.uri(), |p| {
+        p.language = Some(Language::Pclxl);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "c").unwrap();
+    let path = e.file("d.pdf", &sample_pdf(1));
+    let ctx = e.ctx.clone();
+    let c = ctx.cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        c.cancel();
+    });
+    let t = Instant::now();
+    let err = print_file(&spec, &path, &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() }, &ctx, false, &mut no_events).unwrap_err();
+    assert_eq!(err, Error::Cancelled);
+    assert!(t.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn dry_planning_and_preview() {
+    let e = env("preview");
+    let f = FakeIpp::start(false);
+    e.save("p", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "p").unwrap();
+    let (caps, _) = spec.with_ipp(&e.ctx, |c| c.capabilities()).unwrap();
+    let plan = plan_job(&spec, Some(&caps), axross_printer_render::Kind::Pdf, &JobOptions::default()).unwrap();
+    assert_eq!(plan.mode, Mode::Passthrough);
+    let path = e.file("d.pdf", &sample_pdf(3));
+    let (page, total) = run::preview(&path, Some(&spec), Some(&caps), &JobOptions::default(), 1, 300, &e.ctx).unwrap();
+    assert_eq!(total, 3);
+    assert_eq!((page.width, page.height), (212, 300));
+    assert!(page.data.chunks_exact(3).any(|c| c[2] > 180 && c[0] < 90));
+}
