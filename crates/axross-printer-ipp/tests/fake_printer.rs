@@ -1,0 +1,230 @@
+//! The IPP client against the fake printer (loopback): operations, TLS pins,
+//! failure modes and the time bound against a printer that stalls.
+
+use axross_printer_core::error::TrustError;
+use axross_printer_core::{Deadline, Error, JobOptions, PrinterUri};
+use axross_printer_ipp::{IppClient, TrustMode, job_attributes};
+use axross_printer_testkit::fakeipp::{FakeIpp, Mode, sha_hex};
+use axross_printer_testkit::{CERT1, CERT2, KEY2, sample_pdf};
+use std::time::{Duration, Instant};
+
+fn client(f: &FakeIpp, trust: TrustMode) -> IppClient {
+    let mut c = IppClient::new(PrinterUri::parse(&f.uri()).unwrap(), trust, true).unwrap();
+    c.timeout = Duration::from_secs(5);
+    c
+}
+
+#[test]
+fn capabilities_and_status() {
+    let f = FakeIpp::start(false);
+    let (caps, st) = client(&f, TrustMode::Pinned(None)).capabilities().unwrap();
+    assert_eq!(caps.make_model, "Axross Test LaserJet 9000");
+    assert!(caps.supports(axross_printer_core::Language::Pdf));
+    assert!(caps.supports(axross_printer_core::Language::Urf));
+    assert_eq!(caps.pwg_resolutions, vec![(300, 300), (600, 600)]);
+    assert_eq!(caps.copies_max, Some(99));
+    assert_eq!(st.supplies.len(), 4);
+    assert_eq!(st.supplies[2].level, Some(7));
+    assert!(st.supplies[2].low);
+    assert_eq!(st.state, axross_printer_core::PrinterState::Idle);
+}
+
+#[test]
+fn print_list_cancel() {
+    let f = FakeIpp::start(false);
+    let c = client(&f, TrustMode::Pinned(None));
+    let pdf = sample_pdf(2);
+    let opts = JobOptions { copies: 2, ..Default::default() };
+    let attrs = job_attributes(&opts, None, true);
+    c.validate_job(attrs.clone(), "application/pdf", "t").unwrap();
+    let id = c.print_job(attrs, "application/pdf", "test.pdf", Box::new(std::io::Cursor::new(pdf.clone())), Some(pdf.len() as u64), Deadline::after(Duration::from_secs(5))).unwrap();
+    assert_eq!(id, 1);
+    let jobs = f.jobs();
+    assert_eq!(jobs[0].data, pdf);
+    assert_eq!(jobs[0].name, "test.pdf");
+    assert!(jobs[0].attrs.iter().any(|a| a.name == "copies"));
+    let done = c.get_jobs(true, false).unwrap();
+    assert_eq!(done[0].id, 1);
+    assert_eq!(c.get_job(1).unwrap().state, axross_printer_core::JobState::Completed);
+    c.cancel_job(1).unwrap();
+    assert_eq!(c.get_job(1).unwrap().state, axross_printer_core::JobState::Canceled);
+    let e = c.cancel_job(99).unwrap_err();
+    assert!(matches!(e, Error::Rejected { ref status, .. } if status == "client-error-not-found"), "{e:?}");
+    assert_eq!(e.exit_code(), 4);
+    c.identify().unwrap();
+}
+
+#[test]
+fn streamed_chunked_document() {
+    let f = FakeIpp::start(false);
+    let c = client(&f, TrustMode::Pinned(None));
+    let pdf = sample_pdf(1);
+    c.print_job(vec![], "application/pdf", "chunked", Box::new(std::io::Cursor::new(pdf.clone())), None, Deadline::after(Duration::from_secs(5))).unwrap();
+    assert_eq!(f.jobs()[0].data, pdf);
+}
+
+#[test]
+fn unsupported_format_is_a_rejection() {
+    let f = FakeIpp::start(false);
+    let c = client(&f, TrustMode::Pinned(None));
+    let e = c.validate_job(vec![], "application/x-nothing", "x").unwrap_err();
+    assert!(matches!(e, Error::Rejected { ref status, .. } if status == "client-error-document-format-not-supported"));
+}
+
+#[test]
+fn falls_back_to_ipp_1_1() {
+    let f = FakeIpp::start(false);
+    f.state.lock().unwrap().only_v11 = true;
+    let c = client(&f, TrustMode::Pinned(None));
+    c.status().unwrap();
+    let v = f.state.lock().unwrap().versions.clone();
+    assert_eq!(v, vec![(2, 0), (1, 1)]);
+    c.status().unwrap();
+    assert_eq!(f.state.lock().unwrap().versions.last(), Some(&(1, 1)));
+}
+
+#[test]
+fn plain_ipp_is_refused_without_the_opt_in() {
+    let f = FakeIpp::start(false);
+    let e = IppClient::new(PrinterUri::parse(&f.uri()).unwrap(), TrustMode::Pinned(None), false).err().unwrap();
+    assert!(matches!(e, Error::Usage(_)));
+}
+
+#[test]
+fn tls_first_use_unknown_then_accept_then_pinned_then_changed() {
+    let f = FakeIpp::start(true);
+    let fp = sha_hex(CERT1);
+    // first contact: unknown, with what the dialog shows
+    let e = client(&f, TrustMode::Pinned(None)).status().unwrap_err();
+    match e {
+        Error::Trust(TrustError::Unknown(i)) => {
+            assert_eq!(i.sha256, fp);
+            assert!(i.subject.contains("axross-printer-test-1"), "{i:?}");
+            assert!(i.self_signed);
+        }
+        o => panic!("{o:?}"),
+    }
+    // nothing was sent to the printer without trust
+    assert_eq!(f.state.lock().unwrap().requests, 0);
+    // a different fingerprint accepted by the user: still refused
+    let e = client(&f, TrustMode::Accept("00".repeat(32))).status().unwrap_err();
+    assert!(matches!(e, Error::Trust(TrustError::Unknown(_))));
+    // the right one works
+    client(&f, TrustMode::Accept(fp.clone())).status().unwrap();
+    // pinned works
+    client(&f, TrustMode::Pinned(Some(fp.clone()))).status().unwrap();
+    // a printer with another certificate under the same address: hard error
+    let g = FakeIpp::start_with(true, CERT2, KEY2);
+    let e = client(&g, TrustMode::Pinned(Some(fp.clone()))).status().unwrap_err();
+    match e {
+        Error::Trust(TrustError::Changed { old_sha256, new }) => {
+            assert_eq!(old_sha256, fp);
+            assert_eq!(new.sha256, sha_hex(CERT2));
+        }
+        o => panic!("{o:?}"),
+    }
+    assert_eq!(g.state.lock().unwrap().requests, 0);
+    assert_eq!(e_code(&client(&g, TrustMode::Pinned(Some(fp))).status().unwrap_err()), 5);
+    // insecure accepts anything
+    client(&g, TrustMode::Insecure).status().unwrap();
+}
+
+fn e_code(e: &Error) -> i32 {
+    e.exit_code()
+}
+
+#[test]
+fn password_never_over_plain_http() {
+    let f = FakeIpp::start(false);
+    let mut c = client(&f, TrustMode::Pinned(None));
+    c.auth = Some(("u".into(), "secret".into()));
+    let e = c.status().unwrap_err();
+    assert!(matches!(e, Error::Usage(_)));
+    assert!(f.state.lock().unwrap().auth_headers.is_empty());
+    assert_eq!(f.state.lock().unwrap().requests, 0);
+}
+
+#[test]
+fn basic_auth_over_tls() {
+    let f = FakeIpp::start(true);
+    f.state.lock().unwrap().require_auth = Some("Basic dTpzZWNyZXQ=".into());
+    let fp = sha_hex(CERT1);
+    let e = client(&f, TrustMode::Accept(fp.clone())).status().unwrap_err();
+    assert!(matches!(e, Error::Rejected { ref status, .. } if status == "http-401"), "{e:?}");
+    let mut c = client(&f, TrustMode::Accept(fp));
+    c.auth = Some(("u".into(), "secret".into()));
+    c.status().unwrap();
+}
+
+fn assert_fast_error(f: &FakeIpp, mode: Mode, secs: u64) -> Error {
+    f.set_mode(mode);
+    let mut c = client(f, TrustMode::Pinned(None));
+    c.timeout = Duration::from_secs(secs);
+    let t = Instant::now();
+    let e = c.status().unwrap_err();
+    assert!(t.elapsed() < Duration::from_secs(secs + 2), "took {:?}", t.elapsed());
+    e
+}
+
+#[test]
+fn a_stalling_printer_times_out_in_time() {
+    let f = FakeIpp::start(false);
+    let e = assert_fast_error(&f, Mode::Stall, 2);
+    assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+    assert_eq!(e.exit_code(), 3);
+}
+
+#[test]
+fn a_stalling_tls_printer_times_out_in_time() {
+    let f = FakeIpp::start(true);
+    f.set_mode(Mode::Stall);
+    let mut c = client(&f, TrustMode::Insecure);
+    c.timeout = Duration::from_secs(2);
+    let t = Instant::now();
+    assert!(c.status().is_err());
+    assert!(t.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn broken_printers_give_errors_not_hangs() {
+    let f = FakeIpp::start(false);
+    for m in [Mode::Garbage, Mode::CloseEarly, Mode::BadIpp] {
+        let e = assert_fast_error(&f, m.clone(), 3);
+        assert!(matches!(e, Error::Protocol(_) | Error::Unreachable(_)), "{m:?}: {e:?}");
+    }
+}
+
+#[test]
+fn tiny_chunks_work() {
+    let f = FakeIpp::start(false);
+    f.set_mode(Mode::TinyChunks);
+    let c = client(&f, TrustMode::Pinned(None));
+    assert!(c.status().is_ok());
+}
+
+#[test]
+fn cancel_stops_a_request() {
+    let f = FakeIpp::start(false);
+    f.set_mode(Mode::Stall);
+    let mut c = client(&f, TrustMode::Pinned(None));
+    c.timeout = Duration::from_secs(30);
+    let token = c.cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        token.cancel();
+    });
+    let t = Instant::now();
+    let e = c.status().unwrap_err();
+    assert_eq!(e, Error::Cancelled);
+    assert!(t.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn black_hole_address_returns_within_the_budget() {
+    // 192.0.2.0/24 is TEST-NET-1: nothing answers
+    let mut c = IppClient::new(PrinterUri::parse("ipp://192.0.2.1/ipp/print").unwrap(), TrustMode::Pinned(None), true).unwrap();
+    c.timeout = Duration::from_secs(2);
+    let t = Instant::now();
+    assert!(c.status().is_err());
+    assert!(t.elapsed() < Duration::from_secs(4), "took {:?}", t.elapsed());
+}

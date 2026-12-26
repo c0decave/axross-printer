@@ -183,6 +183,7 @@ name = "axross-printer-ipp"
 version = "0.1.0"
 dependencies = [
  "axross-printer-core",
+ "axross-printer-testkit",
  "log",
  "ring",
  "rustls",
@@ -223,6 +224,7 @@ version = "0.1.0"
 dependencies = [
  "axross-printer-core",
  "axross-printer-ipp",
+ "ring",
  "rustls",
 ]
 
