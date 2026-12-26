@@ -211,6 +211,14 @@ fn screenshots() {
                 settle(&mut app, &mut canvas, 20, &|a| {
                     a.print.as_ref().is_some_and(|p| p.texture.is_some() && matches!(p.plan, Some(Ok(_))))
                 });
+                // (the picture shows a friendlier path than the temporary folder's)
+                if let Some(p) = app.print.as_mut() {
+                    p.path = "~/Documents/Quarterly report.pdf".into();
+                    p.dirty_at = None;
+                }
+                for _ in 0..3 {
+                    frame(&mut app, &mut canvas, false);
+                }
             } else if name.starts_with("add") {
                 app.add = None;
                 setup(&mut app);
