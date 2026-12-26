@@ -1,0 +1,47 @@
+{
+ "name": "toml_writer",
+ "versions": {
+  "1.2.0+spec-1.1.0": {
+   "accepted_findings": [],
+   "archive": {
+    "build_scripts": {},
+    "files": 13,
+    "links": "",
+    "manifest": "5b0aad326e06224e9d61df8d03b5fd836e710cb54cb9453b3534f0cc9136ddfe",
+    "native": {},
+    "native_profiles": {},
+    "native_sources": {},
+    "proc_macro": false,
+    "sha256": "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a",
+    "vcs": {
+     "git": {
+      "sha1": "8ffe3c590d69fab440fedb2ebb396ae1596c3e34"
+     },
+     "path_in_vcs": "crates/toml_writer"
+    }
+   },
+   "crates_io": {
+    "checksum": "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a",
+    "crate_size": 19388,
+    "created_at": "2026-11-04T01:31:04.345652Z",
+    "description": "A low-level interface for writing out TOML\n",
+    "license": "MIT OR Apache-2.0",
+    "published_by": "epage",
+    "repository": "https://github.com/toml-rs/toml",
+    "rust_version": "1.85"
+   },
+   "name": "toml_writer",
+   "reviewed": {
+    "by": "claude",
+    "date": "2026-12-08",
+    "note": "Nothing flagged: no build-time code (no build.rs, no proc-macro), no binary, forbid(unsafe_code); checksum = crates.io's; published by epage (the toml-rs maintainer, as toml itself) on 2026-11-04. Read src/ in full (2.4k lines): TOML string/number/key formatting only, no fs/network/env/process access. Locked only as toml's optional 'display' dependency, which this project does not enable (not compiled)."
+   },
+   "scans": {
+    "capa": {},
+    "keys": [],
+    "yara": []
+   },
+   "version": "1.2.0+spec-1.1.0"
+  }
+ }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "axross-printer-raster"
+description = "axross-printer: pure encoders - PWG Raster, URF, PCLm, PCL XL, PCL 5, PostScript"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+pdf-writer = "=0.15.0"
+jpeg-encoder = "0.7.1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

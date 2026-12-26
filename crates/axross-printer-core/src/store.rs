@@ -1,0 +1,251 @@
+//! The printer store: `printers.toml` (saved printers with their profiles)
+//! and `known_printers.toml` (TLS pins, like `known_hosts`). Plain files in
+//! the user's config folder; no keyring, no secrets in here.
+
+use crate::error::{Error, Result};
+use crate::lang::Language;
+use crate::uri::PrinterUri;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// A saved printer. For raw 9100, LPD and USB printers the profile is what
+/// tells the tool the language: it never guesses (docs/DESIGN.md 4.3).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct SavedPrinter {
+    pub name: String,
+    pub uri: String,
+    /// The language to send to a raw/LPD/USB printer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
+    /// Resolution in dpi for raster output on raw printers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<u32>,
+    #[serde(default = "yes")]
+    pub color: bool,
+    #[serde(default)]
+    pub duplex: bool,
+    /// Default paper (`a4`, `letter`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
+    /// Per-printer opt-in to plain `ipp://` (docs/DESIGN.md 5.1).
+    #[serde(default)]
+    pub allow_plain_ipp: bool,
+    /// Wrap raw jobs in PJL (`@PJL ENTER LANGUAGE=`), for PJL-capable printers.
+    #[serde(default)]
+    pub pjl: bool,
+    /// Ask the printer for status through SNMP (community `public`).
+    #[serde(default = "yes")]
+    pub snmp: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl SavedPrinter {
+    pub fn parsed_uri(&self) -> Result<PrinterUri> {
+        PrinterUri::parse(&self.uri)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Config {
+    #[serde(default, rename = "printer")]
+    pub printers: Vec<SavedPrinter>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+struct PinFile {
+    #[serde(default, rename = "pin")]
+    pins: Vec<Pin>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Pin {
+    /// `host:port`
+    host: String,
+    /// SHA-256 of the DER leaf certificate, lowercase hex.
+    sha256: String,
+}
+
+pub struct Store {
+    dir: PathBuf,
+}
+
+const MAX_FILE: u64 = 1 << 20;
+
+impl Store {
+    pub fn at(dir: &Path) -> Store {
+        Store { dir: dir.to_path_buf() }
+    }
+
+    pub fn user() -> Result<Store> {
+        Ok(Store { dir: config_dir()? })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn read(&self, file: &str) -> Result<String> {
+        let p = self.dir.join(file);
+        match std::fs::metadata(&p) {
+            Ok(m) if m.len() > MAX_FILE => Err(Error::Local(format!("{} is too large", p.display()))),
+            Ok(_) => std::fs::read_to_string(&p).map_err(|e| Error::Local(format!("{}: {e}", p.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(Error::Local(format!("{}: {e}", p.display()))),
+        }
+    }
+
+    fn write(&self, file: &str, text: &str) -> Result<()> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| Error::Local(format!("{}: {e}", self.dir.display())))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let tmp = self.dir.join(format!(".{file}.tmp{}", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| Error::Local(format!("{}: {e}", tmp.display())))?;
+        std::fs::rename(&tmp, self.dir.join(file)).map_err(|e| Error::Local(format!("{file}: {e}")))
+    }
+
+    pub fn load(&self) -> Result<Config> {
+        let t = self.read("printers.toml")?;
+        toml::from_str(&t).map_err(|e| Error::Local(format!("printers.toml: {e}")))
+    }
+
+    pub fn save(&self, c: &Config) -> Result<()> {
+        let t = toml::to_string(c).map_err(|e| Error::Local(format!("printers.toml: {e}")))?;
+        self.write("printers.toml", &t)
+    }
+
+    pub fn find(&self, name: &str) -> Result<Option<SavedPrinter>> {
+        Ok(self.load()?.printers.into_iter().find(|p| p.name == name))
+    }
+
+    /// Add or replace (by name).
+    pub fn upsert(&self, p: SavedPrinter) -> Result<()> {
+        valid_name(&p.name)?;
+        PrinterUri::parse(&p.uri)?;
+        let mut c = self.load()?;
+        match c.printers.iter_mut().find(|x| x.name == p.name) {
+            Some(x) => *x = p,
+            None => c.printers.push(p),
+        }
+        self.save(&c)
+    }
+
+    pub fn remove(&self, name: &str) -> Result<bool> {
+        let mut c = self.load()?;
+        let n = c.printers.len();
+        c.printers.retain(|p| p.name != name);
+        let removed = c.printers.len() != n;
+        if removed {
+            self.save(&c)?;
+        }
+        Ok(removed)
+    }
+
+    fn pins(&self) -> Result<PinFile> {
+        let t = self.read("known_printers.toml")?;
+        toml::from_str(&t).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))
+    }
+
+    /// The pinned certificate hash of `host:port`.
+    pub fn pin(&self, hostport: &str) -> Result<Option<String>> {
+        Ok(self.pins()?.pins.into_iter().find(|p| p.host == hostport).map(|p| p.sha256))
+    }
+
+    /// Pin (or, for "replace pin", re-pin) a certificate.
+    pub fn set_pin(&self, hostport: &str, sha256: &str) -> Result<()> {
+        if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Local("a pin is 64 hex digits".into()));
+        }
+        let mut f = self.pins()?;
+        let sha = sha256.to_ascii_lowercase();
+        match f.pins.iter_mut().find(|p| p.host == hostport) {
+            Some(p) => p.sha256 = sha,
+            None => f.pins.push(Pin { host: hostport.to_string(), sha256: sha }),
+        }
+        let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
+        self.write("known_printers.toml", &t)
+    }
+
+    pub fn remove_pin(&self, hostport: &str) -> Result<()> {
+        let mut f = self.pins()?;
+        f.pins.retain(|p| p.host != hostport);
+        let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
+        self.write("known_printers.toml", &t)
+    }
+}
+
+pub fn valid_name(n: &str) -> Result<()> {
+    if n.is_empty() || n.len() > 64 || !n.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ')) {
+        return Err(Error::Usage(format!("bad printer name {n:?} (letters, digits, - _ . and space, up to 64)")));
+    }
+    Ok(())
+}
+
+pub fn config_dir() -> Result<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    #[cfg(target_os = "windows")]
+    let base = env("APPDATA");
+    #[cfg(target_os = "macos")]
+    let base = env("HOME").map(|h| h.join("Library/Application Support"));
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let base = env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")));
+    base.map(|b| b.join("axross-printer")).ok_or_else(|| Error::Local("no home folder for the configuration".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("axp-core-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn printers_round_trip() {
+        let d = tmp("p");
+        let s = Store::at(&d);
+        assert!(s.load().unwrap().printers.is_empty());
+        let p = SavedPrinter {
+            name: "office".into(),
+            uri: "socket://10.0.0.5".into(),
+            language: Some(Language::Pclxl),
+            dpi: Some(600),
+            color: false,
+            duplex: true,
+            ..Default::default()
+        };
+        s.upsert(p.clone()).unwrap();
+        assert_eq!(s.find("office").unwrap().unwrap(), p);
+        assert!(s.upsert(SavedPrinter { name: "x".into(), uri: "nonsense".into(), ..Default::default() }).is_err());
+        assert!(s.remove("office").unwrap());
+        assert!(!s.remove("office").unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pins() {
+        let d = tmp("pins");
+        let s = Store::at(&d);
+        assert_eq!(s.pin("h:631").unwrap(), None);
+        s.set_pin("h:631", &"AB".repeat(32)).unwrap();
+        assert_eq!(s.pin("h:631").unwrap().unwrap(), "ab".repeat(32));
+        s.set_pin("h:631", &"cd".repeat(32)).unwrap();
+        assert_eq!(s.pin("h:631").unwrap().unwrap(), "cd".repeat(32));
+        assert!(s.set_pin("h:631", "short").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn names() {
+        assert!(valid_name("Office 2nd-floor").is_ok());
+        assert!(valid_name("a/b").is_err());
+        assert!(valid_name("").is_err());
+    }
+}

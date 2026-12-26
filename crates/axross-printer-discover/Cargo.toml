@@ -1,0 +1,14 @@
+[package]
+name = "axross-printer-discover"
+description = "axross-printer: mDNS discovery and SNMP printer status"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+axross-printer-core.workspace = true
+mdns-sd = { version = "=0.22.1", default-features = false }
+log.workspace = true

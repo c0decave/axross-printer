@@ -1,0 +1,16 @@
+[package]
+name = "axross-printer-usb"
+description = "axross-printer: USB printers (Linux lp and nusb, Windows usbprint)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+axross-printer-core.workspace = true
+log.workspace = true
+nusb = "=0.2.9"
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
