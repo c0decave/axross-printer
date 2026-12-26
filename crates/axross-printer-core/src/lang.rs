@@ -109,7 +109,7 @@ impl Language {
     /// family, to ours.
     pub fn from_probe_name(s: &str) -> Option<Language> {
         let u = s.trim().to_ascii_uppercase();
-        let u = u.split(|c: char| c == ' ' || c == '(').next().unwrap_or("");
+        let u = u.split([' ', '(']).next().unwrap_or("");
         if let Some(l) = Language::from_mime(&u.to_ascii_lowercase()) {
             return Some(l);
         }

@@ -36,21 +36,56 @@ pub struct PrintReq {
 pub enum Req {
     ListPrinters,
     /// Capabilities and status.
-    Info { printer: String, trust: Trust },
+    Info {
+        printer: String,
+        trust: Trust,
+    },
     /// Status only (the list's dots and bars).
-    Status { printer: String },
+    Status {
+        printer: String,
+    },
     Discover,
     /// Ask an address what it is (add flow). `allow_plain`: the user opted in.
-    Probe { addr: String, allow_plain: bool, trust: Trust },
+    Probe {
+        addr: String,
+        allow_plain: bool,
+        trust: Trust,
+    },
     Save(Box<SavedPrinter>),
     Remove(String),
-    Print { req: PrintReq, trust: Trust },
+    Print {
+        req: PrintReq,
+        trust: Trust,
+    },
     CancelJob(u64),
-    Preview { id: u64, path: String, printer: Option<String>, caps: Option<Box<Capabilities>>, opts: Box<JobOptions>, page: u32 },
-    Plan { id: u64, path: String, printer: String, caps: Option<Box<Capabilities>>, opts: Box<JobOptions> },
-    Jobs { printer: String, trust: Trust },
-    CancelPrinterJob { printer: String, id: u32, trust: Trust },
-    Identify { printer: String, trust: Trust },
+    Preview {
+        id: u64,
+        path: String,
+        printer: Option<String>,
+        caps: Option<Box<Capabilities>>,
+        opts: Box<JobOptions>,
+        page: u32,
+    },
+    Plan {
+        id: u64,
+        path: String,
+        printer: String,
+        caps: Option<Box<Capabilities>>,
+        opts: Box<JobOptions>,
+    },
+    Jobs {
+        printer: String,
+        trust: Trust,
+    },
+    CancelPrinterJob {
+        printer: String,
+        id: u32,
+        trust: Trust,
+    },
+    Identify {
+        printer: String,
+        trust: Trust,
+    },
     ListDir(String),
     History,
     ClearHistory,
@@ -112,7 +147,8 @@ pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
         .spawn(move || {
             axross_printer_diag::register_thread();
             while let Ok(req) = req_rx.recv() {
-                let (res_tx, egui_ctx, dir, cancels) = (res_tx.clone(), egui_ctx.clone(), store_dir.clone(), cancels.clone());
+                let (res_tx, egui_ctx, dir, cancels) =
+                    (res_tx.clone(), egui_ctx.clone(), store_dir.clone(), cancels.clone());
                 let name = match &req {
                     Req::Print { .. } => "printer-job",
                     Req::Preview { .. } => "printer-preview",
@@ -141,7 +177,8 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
         Req::ListPrinters => send(Res::Printers(store.load().map(|c| c.printers))),
         Req::Info { printer, trust } => {
             let ctx = ctx_for(store, &trust, None);
-            let result = resolve(store, &printer).and_then(|s| axross_printer_engine::printer_info(&s, &ctx)).map(Box::new);
+            let result =
+                resolve(store, &printer).and_then(|s| axross_printer_engine::printer_info(&s, &ctx)).map(Box::new);
             send(Res::Info { printer, result });
         }
         Req::Status { printer } => {
@@ -209,7 +246,8 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
         Req::Preview { id, path, printer, caps, opts, page } => {
             let ctx = ctx_for(store, &Trust::default(), None);
             let spec = printer.as_deref().and_then(|p| resolve(store, p).ok());
-            let result = axross_printer_engine::run::preview(&path, spec.as_ref(), caps.as_deref(), &opts, page, 900, &ctx);
+            let result =
+                axross_printer_engine::run::preview(&path, spec.as_ref(), caps.as_deref(), &opts, page, 900, &ctx);
             send(Res::Preview { id, result });
         }
         Req::Plan { id, path, printer, caps, opts } => {
@@ -257,7 +295,11 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
                         continue;
                     }
                     let md = e.metadata().ok();
-                    v.push(DirEntry { name, dir: md.as_ref().is_some_and(|m| m.is_dir()), size: md.map(|m| m.len()).unwrap_or(0) });
+                    v.push(DirEntry {
+                        name,
+                        dir: md.as_ref().is_some_and(|m| m.is_dir()),
+                        size: md.map(|m| m.len()).unwrap_or(0),
+                    });
                 }
                 v.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
                 Ok(v)

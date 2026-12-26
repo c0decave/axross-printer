@@ -23,7 +23,9 @@ pub fn place(nat: (f32, f32), medium: (u32, u32), dpi: u32, scaling: Scaling, or
     let (nw, nh) = (nat.0.max(1.0) as f64, nat.1.max(1.0) as f64);
     let (mw, mh) = (medium.0 as f64, medium.1 as f64);
     let rotate = match orientation {
-        Orientation::Auto => scaling != Scaling::None && (nw > nh) != (mw > mh) && (nw - nh).abs() > 1.0 && (mw - mh).abs() > 1.0,
+        Orientation::Auto => {
+            scaling != Scaling::None && (nw > nh) != (mw > mh) && (nw - nh).abs() > 1.0 && (mw - mh).abs() > 1.0
+        }
         Orientation::Portrait => false,
         Orientation::Landscape => true,
     };

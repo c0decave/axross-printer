@@ -35,7 +35,12 @@ pub struct Budget {
 
 impl Default for Budget {
     fn default() -> Self {
-        Budget { time: Duration::from_secs(120), max_pixels: 140_000_000, max_input_bytes: 512 << 20, cancel: CancelToken::new() }
+        Budget {
+            time: Duration::from_secs(120),
+            max_pixels: 140_000_000,
+            max_input_bytes: 512 << 20,
+            cancel: CancelToken::new(),
+        }
     }
 }
 
@@ -60,14 +65,19 @@ pub struct RenderTarget {
 
 /// Run `f` on a worker thread and wait for it, at most until the deadline,
 /// checking the cancel token every 50 ms.
-fn run_budgeted<T: Send + 'static>(budget: &Budget, what: &str, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+fn run_budgeted<T: Send + 'static>(
+    budget: &Budget,
+    what: &str,
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name(format!("render-{what}"))
         .stack_size(64 << 20)
         .spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-            let _ = tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
+            let _ =
+                tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
         })
         .map_err(|e| Error::Local(e.to_string()))?;
     let deadline = Deadline::after(budget.time);
@@ -105,7 +115,9 @@ fn image_decode(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
     limits.max_image_width = Some(30_000);
     limits.max_image_height = Some(30_000);
     limits.max_alloc = Some(max_pixels.saturating_mul(4).min(1 << 31));
-    let mut reader = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| Error::Conversion(e.to_string()))?;
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| Error::Conversion(e.to_string()))?;
     reader.limits(limits);
     let mut dec = reader.into_decoder().map_err(|e| Error::Conversion(format!("cannot read the image: {e}")))?;
     let orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -113,7 +125,8 @@ fn image_decode(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
     if (w as u64) * (h as u64) > max_pixels {
         return Err(Error::Conversion("the image is too large".into()));
     }
-    let mut img = image::DynamicImage::from_decoder(dec).map_err(|e| Error::Conversion(format!("cannot decode the image: {e}")))?;
+    let mut img = image::DynamicImage::from_decoder(dec)
+        .map_err(|e| Error::Conversion(format!("cannot decode the image: {e}")))?;
     img.apply_orientation(orient);
     // alpha over white
     if img.color().has_alpha() {
@@ -147,8 +160,11 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
             let max = budget.max_pixels;
             // dimensions only: a full decode happens at render time
             let (w, h) = run_budgeted(budget, "reading the image header", move || {
-                let img = image::ImageReader::new(std::io::Cursor::new(&b[..])).with_guessed_format().map_err(|e| Error::Conversion(e.to_string()))?;
-                let (w, h) = img.into_dimensions().map_err(|e| Error::Conversion(format!("cannot read the image: {e}")))?;
+                let img = image::ImageReader::new(std::io::Cursor::new(&b[..]))
+                    .with_guessed_format()
+                    .map_err(|e| Error::Conversion(e.to_string()))?;
+                let (w, h) =
+                    img.into_dimensions().map_err(|e| Error::Conversion(format!("cannot read the image: {e}")))?;
                 if (w as u64) * (h as u64) > max {
                     return Err(Error::Conversion("the image is too large".into()));
                 }
@@ -165,7 +181,9 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
             Ok(Document { kind, bytes, pages, pdf: Some(pdf) })
         }
         k if k.is_printer_language() => Ok(Document { kind: k, bytes, pages: Vec::new(), pdf: None }),
-        _ => Err(Error::Conversion("this file type is not supported (PDF, JPEG, PNG, plain text, or ready printer data)".into())),
+        _ => Err(Error::Conversion(
+            "this file type is not supported (PDF, JPEG, PNG, plain text, or ready printer data)".into(),
+        )),
     }
 }
 
@@ -212,7 +230,13 @@ fn check_target(t: &RenderTarget, budget: &Budget) -> Result<()> {
     Ok(())
 }
 
-fn render_pdf_pages(bytes: Arc<Vec<u8>>, indexes: Vec<usize>, t: RenderTarget, max_pixels: u64, cancel: CancelToken) -> Result<Vec<Page>> {
+fn render_pdf_pages(
+    bytes: Arc<Vec<u8>>,
+    indexes: Vec<usize>,
+    t: RenderTarget,
+    max_pixels: u64,
+    cancel: CancelToken,
+) -> Result<Vec<Page>> {
     use hayro::hayro_interpret::InterpreterSettings;
     use hayro::hayro_syntax::Pdf;
     use hayro::vello_cpu::color::palette::css::WHITE;
@@ -239,16 +263,17 @@ fn render_pdf_pages(bytes: Arc<Vec<u8>>, indexes: Vec<usize>, t: RenderTarget, m
             &cache,
             &settings,
             &RenderSettings::default(),
-            &PixmapSettings { x_scale: rw as f32 / nat.0.max(1.0), y_scale: rh as f32 / nat.1.max(1.0), bg_color: WHITE },
+            &PixmapSettings {
+                x_scale: rw as f32 / nat.0.max(1.0),
+                y_scale: rh as f32 / nat.1.max(1.0),
+                bg_color: WHITE,
+            },
         );
         let (pw, ph) = (pix.width() as u32, pix.height() as u32);
         // use the real bitmap size for placement of the rotated page
         let pl = Placement { w: if pl.rotate { ph } else { pw }, h: if pl.rotate { pw } else { ph }, ..pl };
-        let pl = Placement {
-            x: (t.width_px as i64 - pl.w as i64) / 2,
-            y: (t.height_px as i64 - pl.h as i64) / 2,
-            ..pl
-        };
+        let pl =
+            Placement { x: (t.width_px as i64 - pl.w as i64) / 2, y: (t.height_px as i64 - pl.h as i64) / 2, ..pl };
         out.push(composite(pix.data_as_u8_slice(), pw, ph, true, &pl, &t));
     }
     Ok(out)
@@ -281,7 +306,8 @@ pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, bu
                 if (rw as u64) * (rh as u64) > mp {
                     return Err(Error::Conversion("the page is too large at this resolution".into()));
                 }
-                let resized = image::imageops::resize(&img, rw.max(1), rh.max(1), image::imageops::FilterType::Triangle);
+                let resized =
+                    image::imageops::resize(&img, rw.max(1), rh.max(1), image::imageops::FilterType::Triangle);
                 let raw = resized.into_raw();
                 let pl = Placement { w: if pl.rotate { rh } else { rw }, h: if pl.rotate { rw } else { rh }, ..pl };
                 let pl = Placement {
@@ -297,7 +323,11 @@ pub fn render_pages(doc: &Document, indexes: &[usize], target: &RenderTarget, bu
 }
 
 /// (for the wrapper module)
-pub(crate) fn run_budgeted_pub<T: Send + 'static>(budget: &Budget, what: &str, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(crate) fn run_budgeted_pub<T: Send + 'static>(
+    budget: &Budget,
+    what: &str,
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     run_budgeted(budget, what, f)
 }
 

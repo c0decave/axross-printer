@@ -77,8 +77,14 @@ pub enum Value {
 impl Value {
     pub fn as_str(&self) -> Option<&str> {
         match self {
-            Value::Text(s) | Value::Name(s) | Value::Keyword(s) | Value::Uri(s) | Value::UriScheme(s)
-            | Value::Charset(s) | Value::NaturalLanguage(s) | Value::MimeType(s) => Some(s),
+            Value::Text(s)
+            | Value::Name(s)
+            | Value::Keyword(s)
+            | Value::Uri(s)
+            | Value::UriScheme(s)
+            | Value::Charset(s)
+            | Value::NaturalLanguage(s)
+            | Value::MimeType(s) => Some(s),
             _ => None,
         }
     }
@@ -474,10 +480,13 @@ mod tests {
         job.attrs.push(Attribute::new(
             "media-col",
             Value::Collection(vec![
-                ("media-size".into(), vec![Value::Collection(vec![
-                    ("x-dimension".into(), vec![Value::Integer(21000)]),
-                    ("y-dimension".into(), vec![Value::Integer(29700)]),
-                ])]),
+                (
+                    "media-size".into(),
+                    vec![Value::Collection(vec![
+                        ("x-dimension".into(), vec![Value::Integer(21000)]),
+                        ("y-dimension".into(), vec![Value::Integer(29700)]),
+                    ])],
+                ),
                 ("media-type".into(), vec![Value::Keyword("stationery".into())]),
             ]),
         ));
@@ -495,7 +504,13 @@ mod tests {
     #[test]
     fn known_bytes() {
         // Get-Printer-Attributes header: version 2.0, op 0x000B, request id 1, op group, end
-        let m = Message { version: (2, 0), code: 0x000b, request_id: 1, groups: vec![Group::new(tag::OPERATION)], data: vec![] };
+        let m = Message {
+            version: (2, 0),
+            code: 0x000b,
+            request_id: 1,
+            groups: vec![Group::new(tag::OPERATION)],
+            data: vec![],
+        };
         assert_eq!(encode(&m).unwrap(), [2, 0, 0, 0x0b, 0, 0, 0, 1, 1, 3]);
     }
 

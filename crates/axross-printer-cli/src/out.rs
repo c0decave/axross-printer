@@ -1,21 +1,27 @@
 //! Text output of the CLI.
 
+use axross_printer_core::Error;
 use axross_printer_core::caps::{Capabilities, JobInfo, PrinterState, PrinterStatus, Supply};
 use axross_printer_core::error::TrustError;
-use axross_printer_core::Error;
 
 pub fn error(e: &Error) {
     match e {
         Error::Trust(TrustError::Unknown(c)) => {
             eprintln!("axross-printer: the certificate of {} is not trusted yet", c.host);
             print_cert(c);
-            eprintln!("Compare the fingerprint with the printer's own display or web page, then run again with\n  --trust-fingerprint {}", c.fingerprint_display());
+            eprintln!(
+                "Compare the fingerprint with the printer's own display or web page, then run again with\n  --trust-fingerprint {}",
+                c.fingerprint_display()
+            );
         }
         Error::Trust(TrustError::Changed { old_sha256, new }) => {
             eprintln!("axross-printer: THE CERTIFICATE OF {} CHANGED", new.host);
             eprintln!("  pinned : {}", axross_printer_core::error::fingerprint_display(old_sha256));
             print_cert(new);
-            eprintln!("This can be a firmware update or someone in the way. If you know the change is yours, replace the pin explicitly:\n  --trust-fingerprint {} --replace-pin", new.fingerprint_display());
+            eprintln!(
+                "This can be a firmware update or someone in the way. If you know the change is yours, replace the pin explicitly:\n  --trust-fingerprint {} --replace-pin",
+                new.fingerprint_display()
+            );
         }
         e => eprintln!("axross-printer: {e}"),
     }
@@ -48,14 +54,23 @@ pub fn bar(level: Option<u8>) -> String {
 }
 
 pub fn supply_line(s: &Supply) -> String {
-    format!("  {:<28} {}{}", axross_printer_core::text::sanitize(&s.name, 28), bar(s.level), if s.low { "  LOW" } else { "" })
+    format!(
+        "  {:<28} {}{}",
+        axross_printer_core::text::sanitize(&s.name, 28),
+        bar(s.level),
+        if s.low { "  LOW" } else { "" }
+    )
 }
 
 pub fn print_status(st: &PrinterStatus) {
-    println!("state    : {}{}", state_name(st.state), match st.accepting_jobs {
-        Some(false) => " (not accepting jobs)",
-        _ => "",
-    });
+    println!(
+        "state    : {}{}",
+        state_name(st.state),
+        match st.accepting_jobs {
+            Some(false) => " (not accepting jobs)",
+            _ => "",
+        }
+    );
     if !st.reasons.is_empty() && st.reasons != ["none"] {
         println!("reasons  : {}", st.reasons.join(", "));
     }
@@ -91,7 +106,9 @@ pub fn print_caps(c: &Capabilities) {
     line("features", &c.ipp_features.join(" "));
     line("formats", &c.formats.join(" "));
     line("preferred", &c.format_preferred);
-    let res = |v: &[(u32, u32)]| v.iter().map(|(x, y)| if x == y { format!("{x}") } else { format!("{x}x{y}") }).collect::<Vec<_>>().join(" ");
+    let res = |v: &[(u32, u32)]| {
+        v.iter().map(|(x, y)| if x == y { format!("{x}") } else { format!("{x}x{y}") }).collect::<Vec<_>>().join(" ")
+    };
     line("pwg dpi", &res(&c.pwg_resolutions));
     line("pwg types", &c.pwg_color_types.join(" "));
     line("urf", &c.urf.join(" "));

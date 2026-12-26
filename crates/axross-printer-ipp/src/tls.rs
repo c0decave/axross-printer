@@ -114,9 +114,11 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
             if let Some(info) = info {
                 match &mode {
                     TrustMode::Pinned(Some(old)) if *old != info.sha256 => {
-                        return Err(Error::Trust(TrustError::Changed { old_sha256: old.clone(), new: info }));
+                        return Err(Error::Trust(TrustError::Changed { old_sha256: old.clone(), new: Box::new(info) }));
                     }
-                    TrustMode::Pinned(_) | TrustMode::Accept(_) => return Err(Error::Trust(TrustError::Unknown(info))),
+                    TrustMode::Pinned(_) | TrustMode::Accept(_) => {
+                        return Err(Error::Trust(TrustError::Unknown(Box::new(info))));
+                    }
                     TrustMode::Insecure => {}
                 }
             }

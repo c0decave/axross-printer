@@ -11,20 +11,20 @@
 
 mod app;
 mod desktop;
-mod dialogs;
 /// From a terminal, the window goes to the background (`--foreground` keeps it
 /// there). Its unsafe: setsid and the ready pipe, reviewed there.
 #[allow(unsafe_code)]
 mod detach;
+mod dialogs;
 #[cfg(test)]
 mod shot;
 #[cfg(test)]
 mod shots;
 #[cfg(test)]
 mod testrig;
+mod theme;
 #[cfg(test)]
 mod ui_tests;
-mod theme;
 mod views;
 mod worker;
 
@@ -48,7 +48,10 @@ impl App {
         if self.show_history {
             egui::Panel::bottom("history").resizable(false).show(ui, |ui| self.history_panel(ui));
         }
-        egui::Panel::left("printers").default_size(310.0).size_range(260.0..=420.0).show(ui, |ui| self.printer_list(ui));
+        egui::Panel::left("printers")
+            .default_size(310.0)
+            .size_range(260.0..=420.0)
+            .show(ui, |ui| self.printer_list(ui));
         egui::CentralPanel::default().show(ui, |ui| self.detail(ui));
         self.dialogs(&ctx);
     }
@@ -84,10 +87,10 @@ fn main() -> eframe::Result<()> {
             }
         }
     }
-    if let Some(first) = args.first() {
-        if let Some(code) = crate::desktop::DESKTOP.cli(first) {
-            std::process::exit(code);
-        }
+    if let Some(first) = args.first()
+        && let Some(code) = crate::desktop::DESKTOP.cli(first)
+    {
+        std::process::exit(code);
     }
     if detach::decide(&args, &detach::facts(&marker)) {
         let passed: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
@@ -100,7 +103,14 @@ fn main() -> eframe::Result<()> {
     fake_window(&marker);
     let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
     cfg.debug = debug;
-    cfg.targets = vec!["axross_printer_gui", "axross_printer_engine", "axross_printer_ipp", "axross_printer_raw", "axross_printer_usb", "axross_printer_discover"];
+    cfg.targets = vec![
+        "axross_printer_gui",
+        "axross_printer_engine",
+        "axross_printer_ipp",
+        "axross_printer_raw",
+        "axross_printer_usb",
+        "axross_printer_discover",
+    ];
     axross_printer_diag::init(cfg);
     let store_dir = match std::env::var_os("AXROSS_PRINTER_CONFIG_DIR").filter(|v| !v.is_empty()) {
         Some(d) => std::path::PathBuf::from(d),
@@ -113,7 +123,11 @@ fn main() -> eframe::Result<()> {
         },
     };
     let icon = eframe::icon_data::from_png_bytes(crate::desktop::DESKTOP.window_icon_png()).ok();
-    let mut vp = egui::ViewportBuilder::default().with_title("axross-printer").with_app_id(crate::desktop::DESKTOP.id).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]);
+    let mut vp = egui::ViewportBuilder::default()
+        .with_title("axross-printer")
+        .with_app_id(crate::desktop::DESKTOP.id)
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([980.0, 640.0]);
     if let Some(i) = icon {
         vp = vp.with_icon(std::sync::Arc::new(i));
     }
@@ -135,7 +149,6 @@ fn main() -> eframe::Result<()> {
         }),
     )
 }
-
 
 /// The tests' stand-in for the window (tests/detach.rs; debug builds only):
 /// `AXROSS_PRINTER_FAKE_WINDOW=N` says it is up, writes its pid to

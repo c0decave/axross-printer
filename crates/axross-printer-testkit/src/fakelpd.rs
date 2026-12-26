@@ -117,11 +117,7 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>) -> std::io::Result<()> {
     s.write_all(&[0])?;
     let mut job = LpdJob { queue, peer_port: peer, ..Default::default() };
     // subcommands until the connection ends
-    loop {
-        let line = match read_line(&mut s) {
-            Ok(l) => l,
-            Err(_) => break,
-        };
+    while let Ok(line) = read_line(&mut s) {
         let kind = line.first().copied().unwrap_or(0);
         let rest = String::from_utf8_lossy(&line[1..]).to_string();
         let (count, name) = rest.split_once(' ').unwrap_or(("0", ""));

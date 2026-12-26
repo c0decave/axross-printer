@@ -80,14 +80,25 @@ pub fn unascii85(s: &str, max: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn write_ps<W: Write>(w: &mut W, job: &JobSpec, total: usize, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
+pub fn write_ps<W: Write>(
+    w: &mut W,
+    job: &JobSpec,
+    total: usize,
+    pages: impl IntoIterator<Item = Result<Page>>,
+) -> Result<()> {
     if total == 0 {
         return Err("no pages".into());
     }
     let io = |e: std::io::Error| e.to_string();
     let mut head = String::new();
     head.push_str("%!PS-Adobe-3.0\n%%Creator: axross-printer\n");
-    head.push_str(&format!("%%Pages: {}\n%%DocumentMedia: {} {} {} 0 () ()\n%%EndComments\n", total, crate::ps::media_token(&job.media_name), job.media_pt.0, job.media_pt.1));
+    head.push_str(&format!(
+        "%%Pages: {}\n%%DocumentMedia: {} {} {} 0 () ()\n%%EndComments\n",
+        total,
+        crate::ps::media_token(&job.media_name),
+        job.media_pt.0,
+        job.media_pt.1
+    ));
     w.write_all(head.as_bytes()).map_err(io)?;
     for (i, p) in pages.into_iter().enumerate() {
         let p = &p?;
@@ -150,11 +161,18 @@ pub fn read_ps(b: &[u8], max_bytes: usize) -> Result<Vec<PsPage>> {
         let dict = &rest[..dict_end];
         let num = |key: &str| -> Result<u32> {
             let k = dict.find(key).ok_or(format!("{key} missing"))?;
-            dict[k + key.len()..].trim_start().split(|c: char| !c.is_ascii_digit()).next().unwrap_or("").parse().map_err(|_| format!("bad {key}"))
+            dict[k + key.len()..]
+                .trim_start()
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("")
+                .parse()
+                .map_err(|_| format!("bad {key}"))
         };
         let (width, height, bits) = (num("/Width")?, num("/Height")?, num("/BitsPerComponent")?);
         let before = &s[..s.len() - rest.len()];
-        let rgb = before.rsplit("/DeviceG").next().is_some() && before.rfind("/DeviceRGB").is_some_and(|r| before.rfind("/DeviceGray").is_none_or(|g| r > g));
+        let rgb = before.rsplit("/DeviceG").next().is_some()
+            && before.rfind("/DeviceRGB").is_some_and(|r| before.rfind("/DeviceGray").is_none_or(|g| r > g));
         let data_start = dict_end + ">> image\n".len();
         let end = rest[data_start..].find("~>").ok_or("no ASCII85 end marker")? + data_start + 2;
         let raw = unascii85(&rest[data_start..end], max_bytes)?;
@@ -238,7 +256,8 @@ mod tests {
     #[test]
     fn reader_survives_mutations() {
         let mut o = Vec::new();
-        write_ps(&mut o, &JobSpec::new(300, (595, 842), "x"), 1, crate::ok_pages(&[page(16, 16, PixelFormat::Gray8)])).unwrap();
+        write_ps(&mut o, &JobSpec::new(300, (595, 842), "x"), 1, crate::ok_pages(&[page(16, 16, PixelFormat::Gray8)]))
+            .unwrap();
         let mut seed = 5u32;
         let mut rnd = || {
             seed ^= seed << 13;

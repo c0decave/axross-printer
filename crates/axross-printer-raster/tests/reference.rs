@@ -50,7 +50,13 @@ fn urf_reference_file_is_byte_identical() {
     // our own header builder gives the file's first page header
     let mut job = axross_printer_raster::JobSpec::new(600, (595, 842), "iso_a4_210x297mm");
     job.quality = 0;
-    let page = axross_printer_raster::Page::new(pages[0].width, pages[0].height, axross_printer_raster::PixelFormat::Gray8, pages[0].rows.clone()).unwrap();
+    let page = axross_printer_raster::Page::new(
+        pages[0].width,
+        pages[0].height,
+        axross_printer_raster::PixelFormat::Gray8,
+        pages[0].rows.clone(),
+    )
+    .unwrap();
     assert_eq!(axross_printer_raster::pwg::urf_page_header(&job, &page).unwrap()[..], file[12..44]);
     // the whole re-encoded stream
     let mut out = Vec::new();

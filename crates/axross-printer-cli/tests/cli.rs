@@ -132,9 +132,17 @@ fn raw_printer_probe_and_print() {
 fn offline_conversion_to_a_file() {
     let t = T::new("offline");
     let pdf = t.file("c.pdf", &sample_pdf(2));
-    for (lang, magic) in [("pwg", &b"RaS2"[..]), ("urf", b"UNIRAST\0"), ("pclxl", b") HP-PCL XL"), ("ps", b"%!PS-Adobe-3.0"), ("pcl", b"\x1bE"), ("pclm", b"%PCLm 1.0")] {
+    for (lang, magic) in [
+        ("pwg", &b"RaS2"[..]),
+        ("urf", b"UNIRAST\0"),
+        ("pclxl", b") HP-PCL XL"),
+        ("ps", b"%!PS-Adobe-3.0"),
+        ("pcl", b"\x1bE"),
+        ("pclm", b"%PCLm 1.0"),
+    ] {
         let outp = t.dir.join(format!("out.{lang}"));
-        let o = t.run(&["print", &pdf, "--offline", lang, "--save", outp.to_str().unwrap(), "--dpi", "72", "--pages", "2"]);
+        let o =
+            t.run(&["print", &pdf, "--offline", lang, "--save", outp.to_str().unwrap(), "--dpi", "72", "--pages", "2"]);
         assert_eq!(code(&o), 0, "{lang}: {}", err(&o));
         let data = std::fs::read(&outp).unwrap();
         assert!(data.starts_with(magic), "{lang}: {:?}", &data[..16]);
@@ -159,7 +167,15 @@ fn refusing_printer_control_and_missing_files() {
     let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
     assert_eq!(code(&o), 6);
     assert!(err(&o).contains("--allow-printer-control"));
-    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap(), "--allow-printer-control"]);
+    let o = t.run(&[
+        "print",
+        &evil,
+        "--offline",
+        "ps",
+        "--save",
+        t.dir.join("o").to_str().unwrap(),
+        "--allow-printer-control",
+    ]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let o = t.run(&["print", "/nonexistent.pdf", "--offline", "pwg", "--save", "/tmp/x"]);
     assert_eq!(code(&o), 1);
@@ -194,7 +210,13 @@ fn tls_trust_on_the_command_line() {
     let guri = g.uri();
     let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &fp]);
     assert_eq!(code(&o), 5, "the wrong fingerprint for a new printer is just 'unknown'");
-    let o = t2.run(&["status", "-P", &guri, "--trust-fingerprint", &axross_printer_core::error::fingerprint_display(&sha_hex(axross_printer_testkit::CERT2))]);
+    let o = t2.run(&[
+        "status",
+        "-P",
+        &guri,
+        "--trust-fingerprint",
+        &axross_printer_core::error::fingerprint_display(&sha_hex(axross_printer_testkit::CERT2)),
+    ]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let h = FakeIpp::start_with(true, CERT1, axross_printer_testkit::KEY1);
     // same host:port cannot be reused for a second server, so change the pin by hand

@@ -5,12 +5,37 @@
 //! passes `--allow-printer-control`.
 
 /// PJL variables a job may `SET` (job scope).
-const SET_ALLOWED: &[&str] = &["COPIES", "QTY", "DUPLEX", "BINDING", "PAPER", "ORIENTATION", "RENDERMODE", "RESOLUTION", "OUTBIN", "MEDIASOURCE", "MEDIATYPE", "PLANESINUSE", "JOBNAME", "PLEX"];
-const PJL_ALLOWED: &[&str] = &["JOB", "EOJ", "ENTER", "COMMENT", "INFO", "INQUIRE", "ECHO", "USTATUS", "USTATUSOFF", "EJECT"];
+const SET_ALLOWED: &[&str] = &[
+    "COPIES",
+    "QTY",
+    "DUPLEX",
+    "BINDING",
+    "PAPER",
+    "ORIENTATION",
+    "RENDERMODE",
+    "RESOLUTION",
+    "OUTBIN",
+    "MEDIASOURCE",
+    "MEDIATYPE",
+    "PLANESINUSE",
+    "JOBNAME",
+    "PLEX",
+];
+const PJL_ALLOWED: &[&str] =
+    &["JOB", "EOJ", "ENTER", "COMMENT", "INFO", "INQUIRE", "ECHO", "USTATUS", "USTATUSOFF", "EJECT"];
 
 /// PostScript operators that reach beyond the page.
 const PS_FORBIDDEN: &[&str] = &[
-    "setsystemparams", "setdevparams", "exitserver", "startjob", "initializedisk", "deletefile", "renamefile", "setuserparams", "setrealtime", "setpagedevice_password",
+    "setsystemparams",
+    "setdevparams",
+    "exitserver",
+    "startjob",
+    "initializedisk",
+    "deletefile",
+    "renamefile",
+    "setuserparams",
+    "setrealtime",
+    "setpagedevice_password",
     "filenameforall",
 ];
 
@@ -31,7 +56,11 @@ pub fn scan(data: &[u8]) -> Vec<Finding> {
     while let Some(p) = find_pjl(data, i) {
         i = p + 4;
         // the statement up to the line end
-        let end = data[p..].iter().position(|&c| c == b'\n' || c == b'\r' || c == 0x1b).map(|e| p + e).unwrap_or(data.len().min(p + 200));
+        let end = data[p..]
+            .iter()
+            .position(|&c| c == b'\n' || c == b'\r' || c == 0x1b)
+            .map(|e| p + e)
+            .unwrap_or(data.len().min(p + 200));
         let line = String::from_utf8_lossy(&data[p + 4..end.min(p + 400)]).to_string();
         let mut words = line.split_whitespace();
         let verb = words.next().unwrap_or("").to_ascii_uppercase();

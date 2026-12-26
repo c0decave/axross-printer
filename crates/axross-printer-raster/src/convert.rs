@@ -13,7 +13,7 @@ pub fn to_gray(p: &Page) -> Page {
     match p.format {
         PixelFormat::Gray8 => p.clone(),
         PixelFormat::Rgb8 => {
-            let data = p.data.chunks_exact(3).map(|c| luma(c[0], c[1], c[2])).collect();
+            let data = p.data.as_chunks::<3>().0.iter().map(|c| luma(c[0], c[1], c[2])).collect();
             Page { width: p.width, height: p.height, format: PixelFormat::Gray8, data }
         }
         PixelFormat::Mono1 => {
@@ -126,12 +126,8 @@ mod tests {
     fn dither_keeps_black_and_white_and_makes_grays_in_between() {
         let w = 64;
         let mut d = vec![255u8; w * 8];
-        for x in 0..w {
-            d[x] = 0;
-        }
-        for x in 0..w {
-            d[w * 2 + x] = 128;
-        }
+        d[..w].fill(0);
+        d[w * 2..w * 3].fill(128);
         let g = Page::new(w as u32, 8, PixelFormat::Gray8, d).unwrap();
         let m = to_mono(&g);
         assert!(m.row(0).iter().all(|b| *b == 0xff));

@@ -164,7 +164,12 @@ mod tests {
 
     #[test]
     fn oid_round_trip() {
-        for oid in [vec![1, 3, 6, 1, 2, 1, 1, 1, 0], vec![1, 3, 6, 1, 4, 1, 11, 2, 3, 9, 1], vec![2, 100, 3], vec![1, 3, 6, 1, 2, 1, 43, 11, 1, 1, 9, 1, 300000]] {
+        for oid in [
+            vec![1, 3, 6, 1, 2, 1, 1, 1, 0],
+            vec![1, 3, 6, 1, 4, 1, 11, 2, 3, 9, 1],
+            vec![2, 100, 3],
+            vec![1, 3, 6, 1, 2, 1, 43, 11, 1, 1, 9, 1, 300000],
+        ] {
             let e = encode_oid(&oid).unwrap();
             assert_eq!(decode_oid(&e).unwrap(), oid, "{oid:?}");
         }

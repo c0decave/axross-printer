@@ -31,9 +31,9 @@ pub enum Error {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrustError {
     /// First contact: the certificate is not pinned yet.
-    Unknown(CertInfo),
+    Unknown(Box<CertInfo>),
     /// The pinned certificate changed: a hard error.
-    Changed { old_sha256: String, new: CertInfo },
+    Changed { old_sha256: String, new: Box<CertInfo> },
 }
 
 /// What the dialog and the CLI prompt show about a certificate.

@@ -10,7 +10,8 @@ use std::io::Write;
 /// PCL paper size code (`ESC&l#A`) for the closest standard size.
 pub fn paper_code(pt: (u32, u32)) -> u32 {
     // (code, w, h) points: executive, letter, legal, ledger, A5, A4, A3
-    const T: [(u32, u32, u32); 7] = [(1, 522, 756), (2, 612, 792), (3, 612, 1008), (6, 792, 1224), (25, 420, 595), (26, 595, 842), (27, 842, 1191)];
+    const T: [(u32, u32, u32); 7] =
+        [(1, 522, 756), (2, 612, 792), (3, 612, 1008), (6, 792, 1224), (25, 420, 595), (26, 595, 842), (27, 842, 1191)];
     let (w, h) = if pt.0 <= pt.1 { pt } else { (pt.1, pt.0) };
     T.iter().min_by_key(|(_, tw, th)| tw.abs_diff(w) + th.abs_diff(h)).map(|t| t.0).unwrap_or(26)
 }
@@ -47,7 +48,9 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<I
     let io = |e: std::io::Error| e.to_string();
     let mut o = Vec::new();
     o.extend_from_slice(b"\x1bE");
-    o.extend_from_slice(format!("\x1b&l{}A\x1b&l0O\x1b&l{}X", paper_code(job.media_pt), job.copies.clamp(1, 999)).as_bytes());
+    o.extend_from_slice(
+        format!("\x1b&l{}A\x1b&l0O\x1b&l{}X", paper_code(job.media_pt), job.copies.clamp(1, 999)).as_bytes(),
+    );
     o.extend_from_slice(match job.duplex {
         Duplex::Off => b"\x1b&l0S",
         Duplex::Long => b"\x1b&l1S",
@@ -137,7 +140,6 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
     let mut pending_blank = 0usize;
     let mut i = 0;
     let mut total = 0usize;
-    let mut family = 0u8;
     while i < b.len() {
         match b[i] {
             0x1b => {
@@ -153,7 +155,7 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
                 if c != b'&' && c != b'*' {
                     return Err(format!("unknown escape sequence ESC {}", c as char));
                 }
-                family = c;
+                let family = c;
                 // parameterised sequence(s): group char, value, terminator (lowercase = more follow)
                 loop {
                     let g = *b.get(i).ok_or("sequence truncated")?;
@@ -207,7 +209,9 @@ pub fn read_pcl5(b: &[u8], max_bytes: usize) -> Result<PclDoc> {
                             }
                             p.rows.push(row);
                         }
-                        (f, g, t) => return Err(format!("unknown command ESC {}{}{}", f as char, g as char, t as char)),
+                        (f, g, t) => {
+                            return Err(format!("unknown command ESC {}{}{}", f as char, g as char, t as char));
+                        }
                     }
                     if upper {
                         break;
@@ -240,7 +244,7 @@ mod tests {
             for x in 0..stride {
                 d[y * stride + x] = if y % 3 == 0 { 0xff } else { (x * 29 + y) as u8 };
             }
-            if w % 8 != 0 {
+            if !w.is_multiple_of(8) {
                 d[y * stride + stride - 1] &= 0xffu8 << (8 - w % 8);
             }
         }
@@ -278,7 +282,14 @@ mod tests {
     #[test]
     fn only_mono_and_known_resolutions() {
         let mut o = Vec::new();
-        assert!(write_pcl5(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[Page::blank(8, 8, PixelFormat::Gray8)])).is_err());
+        assert!(
+            write_pcl5(
+                &mut o,
+                &JobSpec::new(300, (595, 842), "x"),
+                crate::ok_pages(&[Page::blank(8, 8, PixelFormat::Gray8)])
+            )
+            .is_err()
+        );
         assert!(write_pcl5(&mut o, &JobSpec::new(333, (595, 842), "x"), crate::ok_pages(&[mono(8, 8)])).is_err());
     }
 

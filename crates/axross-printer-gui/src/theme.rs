@@ -91,6 +91,7 @@ pub fn section() -> TextStyle {
     TextStyle::Name("section".into())
 }
 
+#[allow(dead_code)]
 pub fn mono() -> FontId {
     FontId::new(13.0, FontFamily::Monospace)
 }

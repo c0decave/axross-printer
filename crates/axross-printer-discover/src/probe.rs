@@ -25,7 +25,9 @@ pub fn hosts(cidr: &str) -> Result<Vec<Ipv4Addr>> {
         return Err(Error::Usage("the probe covers /22 to /30".into()));
     }
     if !(ip.is_private() || ip.is_link_local()) {
-        return Err(Error::Usage("the probe stays in private address space (10/8, 172.16/12, 192.168/16, 169.254/16)".into()));
+        return Err(Error::Usage(
+            "the probe stays in private address space (10/8, 172.16/12, 192.168/16, 169.254/16)".into(),
+        ));
     }
     let mask = u32::MAX << (32 - bits);
     let base = u32::from(ip) & mask;
@@ -48,7 +50,9 @@ pub fn probe(cidr: &str, cancel: &CancelToken, budget: Duration, mut on_found: i
                 }
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(ip) = list.get(i).copied() else { return };
-                let try_port = |p: u16| TcpStream::connect_timeout(&SocketAddr::new(IpAddr::V4(ip), p), Duration::from_millis(300)).is_ok();
+                let try_port = |p: u16| {
+                    TcpStream::connect_timeout(&SocketAddr::new(IpAddr::V4(ip), p), Duration::from_millis(300)).is_ok()
+                };
                 let o = Open { ip, ipp: try_port(631), raw: try_port(9100), lpd: try_port(515) };
                 if o.ipp || o.raw || o.lpd {
                     found.lock().unwrap_or_else(|e| e.into_inner()).push(o);
@@ -85,7 +89,10 @@ mod tests {
     #[test]
     fn host_lists() {
         let h = hosts("192.168.1.0/24").unwrap();
-        assert_eq!((h.len(), h[0], *h.last().unwrap()), (254, Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(192, 168, 1, 254)));
+        assert_eq!(
+            (h.len(), h[0], *h.last().unwrap()),
+            (254, Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(192, 168, 1, 254))
+        );
         assert_eq!(hosts("10.0.0.0/22").unwrap().len(), 1022);
         assert!(hosts("10.0.0.0/16").is_err());
         assert!(hosts("8.8.8.0/24").is_err());

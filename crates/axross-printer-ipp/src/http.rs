@@ -52,7 +52,10 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     let mut parts = status_line.splitn(3, ' ');
     let proto = parts.next().unwrap_or("");
     if !proto.starts_with("HTTP/1.") {
-        return Err(Error::Protocol(format!("not an HTTP answer: {:?}", axross_printer_core::text::sanitize(status_line, 40))));
+        return Err(Error::Protocol(format!(
+            "not an HTTP answer: {:?}",
+            axross_printer_core::text::sanitize(status_line, 40)
+        )));
     }
     let status: u16 = parts
         .next()
@@ -165,7 +168,10 @@ pub struct Response {
 }
 
 fn write_head(conn: &mut Conn, req: &Request, len: Option<u64>) -> std::io::Result<()> {
-    let mut h = format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: axross-printer\r\nConnection: close\r\n", req.path, req.host);
+    let mut h = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: axross-printer\r\nConnection: close\r\n",
+        req.path, req.host
+    );
     for (k, v) in &req.headers {
         h.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -308,7 +314,8 @@ mod tests {
 
     #[test]
     fn mutated_heads_and_chunks_never_panic() {
-        let base = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n".to_vec();
+        let base = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+            .to_vec();
         let mut seed = 99u32;
         let mut rnd = || {
             seed ^= seed << 13;

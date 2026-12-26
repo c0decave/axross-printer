@@ -83,7 +83,8 @@ fn sint16_xy(o: &mut Vec<u8>, attr: u8, x: i16, y: i16) {
 /// PCL XL media size enum (attr 0x25) for the closest standard size.
 pub fn media_code(pt: (u32, u32)) -> u8 {
     // (code, w, h) in points
-    const T: [(u8, u32, u32); 7] = [(0, 612, 792), (1, 612, 1008), (2, 595, 842), (3, 522, 756), (4, 792, 1224), (5, 842, 1191), (16, 420, 595)];
+    const T: [(u8, u32, u32); 7] =
+        [(0, 612, 792), (1, 612, 1008), (2, 595, 842), (3, 522, 756), (4, 792, 1224), (5, 842, 1191), (16, 420, 595)];
     let (w, h) = if pt.0 <= pt.1 { pt } else { (pt.1, pt.0) };
     T.iter().min_by_key(|(_, tw, th)| tw.abs_diff(w) + th.abs_diff(h)).map(|t| t.0).unwrap_or(2)
 }
@@ -391,7 +392,11 @@ mod tests {
                 assert_eq!(dec.len(), 2);
                 assert_eq!(dec[0].copies, 3);
                 assert_eq!((dec[0].width, dec[0].height), (w, h));
-                let want: Vec<u8> = if f == PixelFormat::Mono1 { pages[0].data.iter().map(|b| !b).collect() } else { pages[0].data.clone() };
+                let want: Vec<u8> = if f == PixelFormat::Mono1 {
+                    pages[0].data.iter().map(|b| !b).collect()
+                } else {
+                    pages[0].data.clone()
+                };
                 assert_eq!(dec[0].rows, want, "{f:?} {w}x{h}");
             }
         }
@@ -401,7 +406,8 @@ mod tests {
     fn rejects_garbage_without_panicking() {
         assert!(read_pclxl(b"nope", 100).is_err());
         let mut o = Vec::new();
-        write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[page(8, 8, PixelFormat::Rgb8)])).unwrap();
+        write_pclxl(&mut o, &JobSpec::new(300, (595, 842), "x"), crate::ok_pages(&[page(8, 8, PixelFormat::Rgb8)]))
+            .unwrap();
         let mut seed = 21u32;
         let mut rnd = || {
             seed ^= seed << 13;

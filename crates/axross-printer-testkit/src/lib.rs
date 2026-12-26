@@ -25,16 +25,29 @@ pub fn sample_pdf(pages: usize) -> Vec<u8> {
     obj(&mut out, format!("2 0 obj\n<< /Type /Pages /Kids [{}] /Count {pages} >>\nendobj\n", kids.join(" ")));
     obj(&mut out, "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".into());
     for i in 0..pages {
-        let content = format!("BT /F1 36 Tf 72 700 Td (Page {} of {pages}) Tj ET 0.2 0.4 0.8 rg 72 500 300 100 re f", i + 1);
-        obj(&mut out, format!("{} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>\nendobj\n", 4 + i * 2, 5 + i * 2));
-        obj(&mut out, format!("{} 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n", 5 + i * 2, content.len()));
+        let content =
+            format!("BT /F1 36 Tf 72 700 Td (Page {} of {pages}) Tj ET 0.2 0.4 0.8 rg 72 500 300 100 re f", i + 1);
+        obj(
+            &mut out,
+            format!(
+                "{} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>\nendobj\n",
+                4 + i * 2,
+                5 + i * 2
+            ),
+        );
+        obj(
+            &mut out,
+            format!("{} 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n", 5 + i * 2, content.len()),
+        );
     }
     let xref = out.len();
     out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offs.len() + 1).as_bytes());
     for o in &offs {
         out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offs.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offs.len() + 1).as_bytes(),
+    );
     out
 }
 
@@ -59,7 +72,14 @@ pub fn report_pdf() -> Vec<u8> {
     }
     // chart
     c.push_str("BT /F2 15 Tf 0.10 0.14 0.20 rg 48 580 Td (Units per week) Tj ET\n");
-    let bars = [(120.0, "0.24 0.52 0.86"), (150.0, "0.24 0.52 0.86"), (140.0, "0.24 0.52 0.86"), (185.0, "0.97 0.72 0.24"), (210.0, "0.97 0.72 0.24"), (235.0, "0.38 0.80 0.49")];
+    let bars = [
+        (120.0, "0.24 0.52 0.86"),
+        (150.0, "0.24 0.52 0.86"),
+        (140.0, "0.24 0.52 0.86"),
+        (185.0, "0.97 0.72 0.24"),
+        (210.0, "0.97 0.72 0.24"),
+        (235.0, "0.38 0.80 0.49"),
+    ];
     for (i, (h, col)) in bars.iter().enumerate() {
         c.push_str(&format!("{col} rg {} {} 56 {} re f\n", 60 + i * 80, 340, h));
         c.push_str(&format!("BT /F1 9 Tf 0.35 0.37 0.40 rg {} 326 Td (W{}) Tj ET\n", 78 + i * 80, i + 1));
@@ -68,7 +88,11 @@ pub fn report_pdf() -> Vec<u8> {
     for (i, l) in ["Region", "Units", "Share"].iter().enumerate() {
         c.push_str(&format!("BT /F2 10 Tf 0.10 0.14 0.20 rg {} 290 Td ({l}) Tj ET\n", 48 + i * 160));
     }
-    for (r, row) in [["North", "12 480", "38 %"], ["South", "9 120", "28 %"], ["East", "6 905", "21 %"], ["West", "4 110", "13 %"]].iter().enumerate() {
+    for (r, row) in
+        [["North", "12 480", "38 %"], ["South", "9 120", "28 %"], ["East", "6 905", "21 %"], ["West", "4 110", "13 %"]]
+            .iter()
+            .enumerate()
+    {
         for (i, v) in row.iter().enumerate() {
             c.push_str(&format!("BT /F1 10 Tf 0.15 0.17 0.20 rg {} {} Td ({v}) Tj ET\n", 48 + i * 160, 272 - r * 16));
         }
@@ -90,6 +114,8 @@ pub fn report_pdf() -> Vec<u8> {
     for o in &offs {
         out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offs.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offs.len() + 1).as_bytes(),
+    );
     out
 }

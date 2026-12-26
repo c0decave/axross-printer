@@ -12,6 +12,6 @@ pub mod run;
 pub mod scan;
 
 pub use ctx::{Ctx, PrinterSpec, resolve};
-pub use info::{PrinterInfo, jobs, cancel_job, identify, printer_info, printer_status};
+pub use info::{PrinterInfo, cancel_job, identify, jobs, printer_info, printer_status};
 pub use plan::{Mode, Plan, plan_job};
-pub use run::{Event, JobResult, print_file, preview};
+pub use run::{Event, JobResult, preview, print_file};

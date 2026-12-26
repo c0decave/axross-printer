@@ -22,9 +22,6 @@ impl Parsed {
     pub fn get(&self, n: &str) -> Option<&str> {
         self.vals.get(n).and_then(|v| v.last()).map(String::as_str)
     }
-    pub fn all(&self, n: &str) -> Vec<&str> {
-        self.vals.get(n).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default()
-    }
     pub fn num(&self, n: &str) -> Result<Option<u64>> {
         match self.get(n) {
             None => Ok(None),
@@ -90,7 +87,8 @@ pub fn parse(args: &[String], spec: &Spec) -> Result<Parsed> {
 mod tests {
     use super::*;
 
-    const S: Spec = Spec { opts: &[("printer", 'P', true), ("copies", 'n', true), ("json", ' ', false), ("color", ' ', false)] };
+    const S: Spec =
+        Spec { opts: &[("printer", 'P', true), ("copies", 'n', true), ("json", ' ', false), ("color", ' ', false)] };
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
@@ -103,7 +101,6 @@ mod tests {
         assert_eq!(p.get("printer"), Some("other"));
         assert_eq!(p.num("copies").unwrap(), Some(3));
         assert!(p.flag("json") && !p.flag("color"));
-        assert_eq!(p.all("printer"), ["office", "other"]);
     }
 
     #[test]

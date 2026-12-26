@@ -78,10 +78,10 @@ impl Capabilities {
     pub fn languages(&self) -> Vec<Language> {
         let mut v = Vec::new();
         for f in &self.formats {
-            if let Some(l) = Language::from_mime(f) {
-                if !v.contains(&l) {
-                    v.push(l);
-                }
+            if let Some(l) = Language::from_mime(f)
+                && !v.contains(&l)
+            {
+                v.push(l);
             }
         }
         // a printer that lists URF tokens speaks URF even when formats is short

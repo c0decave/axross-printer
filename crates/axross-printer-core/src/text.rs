@@ -12,7 +12,9 @@ pub fn sanitize(s: &str, max: usize) -> String {
         }
         if c == '\t' || c == '\n' || c == '\r' {
             out.push(' ');
-        } else if c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}'..='\u{200f}') {
+        } else if c.is_control()
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}'..='\u{200f}')
+        {
             // controls and bidi overrides could disguise what is shown
         } else {
             out.push(c);

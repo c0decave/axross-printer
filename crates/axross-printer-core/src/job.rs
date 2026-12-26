@@ -234,10 +234,10 @@ impl JobOptions {
         if self.copies == 0 || self.copies > 999 {
             return Err(Error::Usage("--copies: 1 to 999".into()));
         }
-        if let Some(d) = self.dpi {
-            if !(72..=1200).contains(&d) {
-                return Err(Error::Usage("--dpi: 72 to 1200".into()));
-            }
+        if let Some(d) = self.dpi
+            && !(72..=1200).contains(&d)
+        {
+            return Err(Error::Usage("--dpi: 72 to 1200".into()));
         }
         if let Some(m) = &self.media {
             MediaSize::resolve(m)?;
@@ -272,17 +272,17 @@ impl MediaSize {
             "5x7" => "na_5x7_5x7in",
             _ => s,
         };
-        Self::from_pwg(alias).ok_or_else(|| Error::Usage(format!("unknown paper size {s:?} (a4, letter, ... or iso_a4_210x297mm)")))
+        Self::from_pwg(alias)
+            .ok_or_else(|| Error::Usage(format!("unknown paper size {s:?} (a4, letter, ... or iso_a4_210x297mm)")))
     }
 
     pub fn from_pwg(name: &str) -> Option<MediaSize> {
         let last = name.rsplit('_').next()?;
         let (dims, unit) = if let Some(d) = last.strip_suffix("mm") {
             (d, 100.0)
-        } else if let Some(d) = last.strip_suffix("in") {
-            (d, 2540.0)
         } else {
-            return None;
+            let d = last.strip_suffix("in")?;
+            (d, 2540.0)
         };
         let (w, h) = dims.split_once('x')?;
         let (w, h): (f64, f64) = (w.parse().ok()?, h.parse().ok()?);

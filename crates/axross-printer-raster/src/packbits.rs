@@ -6,7 +6,7 @@
 /// Encode one line (`row.len()` a multiple of `bpp`) with `repeat` identical
 /// lines (1..=256).
 pub fn encode_line(row: &[u8], bpp: usize, repeat: usize, out: &mut Vec<u8>) {
-    debug_assert!((1..=256).contains(&repeat) && bpp >= 1 && row.len() % bpp == 0 && !row.is_empty());
+    debug_assert!((1..=256).contains(&repeat) && bpp >= 1 && row.len().is_multiple_of(bpp) && !row.is_empty());
     out.push((repeat - 1) as u8);
     let n = row.len() / bpp;
     let px = |i: usize| &row[i * bpp..(i + 1) * bpp];
@@ -62,8 +62,14 @@ pub fn encode_page(data: &[u8], stride: usize, height: usize, bpp: usize, out: &
 /// The reference decoder (an independent reader of the format, used by the
 /// tests and by `axross-printer --verify`): `height` lines of `stride` bytes.
 /// Bounded by `max_bytes` of output.
-pub fn decode_page(src: &[u8], stride: usize, height: usize, bpp: usize, max_bytes: usize) -> Result<(Vec<u8>, usize), String> {
-    if stride == 0 || bpp == 0 || stride % bpp != 0 || stride.saturating_mul(height) > max_bytes {
+pub fn decode_page(
+    src: &[u8],
+    stride: usize,
+    height: usize,
+    bpp: usize,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, usize), String> {
+    if stride == 0 || bpp == 0 || !stride.is_multiple_of(bpp) || stride.saturating_mul(height) > max_bytes {
         return Err("raster dimensions out of range".into());
     }
     let mut out = Vec::with_capacity(stride * height);
@@ -145,10 +151,12 @@ mod tests {
                 // all equal
                 round_trip(&vec![42; n * bpp], bpp);
                 // all different
-                let diff: Vec<u8> = (0..n * bpp).map(|i| (i / bpp * 7 + i % bpp) as u8 ^ ((i / bpp / 256) as u8 * 31)).collect();
+                let diff: Vec<u8> =
+                    (0..n * bpp).map(|i| (i / bpp * 7 + i % bpp) as u8 ^ ((i / bpp / 256) as u8 * 31)).collect();
                 round_trip(&diff, bpp);
                 // alternating runs
-                let mix: Vec<u8> = (0..n * bpp).map(|i| if (i / bpp / 5) % 2 == 0 { 9 } else { (i / bpp) as u8 }).collect();
+                let mix: Vec<u8> =
+                    (0..n * bpp).map(|i| if (i / bpp / 5) % 2 == 0 { 9 } else { (i / bpp) as u8 }).collect();
                 round_trip(&mix, bpp);
             }
         }

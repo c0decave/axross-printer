@@ -28,7 +28,7 @@ pub fn layout(text: &str, media_pt: (u32, u32)) -> Result<Vec<Vec<Vec<u8>>>, Str
     let cols = (((media_pt.0 as f32 - 2.0 * margin) / 6.0).floor() as usize).clamp(20, 400);
     let rows = (((media_pt.1 as f32 - 2.0 * margin) / 12.0).floor() as usize).clamp(10, 400);
     let mut pages: Vec<Vec<Vec<u8>>> = vec![Vec::new()];
-    let mut push_line = |pages: &mut Vec<Vec<Vec<u8>>>, line: Vec<u8>| -> Result<(), String> {
+    let push_line = |pages: &mut Vec<Vec<Vec<u8>>>, line: Vec<u8>| -> Result<(), String> {
         if pages.last().is_some_and(|p| p.len() >= rows) {
             if pages.len() >= MAX_PAGES {
                 return Err(format!("more than {MAX_PAGES} pages of text"));

@@ -3,9 +3,9 @@
 //! statements below exist, values are validated, and `DEFAULT`, the file
 //! system, `INITIALIZE`, passwords and the like have no constructor at all.
 
-use axross_printer_core::{Error, Language, Result};
 use axross_printer_core::caps::{PrinterState, PrinterStatus};
 use axross_printer_core::job::Duplex;
+use axross_printer_core::{Error, Language, Result};
 
 pub const UEL: &[u8] = b"\x1b%-12345X";
 
@@ -96,7 +96,11 @@ impl PjlJob {
 
 /// A job name for PJL: ASCII letters, digits and `. - _ space`, 40 characters.
 pub fn sanitize_name(n: &str) -> String {
-    let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).take(40).collect();
+    let s: String = n
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
+        .take(40)
+        .collect();
     if s.trim().is_empty() { "job".into() } else { s }
 }
 
@@ -168,10 +172,10 @@ pub fn languages_of(r: &Reply) -> Vec<Language> {
     let mut v = Vec::new();
     let mut add = |s: &str| {
         for tok in s.split([' ', ',', ';']) {
-            if let Some(l) = Language::from_probe_name(tok) {
-                if !v.contains(&l) {
-                    v.push(l);
-                }
+            if let Some(l) = Language::from_probe_name(tok)
+                && !v.contains(&l)
+            {
+                v.push(l);
             }
         }
     };
@@ -201,7 +205,7 @@ pub fn status_of(r: &Reply) -> PrinterStatus {
         (Some(c), _) if c / 1000 == 10 && (c == 10023 || c == 10024) => PrinterState::Processing,
         (Some(c), _) if c / 1000 == 10 => PrinterState::Idle,
         (Some(c), _) if c >= 30000 => PrinterState::Stopped,
-        (Some(c), _) if c >= 11000 && c < 20000 => PrinterState::Idle,
+        (Some(c), _) if (11000..20000).contains(&c) => PrinterState::Idle,
         _ => PrinterState::Unknown,
     };
     PrinterStatus {
@@ -258,9 +262,25 @@ mod tests {
             let j = PjlJob { name: n.into(), copies: Some(2), duplex: Some(Duplex::Short), ..Default::default() };
             let h = String::from_utf8(j.header().unwrap()).unwrap();
             let all = format!("{h}{}", String::from_utf8(j.footer()).unwrap());
-            for forbidden in ["FSDELETE", "FSDOWNLOAD", "FSUPLOAD", "DEFAULT", "INITIALIZE", "RESET", "PASSWORD", "DMCMD", "OPMSG", "STMSG"] {
+            for forbidden in [
+                "FSDELETE",
+                "FSDOWNLOAD",
+                "FSUPLOAD",
+                "DEFAULT",
+                "INITIALIZE",
+                "RESET",
+                "PASSWORD",
+                "DMCMD",
+                "OPMSG",
+                "STMSG",
+            ] {
                 // the neutralised name may still contain the word as text inside the quoted name
-                let in_name = all.lines().filter(|l| l.contains(forbidden)).all(|l| l.starts_with("\x1b%-12345X@PJL JOB NAME=\"") || l.starts_with("@PJL EOJ NAME=\"") || l.starts_with("\x1b%-12345X@PJL EOJ NAME=\"") || l.starts_with("@PJL JOB NAME=\""));
+                let in_name = all.lines().filter(|l| l.contains(forbidden)).all(|l| {
+                    l.starts_with("\x1b%-12345X@PJL JOB NAME=\"")
+                        || l.starts_with("@PJL EOJ NAME=\"")
+                        || l.starts_with("\x1b%-12345X@PJL EOJ NAME=\"")
+                        || l.starts_with("@PJL JOB NAME=\"")
+                });
                 assert!(in_name, "{forbidden} in {all:?}");
             }
             for l in all.split("\r\n") {
@@ -286,7 +306,8 @@ mod tests {
         let s = status_of(&st);
         assert_eq!(s.state, PrinterState::Idle);
         assert_eq!(s.message, "Ready");
-        let st = parse_reply(b"@PJL INFO STATUS\r\nCODE=40022\r\nDISPLAY=\"PAPER JAM\"\r\nONLINE=TRUE\r\n\x0c").unwrap();
+        let st =
+            parse_reply(b"@PJL INFO STATUS\r\nCODE=40022\r\nDISPLAY=\"PAPER JAM\"\r\nONLINE=TRUE\r\n\x0c").unwrap();
         assert_eq!(status_of(&st).state, PrinterState::Stopped);
     }
 

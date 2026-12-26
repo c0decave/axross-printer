@@ -37,7 +37,16 @@ fn print_list_cancel() {
     let opts = JobOptions { copies: 2, ..Default::default() };
     let attrs = job_attributes(&opts, None, true);
     c.validate_job(attrs.clone(), "application/pdf", "t").unwrap();
-    let id = c.print_job(attrs, "application/pdf", "test.pdf", Box::new(std::io::Cursor::new(pdf.clone())), Some(pdf.len() as u64), Deadline::after(Duration::from_secs(5))).unwrap();
+    let id = c
+        .print_job(
+            attrs,
+            "application/pdf",
+            "test.pdf",
+            Box::new(std::io::Cursor::new(pdf.clone())),
+            Some(pdf.len() as u64),
+            Deadline::after(Duration::from_secs(5)),
+        )
+        .unwrap();
     assert_eq!(id, 1);
     let jobs = f.jobs();
     assert_eq!(jobs[0].data, pdf);
@@ -59,7 +68,15 @@ fn streamed_chunked_document() {
     let f = FakeIpp::start(false);
     let c = client(&f, TrustMode::Pinned(None));
     let pdf = sample_pdf(1);
-    c.print_job(vec![], "application/pdf", "chunked", Box::new(std::io::Cursor::new(pdf.clone())), None, Deadline::after(Duration::from_secs(5))).unwrap();
+    c.print_job(
+        vec![],
+        "application/pdf",
+        "chunked",
+        Box::new(std::io::Cursor::new(pdf.clone())),
+        None,
+        Deadline::after(Duration::from_secs(5)),
+    )
+    .unwrap();
     assert_eq!(f.jobs()[0].data, pdf);
 }
 
@@ -222,7 +239,8 @@ fn cancel_stops_a_request() {
 #[test]
 fn black_hole_address_returns_within_the_budget() {
     // 192.0.2.0/24 is TEST-NET-1: nothing answers
-    let mut c = IppClient::new(PrinterUri::parse("ipp://192.0.2.1/ipp/print").unwrap(), TrustMode::Pinned(None), true).unwrap();
+    let mut c =
+        IppClient::new(PrinterUri::parse("ipp://192.0.2.1/ipp/print").unwrap(), TrustMode::Pinned(None), true).unwrap();
     c.timeout = Duration::from_secs(2);
     let t = Instant::now();
     assert!(c.status().is_err());

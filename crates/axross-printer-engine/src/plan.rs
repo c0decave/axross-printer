@@ -72,10 +72,10 @@ fn parse_urf_resolutions(tokens: &[String]) -> Vec<u32> {
     for t in tokens {
         if let Some(rest) = t.strip_prefix("RS") {
             for n in rest.split(['-', ',']) {
-                if let Ok(d) = n.parse::<u32>() {
-                    if !v.contains(&d) {
-                        v.push(d);
-                    }
+                if let Ok(d) = n.parse::<u32>()
+                    && !v.contains(&d)
+                {
+                    v.push(d);
                 }
             }
         }
@@ -109,25 +109,37 @@ fn choose_dpi(spec: &PrinterSpec, caps: Option<&Capabilities>, lang: Language, o
         return nearest(want, &list).ok_or_else(|| Error::Unsupported("no usable resolution".into()));
     }
     // no list: the user's choice, the profile's, or 300
-    let d = opts.dpi.or(spec.saved.dpi).map(|d| if lang == Language::Pcl { nearest(d, &[75, 100, 150, 200, 300, 600]).unwrap_or(300) } else { d }).unwrap_or(match lang {
-        Language::Pcl => nearest(want, &[75, 100, 150, 200, 300, 600]).unwrap_or(300),
-        Language::Pclxl | Language::PostScript => nearest(want, &[150, 300, 600]).unwrap_or(300),
-        _ => 300,
-    });
+    let d = opts
+        .dpi
+        .or(spec.saved.dpi)
+        .map(|d| if lang == Language::Pcl { nearest(d, &[75, 100, 150, 200, 300, 600]).unwrap_or(300) } else { d })
+        .unwrap_or(match lang {
+            Language::Pcl => nearest(want, &[75, 100, 150, 200, 300, 600]).unwrap_or(300),
+            Language::Pclxl | Language::PostScript => nearest(want, &[150, 300, 600]).unwrap_or(300),
+            _ => 300,
+        });
     Ok(d)
 }
 
 fn printer_does_color(spec: &PrinterSpec, caps: Option<&Capabilities>) -> bool {
     match caps {
         Some(c) if !c.color_modes.is_empty() => c.color_modes.iter().any(|m| m == "color" || m == "auto"),
-        Some(c) if !c.pwg_color_types.is_empty() => c.pwg_color_types.iter().any(|t| t.starts_with("srgb") || t.starts_with("rgb")),
+        Some(c) if !c.pwg_color_types.is_empty() => {
+            c.pwg_color_types.iter().any(|t| t.starts_with("srgb") || t.starts_with("rgb"))
+        }
         Some(c) if !c.urf.is_empty() => c.urf.iter().any(|t| t.starts_with("SRGB") || t.starts_with("ADOBERGB")),
         Some(_) => spec.saved.color,
         None => spec.saved.color,
     }
 }
 
-fn choose_format(lang: Language, color: Color, color_ok: bool, caps: Option<&Capabilities>, notes: &mut Vec<String>) -> PixelFormat {
+fn choose_format(
+    lang: Language,
+    color: Color,
+    color_ok: bool,
+    caps: Option<&Capabilities>,
+    notes: &mut Vec<String>,
+) -> PixelFormat {
     let want_color = match color {
         Color::Color => true,
         Color::Auto => color_ok,
@@ -186,7 +198,8 @@ fn kind_language(k: Kind) -> Option<Language> {
     })
 }
 
-const RASTER_ORDER: [Language; 6] = [Language::Pwg, Language::Urf, Language::Pclm, Language::Pclxl, Language::PostScript, Language::Pcl];
+const RASTER_ORDER: [Language; 6] =
+    [Language::Pwg, Language::Urf, Language::Pclm, Language::Pclxl, Language::PostScript, Language::Pcl];
 
 fn no_language_error(spec: &PrinterSpec) -> Error {
     Error::Unsupported(format!(
@@ -206,7 +219,10 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     }
     if accepted.is_empty() {
         return Err(if ipp {
-            Error::Unsupported("the printer lists no document format we can produce (PDF, PWG Raster, URF, PCLm, PCL XL, PostScript)".into())
+            Error::Unsupported(
+                "the printer lists no document format we can produce (PDF, PWG Raster, URF, PCLm, PCL XL, PostScript)"
+                    .into(),
+            )
         } else {
             no_language_error(spec)
         });
@@ -231,10 +247,17 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     if opts.duplex != Duplex::Off {
         match caps {
             Some(c) if ipp && !c.sides.is_empty() && !c.sides.iter().any(|s| s == opts.duplex.ipp()) => {
-                return Err(Error::Unsupported(format!("the printer does not offer {} (it lists: {})", opts.duplex.ipp(), c.sides.join(", "))));
+                return Err(Error::Unsupported(format!(
+                    "the printer does not offer {} (it lists: {})",
+                    opts.duplex.ipp(),
+                    c.sides.join(", ")
+                )));
             }
             _ if !ipp && !spec.saved.duplex => {
-                return Err(Error::Unsupported(format!("{} is not set up for duplex (add it with --duplex)", spec.name)));
+                return Err(Error::Unsupported(format!(
+                    "{} is not set up for duplex (add it with --duplex)",
+                    spec.name
+                )));
             }
             _ => {}
         }
@@ -290,7 +313,11 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     }
 
     // 3. images and text into a PDF
-    if matches!(kind, Kind::Jpeg | Kind::Png | Kind::Text) && accepted.contains(&Language::Pdf) && opts.format.is_none() && needs_render_for_ranges == false {
+    if matches!(kind, Kind::Jpeg | Kind::Png | Kind::Text)
+        && accepted.contains(&Language::Pdf)
+        && opts.format.is_none()
+        && !needs_render_for_ranges
+    {
         let mut p = base(Language::Pdf, Mode::WrapPdf, 0, PixelFormat::Rgb8);
         p.copies_in_data = false;
         return Ok(p);
@@ -301,7 +328,8 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
         p.copies_in_data = false;
         return Ok(p);
     }
-    if kind == Kind::Text && accepted.contains(&Language::Text) && opts.format.is_none() && ipp && opts.ranges.is_all() {
+    if kind == Kind::Text && accepted.contains(&Language::Text) && opts.format.is_none() && ipp && opts.ranges.is_all()
+    {
         let mut p = base(Language::Text, Mode::Passthrough, 0, PixelFormat::Rgb8);
         p.copies_in_data = false;
         return Ok(p);
@@ -328,13 +356,21 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use axross_printer_core::store::SavedPrinter;
     use axross_printer_core::PrinterUri;
+    use axross_printer_core::store::SavedPrinter;
 
     fn spec(uri: &str, lang: Option<Language>) -> PrinterSpec {
-        let saved = SavedPrinter { name: "p".into(), uri: uri.into(), language: lang, allow_plain_ipp: true, color: true, ..Default::default() };
+        let saved = SavedPrinter {
+            name: "p".into(),
+            uri: uri.into(),
+            language: lang,
+            allow_plain_ipp: true,
+            color: true,
+            ..Default::default()
+        };
         PrinterSpec { name: "p".into(), uri: PrinterUri::parse(uri).unwrap(), saved }
     }
 
@@ -384,7 +420,10 @@ mod tests {
         // gray requested
         let mut o = JobOptions::default();
         o.color = Color::Gray;
-        assert_eq!(plan_job(&spec("ipps://h/ipp/print", None), Some(&c), Kind::Pdf, &o).unwrap().format, PixelFormat::Gray8);
+        assert_eq!(
+            plan_job(&spec("ipps://h/ipp/print", None), Some(&c), Kind::Pdf, &o).unwrap().format,
+            PixelFormat::Gray8
+        );
     }
 
     #[test]
@@ -414,7 +453,17 @@ mod tests {
         let e = plan_job(&s, None, Kind::PostScript, &JobOptions::default()).unwrap_err();
         assert!(matches!(e, Error::Unsupported(_)));
         // and of the right one passes
-        assert_eq!(plan_job(&spec("socket://10.0.0.5", Some(Language::PostScript)), None, Kind::PostScript, &JobOptions::default()).unwrap().mode, Mode::Passthrough);
+        assert_eq!(
+            plan_job(
+                &spec("socket://10.0.0.5", Some(Language::PostScript)),
+                None,
+                Kind::PostScript,
+                &JobOptions::default()
+            )
+            .unwrap()
+            .mode,
+            Mode::Passthrough
+        );
         // an explicit --format is the user's word
         let mut o = JobOptions::default();
         o.format = Some(Language::Pcl);
@@ -441,7 +490,10 @@ mod tests {
         let c = caps(&["application/pdf"]);
         let mut o = JobOptions::default();
         o.duplex = Duplex::Short;
-        assert!(matches!(plan_job(&spec("ipps://h/ipp/print", None), Some(&c), Kind::Pdf, &o), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            plan_job(&spec("ipps://h/ipp/print", None), Some(&c), Kind::Pdf, &o),
+            Err(Error::Unsupported(_))
+        ));
         o.duplex = Duplex::Long;
         assert!(plan_job(&spec("ipps://h/ipp/print", None), Some(&c), Kind::Pdf, &o).is_ok());
         assert!(plan_job(&spec("socket://h", Some(Language::Pclxl)), None, Kind::Pdf, &o).is_err());

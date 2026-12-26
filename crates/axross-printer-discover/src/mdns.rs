@@ -53,9 +53,11 @@ fn truthy(s: &str) -> Option<bool> {
 fn pick_addr(addrs: &[IpAddr]) -> Option<IpAddr> {
     let ok = |a: &&IpAddr| match a {
         IpAddr::V4(v) => !v.is_loopback() && !v.is_unspecified() && !v.is_multicast(),
-        IpAddr::V6(v) => !v.is_loopback() && !v.is_unspecified() && !v.is_multicast() && (v.segments()[0] & 0xffc0) != 0xfe80,
+        IpAddr::V6(v) => {
+            !v.is_loopback() && !v.is_unspecified() && !v.is_multicast() && (v.segments()[0] & 0xffc0) != 0xfe80
+        }
     };
-    addrs.iter().filter(ok).find(|a| a.is_ipv4()).or_else(|| addrs.iter().filter(ok).next()).copied()
+    addrs.iter().filter(ok).find(|a| a.is_ipv4()).or_else(|| addrs.iter().find(ok)).copied()
 }
 
 /// Merge instances into printers: by `UUID`, else by instance name.
@@ -64,17 +66,32 @@ pub fn merge(found: Vec<Found>) -> Vec<Discovered> {
     for f in found {
         let Some(ip) = pick_addr(&f.addrs) else { continue };
         let uuid = f.txt.get("UUID").or_else(|| f.txt.get("uuid")).cloned().unwrap_or_default();
-        let key = if uuid.is_empty() { format!("name:{}", f.instance.to_lowercase()) } else { format!("uuid:{}", uuid.to_lowercase()) };
+        let key = if uuid.is_empty() {
+            format!("name:{}", f.instance.to_lowercase())
+        } else {
+            format!("uuid:{}", uuid.to_lowercase())
+        };
         let host = ip.to_string();
-        let make = |scheme: Scheme, port: u16, path: &str| PrinterUri { scheme, host: host.clone(), port, path: path.to_string(), serial: None, device: None };
+        let make = |scheme: Scheme, port: u16, path: &str| PrinterUri {
+            scheme,
+            host: host.clone(),
+            port,
+            path: path.to_string(),
+            serial: None,
+            device: None,
+        };
         let rp = f.txt.get("rp").cloned().unwrap_or_default();
         let uri = match f.service.as_str() {
             s if s.starts_with("_ipps._tcp") || s.starts_with("_ipp-tls._tcp") => {
                 Some(make(Scheme::Ipps, f.port, &format!("/{}", rp.trim_start_matches('/'))))
             }
-            s if s.starts_with("_ipp._tcp") => Some(make(Scheme::Ipp, f.port, &format!("/{}", rp.trim_start_matches('/')))),
+            s if s.starts_with("_ipp._tcp") => {
+                Some(make(Scheme::Ipp, f.port, &format!("/{}", rp.trim_start_matches('/'))))
+            }
             s if s.starts_with("_pdl-datastream._tcp") => Some(make(Scheme::Socket, f.port, "")),
-            s if s.starts_with("_printer._tcp") => (!rp.is_empty()).then(|| make(Scheme::Lpd, f.port, rp.trim_start_matches('/'))),
+            s if s.starts_with("_printer._tcp") => {
+                (!rp.is_empty()).then(|| make(Scheme::Lpd, f.port, rp.trim_start_matches('/')))
+            }
             _ => None,
         };
         let Some(mut uri) = uri else { continue };
@@ -93,19 +110,19 @@ pub fn merge(found: Vec<Found>) -> Vec<Discovered> {
             admin_url: String::new(),
             host: host.clone(),
         });
-        if let Some(ty) = f.txt.get("ty").or_else(|| f.txt.get("product")) {
-            if e.make_model.is_empty() {
-                e.make_model = axross_printer_core::text::sanitize(ty.trim_matches(['(', ')']), 100);
-            }
+        if let Some(ty) = f.txt.get("ty").or_else(|| f.txt.get("product"))
+            && e.make_model.is_empty()
+        {
+            e.make_model = axross_printer_core::text::sanitize(ty.trim_matches(['(', ')']), 100);
         }
         if let Some(pdl) = f.txt.get("pdl") {
             for m in pdl.split(',').take(40) {
                 let m = m.trim().to_string();
                 if !m.is_empty() && !e.formats.contains(&m) {
-                    if let Some(l) = Language::from_mime(&m) {
-                        if !e.languages.contains(&l) {
-                            e.languages.push(l);
-                        }
+                    if let Some(l) = Language::from_mime(&m)
+                        && !e.languages.contains(&l)
+                    {
+                        e.languages.push(l);
                     }
                     e.formats.push(m);
                 }
@@ -116,10 +133,10 @@ pub fn merge(found: Vec<Found>) -> Vec<Discovered> {
         }
         e.color = e.color.or_else(|| f.txt.get("Color").and_then(|v| truthy(v)));
         e.duplex = e.duplex.or_else(|| f.txt.get("Duplex").and_then(|v| truthy(v)));
-        if e.admin_url.is_empty() {
-            if let Some(u) = f.txt.get("adminurl") {
-                e.admin_url = axross_printer_core::text::sanitize(u, 200);
-            }
+        if e.admin_url.is_empty()
+            && let Some(u) = f.txt.get("adminurl")
+        {
+            e.admin_url = axross_printer_core::text::sanitize(u, 200);
         }
         if !e.uris.contains(&uri) {
             e.uris.push(uri);
@@ -136,7 +153,7 @@ pub fn merge(found: Vec<Found>) -> Vec<Discovered> {
     for d in &mut out {
         d.uris.sort_by_key(|u| (rank(u.scheme), u.to_string()));
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -175,7 +192,11 @@ pub fn browse(wait: Duration, cancel: &CancelToken, mut on_each: impl FnMut(&[Di
                         }
                     }
                     found.push(Found {
-                        instance: mdns_sd::instance_name_unescaped(info.get_fullname()).split("._").next().unwrap_or("").to_string(),
+                        instance: mdns_sd::instance_name_unescaped(info.get_fullname())
+                            .split("._")
+                            .next()
+                            .unwrap_or("")
+                            .to_string(),
                         service: info.ty_domain.clone(),
                         host: info.get_hostname().to_string(),
                         addrs,
@@ -220,7 +241,19 @@ mod tests {
     #[test]
     fn merges_services_of_one_printer_by_uuid() {
         let m = merge(vec![
-            found("Office", "_ipp._tcp.local.", 631, &[("rp", "ipp/print"), ("UUID", "abc"), ("ty", "HP LaserJet"), ("pdl", "application/pdf,image/urf"), ("Color", "T"), ("Duplex", "T")]),
+            found(
+                "Office",
+                "_ipp._tcp.local.",
+                631,
+                &[
+                    ("rp", "ipp/print"),
+                    ("UUID", "abc"),
+                    ("ty", "HP LaserJet"),
+                    ("pdl", "application/pdf,image/urf"),
+                    ("Color", "T"),
+                    ("Duplex", "T"),
+                ],
+            ),
             found("Office @ host", "_ipps._tcp.local.", 631, &[("rp", "ipp/print"), ("UUID", "abc")]),
             found("Office raw", "_pdl-datastream._tcp.local.", 9100, &[("UUID", "abc")]),
             found("Office lpd", "_printer._tcp.local.", 515, &[("rp", "raw"), ("UUID", "abc")]),
@@ -229,7 +262,15 @@ mod tests {
         let d = &m[0];
         assert_eq!(d.make_model, "HP LaserJet");
         let u: Vec<String> = d.uris.iter().map(|u| u.to_string()).collect();
-        assert_eq!(u, ["ipps://192.168.1.50/ipp/print", "ipp://192.168.1.50/ipp/print", "socket://192.168.1.50", "lpd://192.168.1.50/raw"]);
+        assert_eq!(
+            u,
+            [
+                "ipps://192.168.1.50/ipp/print",
+                "ipp://192.168.1.50/ipp/print",
+                "socket://192.168.1.50",
+                "lpd://192.168.1.50/raw"
+            ]
+        );
         assert_eq!(d.languages, vec![Language::Pdf, Language::Urf]);
         assert_eq!((d.color, d.duplex), (Some(true), Some(true)));
     }
@@ -243,7 +284,12 @@ mod tests {
 
     #[test]
     fn hostile_txt_is_sanitised() {
-        let f = found("Evil\u{1b}[31m\nprinter", "_ipp._tcp.local.", 631, &[("rp", "ipp/print"), ("ty", "A\u{1b}B"), ("adminurl", "http://x/\u{0}")]);
+        let f = found(
+            "Evil\u{1b}[31m\nprinter",
+            "_ipp._tcp.local.",
+            631,
+            &[("rp", "ipp/print"), ("ty", "A\u{1b}B"), ("adminurl", "http://x/\u{0}")],
+        );
         let m = merge(vec![f]);
         assert!(!m[0].name.contains('\u{1b}'));
         assert!(!m[0].make_model.contains('\u{1b}'));

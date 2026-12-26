@@ -53,7 +53,12 @@ fn merge_status(into: &mut PrinterStatus, other: PrinterStatus) {
 fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) -> Result<()> {
     let host = spec.uri.host.clone();
     // is anything there? (one connect, short): a dead address fails here, once
-    let tcp = axross_printer_core::net::connect(&host, spec.uri.port, axross_printer_core::Deadline::after(ctx.timeout.min(Duration::from_secs(3))), &ctx.cancel);
+    let tcp = axross_printer_core::net::connect(
+        &host,
+        spec.uri.port,
+        axross_printer_core::Deadline::after(ctx.timeout.min(Duration::from_secs(3))),
+        &ctx.cancel,
+    );
     let tcp_err = match tcp {
         Ok(_) => None,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
@@ -75,28 +80,48 @@ fn side_channel_status(spec: &PrinterSpec, ctx: &Ctx, info: &mut PrinterInfo) ->
         }
     }
     if spec.uri.scheme == Scheme::Socket && tcp_err.is_none() {
-        if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(&spec.uri, Query::Status, Duration::from_millis(1500), &ctx.cancel) {
+        if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(
+            &spec.uri,
+            Query::Status,
+            Duration::from_millis(1500),
+            &ctx.cancel,
+        ) {
             merge_status(&mut info.status, pjl::status_of(&r));
         }
-        if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(&spec.uri, Query::Config, Duration::from_millis(1500), &ctx.cancel) {
+        if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(
+            &spec.uri,
+            Query::Config,
+            Duration::from_millis(1500),
+            &ctx.cancel,
+        ) {
             for l in pjl::languages_of(&r) {
                 add_lang(&mut info.languages, l, "pjl");
             }
         }
-        if info.caps.make_model.is_empty() {
-            if let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(&spec.uri, Query::Id, Duration::from_millis(1500), &ctx.cancel) {
-                info.caps.make_model = r.lines.first().map(|l| l.trim_matches('"').to_string()).unwrap_or_default();
-            }
+        if info.caps.make_model.is_empty()
+            && let Ok(Some(r)) = axross_printer_raw::socket9100::pjl_query(
+                &spec.uri,
+                Query::Id,
+                Duration::from_millis(1500),
+                &ctx.cancel,
+            )
+        {
+            info.caps.make_model = r.lines.first().map(|l| l.trim_matches('"').to_string()).unwrap_or_default();
         }
     }
-    if spec.uri.scheme == Scheme::Lpd && tcp_err.is_none() {
-        if let Ok(t) = axross_printer_raw::lpd::queue_status(&spec.uri, axross_printer_core::Deadline::after(Duration::from_secs(4)), &ctx.cancel) {
-            if info.status.message.is_empty() {
-                info.status.message = t.lines().next().unwrap_or("").trim().to_string();
-            }
-            if !info.status.sources.contains(&"lpd".to_string()) {
-                info.status.sources.push("lpd".into());
-            }
+    if spec.uri.scheme == Scheme::Lpd
+        && tcp_err.is_none()
+        && let Ok(t) = axross_printer_raw::lpd::queue_status(
+            &spec.uri,
+            axross_printer_core::Deadline::after(Duration::from_secs(4)),
+            &ctx.cancel,
+        )
+    {
+        if info.status.message.is_empty() {
+            info.status.message = t.lines().next().unwrap_or("").trim().to_string();
+        }
+        if !info.status.sources.contains(&"lpd".to_string()) {
+            info.status.sources.push("lpd".into());
         }
     }
     if let Some(e) = tcp_err {
@@ -160,7 +185,9 @@ pub fn printer_status(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterStatus> {
 
 pub fn jobs(spec: &PrinterSpec, ctx: &Ctx, all: bool) -> Result<Vec<JobInfo>> {
     if !spec.is_ipp() {
-        return Err(Error::Unsupported("only IPP printers have a job list (raw, LPD and USB printers give none back)".into()));
+        return Err(Error::Unsupported(
+            "only IPP printers have a job list (raw, LPD and USB printers give none back)".into(),
+        ));
     }
     spec.with_ipp(ctx, |c| {
         let mut v = c.get_jobs(false, !all)?;

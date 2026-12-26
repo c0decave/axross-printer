@@ -30,8 +30,7 @@ impl Drop for Scratch {
 
 fn gui(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_axross-printer-gui"));
-    c.arg("--demo")
-        .env("HOME", home)
+    c.env("HOME", home)
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("DISPLAY", ":0")
@@ -101,7 +100,7 @@ fn from_a_terminal_the_parent_returns_and_the_window_lives_on() {
     assert!(alive(pid), "the window ended with its parent");
     assert_eq!(session(pid), Some(pid), "not a session of its own");
     // (its output goes to the log, 0600)
-    let log = home.0.join("state/axross-printer-gui/detached.log");
+    let log = home.0.join("state/axross-printer/detached.log");
     let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&log).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o600);
     // SAFETY: a signal to the pid of the child this test started.

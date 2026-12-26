@@ -5,7 +5,9 @@ use axross_printer_core::caps::JobState;
 use axross_printer_core::error::TrustError;
 use axross_printer_core::store::{SavedPrinter, Store};
 use axross_printer_core::{Error, JobOptions, Language, PageRanges};
-use axross_printer_engine::{Ctx, Event, Mode, cancel_job, jobs, plan_job, print_file, printer_info, printer_status, resolve, run};
+use axross_printer_engine::{
+    Ctx, Event, Mode, cancel_job, jobs, plan_job, print_file, printer_info, printer_status, resolve, run,
+};
 use axross_printer_raster::pwg;
 use axross_printer_testkit::fake9100::{Fake9100, Mode as Mode9100};
 use axross_printer_testkit::fakeipp::{FakeIpp, Mode as IppMode, sha_hex};
@@ -58,7 +60,12 @@ fn pdf_to_an_ipp_printer_goes_through_unchanged_with_options() {
     let spec = resolve(&e.store, "laser").unwrap();
     let pdf = sample_pdf(3);
     let path = e.file("doc.pdf", &pdf);
-    let mut o = JobOptions { copies: 2, duplex: axross_printer_core::Duplex::Long, media: Some("a4".into()), ..Default::default() };
+    let mut o = JobOptions {
+        copies: 2,
+        duplex: axross_printer_core::Duplex::Long,
+        media: Some("a4".into()),
+        ..Default::default()
+    };
     o.ranges = PageRanges::parse("2-3").unwrap();
     let mut events = Vec::new();
     let r = print_file(&spec, &path, &o, &e.ctx, true, &mut |ev| events.push(ev)).unwrap();
@@ -70,7 +77,13 @@ fn pdf_to_an_ipp_printer_goes_through_unchanged_with_options() {
     assert_eq!(j.data, pdf, "the PDF is sent untouched");
     assert_eq!(j.name, "doc.pdf");
     let names: Vec<_> = j.attrs.iter().map(|a| a.name.as_str()).collect();
-    assert!(names.contains(&"copies") && names.contains(&"sides") && names.contains(&"media") && names.contains(&"page-ranges"), "{names:?}");
+    assert!(
+        names.contains(&"copies")
+            && names.contains(&"sides")
+            && names.contains(&"media")
+            && names.contains(&"page-ranges"),
+        "{names:?}"
+    );
     assert!(events.iter().any(|e| matches!(e, Event::Sent { job_id: Some(1) })));
     // Validate-Job ran before Print-Job
     let ops = f.state.lock().unwrap().ops.clone();
@@ -144,7 +157,9 @@ fn an_image_to_a_pdf_printer_becomes_a_pdf_and_text_too() {
     e.save("pdfonly", &f.uri(), |_| {});
     let spec = resolve(&e.store, "pdfonly").unwrap();
     let mut png = Vec::new();
-    image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
     let p = e.file("pic.png", &png);
     let r = print_file(&spec, &p, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
     assert_eq!(r.plan.mode, Mode::WrapPdf);
@@ -193,7 +208,8 @@ fn lpd_and_the_never_guess_rule() {
     });
     let spec = resolve(&e.store, "lpdprn").unwrap();
     let path = e.file("t.txt", b"hello from lpd\n");
-    print_file(&spec, &path, &JobOptions { dpi: Some(300), ..Default::default() }, &e.ctx, false, &mut no_events).unwrap();
+    print_file(&spec, &path, &JobOptions { dpi: Some(300), ..Default::default() }, &e.ctx, false, &mut no_events)
+        .unwrap();
     let jobs = f.wait_jobs(1);
     assert!(jobs[0].data.starts_with(b"\x1bE"), "PCL 5");
     assert_eq!(jobs[0].queue, "raw");
@@ -216,7 +232,10 @@ fn printer_control_in_a_passthrough_file_is_refused() {
     let spec = resolve(&e.store, "psprn").unwrap();
     let evil = e.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
     let err = print_file(&spec, &evil, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
-    assert!(matches!(err, Error::Conversion(ref m) if m.contains("refused") && m.contains("--allow-printer-control")), "{err:?}");
+    assert!(
+        matches!(err, Error::Conversion(ref m) if m.contains("refused") && m.contains("--allow-printer-control")),
+        "{err:?}"
+    );
     assert_eq!(err.exit_code(), 6);
     assert!(f.jobs().is_empty());
     let pjl = e.file("evil.prn", b"\x1b%-12345X@PJL FSDELETE NAME=\"0:/x\"\r\n%!PS\n");
@@ -227,7 +246,8 @@ fn printer_control_in_a_passthrough_file_is_refused() {
     print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut no_events).unwrap();
     assert_eq!(f.wait_jobs(1).len(), 1);
     // a clean PostScript file passes
-    let ok = e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let ok =
+        e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
     print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
 }
 
@@ -339,7 +359,15 @@ fn hostile_printers_cannot_hold_us() {
     let mut ctx = e.ctx.clone();
     ctx.job_budget = Duration::from_secs(3);
     let t = Instant::now();
-    let err = print_file(&spec, &path, &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() }, &ctx, false, &mut no_events).unwrap_err();
+    let err = print_file(
+        &spec,
+        &path,
+        &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() },
+        &ctx,
+        false,
+        &mut no_events,
+    )
+    .unwrap_err();
     assert!(matches!(err, Error::Timeout(_) | Error::Unreachable(_)), "{err:?}");
     assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
     // a black hole address
@@ -369,7 +397,15 @@ fn cancel_stops_a_running_job() {
         c.cancel();
     });
     let t = Instant::now();
-    let err = print_file(&spec, &path, &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() }, &ctx, false, &mut no_events).unwrap_err();
+    let err = print_file(
+        &spec,
+        &path,
+        &JobOptions { dpi: Some(600), color: axross_printer_core::Color::Color, ..Default::default() },
+        &ctx,
+        false,
+        &mut no_events,
+    )
+    .unwrap_err();
     assert_eq!(err, Error::Cancelled);
     assert!(t.elapsed() < Duration::from_secs(6));
 }
@@ -387,5 +423,5 @@ fn dry_planning_and_preview() {
     let (page, total) = run::preview(&path, Some(&spec), Some(&caps), &JobOptions::default(), 1, 300, &e.ctx).unwrap();
     assert_eq!(total, 3);
     assert_eq!((page.width, page.height), (212, 300));
-    assert!(page.data.chunks_exact(3).any(|c| c[2] > 180 && c[0] < 90));
+    assert!(page.data.as_chunks::<3>().0.iter().any(|c| c[2] > 180 && c[0] < 90));
 }

@@ -6,8 +6,8 @@ use crate::http::{self, Body, Request};
 use crate::net::{self, TimedStream};
 use crate::tls::{self, Conn, TrustMode};
 use axross_printer_core::caps::{Capabilities, JobInfo, JobState, PrinterState, PrinterStatus, Supply};
-use axross_printer_core::{CancelToken, Deadline, Error, JobOptions, PrinterUri, Result, Scheme};
 use axross_printer_core::job::{Color, Duplex, MediaSize, Orientation, Quality, Scaling};
+use axross_printer_core::{CancelToken, Deadline, Error, JobOptions, PrinterUri, Result, Scheme};
 use std::io::{Cursor, Read};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -24,15 +24,46 @@ pub mod op {
 
 /// The attributes the tool uses (docs/DESIGN.md 2.1).
 pub const WANTED: &[&str] = &[
-    "printer-name", "printer-info", "printer-location", "printer-make-and-model", "printer-device-id", "printer-uuid",
-    "document-format-supported", "document-format-default", "document-format-preferred", "ipp-features-supported",
-    "ipp-versions-supported", "operations-supported", "pwg-raster-document-resolution-supported",
-    "pwg-raster-document-type-supported", "pwg-raster-document-sheet-back", "urf-supported", "pclm-source-resolution-supported",
-    "pclm-strip-height-preferred", "pclm-compression-method-preferred", "print-color-mode-supported", "sides-supported",
-    "media-supported", "media-ready", "media-default", "printer-resolution-supported", "print-quality-supported",
-    "copies-supported", "page-ranges-supported", "printer-state", "printer-state-reasons", "printer-state-message",
-    "printer-is-accepting-jobs", "marker-names", "marker-levels", "marker-colors", "marker-types", "marker-low-levels",
-    "uri-authentication-supported", "uri-security-supported", "printer-impressions-completed",
+    "printer-name",
+    "printer-info",
+    "printer-location",
+    "printer-make-and-model",
+    "printer-device-id",
+    "printer-uuid",
+    "document-format-supported",
+    "document-format-default",
+    "document-format-preferred",
+    "ipp-features-supported",
+    "ipp-versions-supported",
+    "operations-supported",
+    "pwg-raster-document-resolution-supported",
+    "pwg-raster-document-type-supported",
+    "pwg-raster-document-sheet-back",
+    "urf-supported",
+    "pclm-source-resolution-supported",
+    "pclm-strip-height-preferred",
+    "pclm-compression-method-preferred",
+    "print-color-mode-supported",
+    "sides-supported",
+    "media-supported",
+    "media-ready",
+    "media-default",
+    "printer-resolution-supported",
+    "print-quality-supported",
+    "copies-supported",
+    "page-ranges-supported",
+    "printer-state",
+    "printer-state-reasons",
+    "printer-state-message",
+    "printer-is-accepting-jobs",
+    "marker-names",
+    "marker-levels",
+    "marker-colors",
+    "marker-types",
+    "marker-low-levels",
+    "uri-authentication-supported",
+    "uri-security-supported",
+    "printer-impressions-completed",
 ];
 
 pub struct IppClient {
@@ -123,12 +154,14 @@ impl IppClient {
         // the document can be sent once; a version retry needs the bytes again,
         // so a streamed document is sent without the retry
         let mut doc = doc;
-        let mut uri = self.uri.clone();
-        let mut redirects = 0;
+        let uri = self.uri.clone();
         let mut retried_version = false;
         loop {
             let head = codec::encode(msg)?;
-            let mut headers = vec![("Content-Type".to_string(), "application/ipp".to_string()), ("Accept".to_string(), "application/ipp".to_string())];
+            let mut headers = vec![
+                ("Content-Type".to_string(), "application/ipp".to_string()),
+                ("Accept".to_string(), "application/ipp".to_string()),
+            ];
             if let Some((u, p)) = &self.auth {
                 if uri.scheme != Scheme::Ipps {
                     return Err(Error::Usage("a password is never sent over plain ipp://".into()));
@@ -144,11 +177,16 @@ impl IppClient {
             };
             let mut conn = self.open(&uri, deadline)?;
             conn.set_idle(Some(Duration::from_secs(60)));
-            let host = if uri.port == uri.scheme.default_port() || uri.port == 80 { uri.host.clone() } else { uri.authority() };
-            let resp = http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body }, MAX_RESPONSE)?;
+            let host = if uri.port == uri.scheme.default_port() || uri.port == 80 {
+                uri.host.clone()
+            } else {
+                uri.authority()
+            };
+            let resp =
+                http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body }, MAX_RESPONSE)?;
             match resp.head.status {
                 200 => {}
-                301 | 302 | 307 | 308 if redirects < 3 => {
+                301 | 302 | 307 | 308 => {
                     let loc = resp.head.header("location").unwrap_or("");
                     let next = PrinterUri::parse(loc).map_err(|_| Error::Protocol("bad redirect".into()))?;
                     // same host only, never to a weaker scheme
@@ -156,10 +194,8 @@ impl IppClient {
                     if next.host != uri.host || !stronger || (next.scheme == Scheme::Ipp && !self.allow_plain) {
                         return Err(Error::Unsupported(format!("the printer redirects to {loc}: not followed")));
                     }
-                    redirects += 1;
-                    uri = next;
-                    // the document stream was consumed by this attempt
-                    return self.redirect_retry(msg, &uri, deadline, resp.head.status);
+                    // the document stream was consumed by this attempt: it cannot be replayed
+                    return self.redirect_retry(msg, &next, deadline, resp.head.status);
                 }
                 401 | 403 => {
                     return Err(Error::Rejected {
@@ -196,7 +232,9 @@ impl IppClient {
 
     fn redirect_retry(&self, _msg: &mut Message, _uri: &PrinterUri, _d: Deadline, status: u16) -> Result<Message> {
         // a redirect of a POST with a streamed document cannot be replayed safely
-        Err(Error::Unsupported(format!("the printer answered with a redirect (HTTP {status}); save the printer with its final address")))
+        Err(Error::Unsupported(format!(
+            "the printer answered with a redirect (HTTP {status}); save the printer with its final address"
+        )))
     }
 
     pub fn get_printer_attributes(&self, wanted: &[&str]) -> Result<Group> {
@@ -208,7 +246,10 @@ impl IppClient {
             ));
         }
         let a = self.send(m, None)?;
-        a.groups.into_iter().find(|g| g.tag == tag::PRINTER).ok_or_else(|| Error::Protocol("no printer attributes in the answer".into()))
+        a.groups
+            .into_iter()
+            .find(|g| g.tag == tag::PRINTER)
+            .ok_or_else(|| Error::Protocol("no printer attributes in the answer".into()))
     }
 
     pub fn capabilities(&self) -> Result<(Capabilities, PrinterStatus)> {
@@ -218,8 +259,15 @@ impl IppClient {
 
     pub fn status(&self) -> Result<PrinterStatus> {
         let g = self.get_printer_attributes(&[
-            "printer-state", "printer-state-reasons", "printer-state-message", "printer-is-accepting-jobs",
-            "marker-names", "marker-levels", "marker-colors", "marker-types", "marker-low-levels",
+            "printer-state",
+            "printer-state-reasons",
+            "printer-state-message",
+            "printer-is-accepting-jobs",
+            "marker-names",
+            "marker-levels",
+            "marker-colors",
+            "marker-types",
+            "marker-low-levels",
             "printer-impressions-completed",
         ])?;
         Ok(parse_status(&g))
@@ -262,17 +310,28 @@ impl IppClient {
     pub fn get_jobs(&self, completed: bool, mine: bool) -> Result<Vec<JobInfo>> {
         let mut m = self.base_request(op::GET_JOBS, &self.uri);
         let g = &mut m.groups[0];
-        g.attrs.push(Attribute::new("which-jobs", Value::Keyword(if completed { "completed" } else { "not-completed" }.into())));
+        g.attrs.push(Attribute::new(
+            "which-jobs",
+            Value::Keyword(if completed { "completed" } else { "not-completed" }.into()),
+        ));
         g.attrs.push(Attribute::new("limit", Value::Integer(100)));
         if mine {
             g.attrs.push(Attribute::new("my-jobs", Value::Boolean(true)));
         }
         g.attrs.push(Attribute::set(
             "requested-attributes",
-            ["job-id", "job-name", "job-state", "job-state-reasons", "job-originating-user-name", "job-k-octets", "job-impressions-completed"]
-                .iter()
-                .map(|s| Value::Keyword(s.to_string()))
-                .collect(),
+            [
+                "job-id",
+                "job-name",
+                "job-state",
+                "job-state-reasons",
+                "job-originating-user-name",
+                "job-k-octets",
+                "job-impressions-completed",
+            ]
+            .iter()
+            .map(|s| Value::Keyword(s.to_string()))
+            .collect(),
         ));
         let a = self.send(m, None)?;
         Ok(a.groups_of(tag::JOB).take(100).map(parse_job).collect())
@@ -293,7 +352,10 @@ impl IppClient {
 
     pub fn identify(&self) -> Result<()> {
         let mut m = self.base_request(op::IDENTIFY_PRINTER, &self.uri);
-        m.groups[0].attrs.push(Attribute::set("identify-actions", vec![Value::Keyword("sound".into()), Value::Keyword("flash".into())]));
+        m.groups[0].attrs.push(Attribute::set(
+            "identify-actions",
+            vec![Value::Keyword("sound".into()), Value::Keyword("flash".into())],
+        ));
         self.send(m, None).map(|_| ())
     }
 }
@@ -373,7 +435,10 @@ pub fn parse_status(g: &Group) -> PrinterStatus {
     let mut supplies = Vec::new();
     for (i, n) in names.iter().enumerate().take(32) {
         let level = levels.get(i).copied().filter(|l| (0..=100).contains(l)).map(|l| l as u8);
-        let color = colors.get(i).filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())).cloned();
+        let color = colors
+            .get(i)
+            .filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+            .cloned();
         let low_flag = match (level, low.get(i)) {
             (Some(l), Some(t)) => (l as i32) <= *t && *t > 0,
             _ => false,
@@ -412,7 +477,7 @@ pub fn parse_job(g: &Group) -> JobInfo {
 /// The printer's name for the media of `size`, when it lists one of the same
 /// dimensions (within 1 mm) - printers name `letter` in different ways.
 pub fn match_media(caps: &Capabilities, want: &MediaSize) -> Option<String> {
-    if caps.media.iter().any(|m| *m == want.name) {
+    if caps.media.contains(&want.name) {
         return Some(want.name.clone());
     }
     caps.media.iter().find_map(|m| {
@@ -425,26 +490,28 @@ pub fn match_media(caps: &Capabilities, want: &MediaSize) -> Option<String> {
 /// `page-ranges` (the printer applies them: PDF passthrough).
 pub fn job_attributes(opts: &JobOptions, caps: Option<&Capabilities>, ranges: bool) -> Vec<Attribute> {
     let mut v = Vec::new();
-    let lists = |f: fn(&Capabilities) -> &Vec<String>, key: &str| caps.is_none_or(|c| f(c).is_empty() || f(c).iter().any(|k| k == key));
+    let lists = |f: fn(&Capabilities) -> &Vec<String>, key: &str| {
+        caps.is_none_or(|c| f(c).is_empty() || f(c).iter().any(|k| k == key))
+    };
     if opts.copies > 1 {
         v.push(Attribute::new("copies", Value::Integer(opts.copies as i32)));
     }
     let sides = opts.duplex.ipp();
-    if opts.duplex != Duplex::Off || caps.is_some_and(|c| c.sides.iter().any(|s| s == sides)) {
-        if lists(|c| &c.sides, sides) {
-            v.push(Attribute::new("sides", Value::Keyword(sides.into())));
-        }
+    if (opts.duplex != Duplex::Off || caps.is_some_and(|c| c.sides.iter().any(|s| s == sides)))
+        && lists(|c| &c.sides, sides)
+    {
+        v.push(Attribute::new("sides", Value::Keyword(sides.into())));
     }
-    if let Some(m) = &opts.media {
-        if let Ok(size) = MediaSize::resolve(m) {
-            let name = caps.and_then(|c| match_media(c, &size)).unwrap_or(size.name);
-            v.push(Attribute::new("media", Value::Keyword(name)));
-        }
+    if let Some(m) = &opts.media
+        && let Ok(size) = MediaSize::resolve(m)
+    {
+        let name = caps.and_then(|c| match_media(c, &size)).unwrap_or(size.name);
+        v.push(Attribute::new("media", Value::Keyword(name)));
     }
-    if let Some(mode) = opts.color.ipp() {
-        if lists(|c| &c.color_modes, mode) {
-            v.push(Attribute::new("print-color-mode", Value::Keyword(mode.into())));
-        }
+    if let Some(mode) = opts.color.ipp()
+        && lists(|c| &c.color_modes, mode)
+    {
+        v.push(Attribute::new("print-color-mode", Value::Keyword(mode.into())));
     }
     if opts.quality != Quality::Normal {
         v.push(Attribute::new("print-quality", Value::Enum(opts.quality.ipp())));
@@ -516,17 +583,23 @@ mod tests {
 
     #[test]
     fn options_the_printer_does_not_list_are_left_out() {
-        let caps = Capabilities { color_modes: vec!["monochrome".into()], sides: vec!["one-sided".into()], ..Default::default() };
+        let caps = Capabilities {
+            color_modes: vec!["monochrome".into()],
+            sides: vec!["one-sided".into()],
+            ..Default::default()
+        };
         let o = JobOptions { color: Color::Color, duplex: Duplex::Long, ..Default::default() };
         assert!(job_attributes(&o, Some(&caps), false).is_empty());
     }
 
     #[test]
     fn media_name_matching() {
-        let caps = Capabilities { media: vec!["na_letter_8.5x11in".into(), "iso_a4_210x297mm".into()], ..Default::default() };
+        let caps =
+            Capabilities { media: vec!["na_letter_8.5x11in".into(), "iso_a4_210x297mm".into()], ..Default::default() };
         let l = MediaSize::resolve("letter").unwrap();
         assert_eq!(match_media(&caps, &l).unwrap(), "na_letter_8.5x11in");
-        let other = Capabilities { media: vec!["letter".into(), "custom_letter_216x279mm".into()], ..Default::default() };
+        let other =
+            Capabilities { media: vec!["letter".into(), "custom_letter_216x279mm".into()], ..Default::default() };
         assert_eq!(match_media(&other, &l).unwrap(), "custom_letter_216x279mm");
     }
 

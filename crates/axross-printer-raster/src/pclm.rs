@@ -66,7 +66,12 @@ pub fn run_length(data: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn write_pclm<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>, opts: &PclmOptions) -> Result<()> {
+pub fn write_pclm<W: Write>(
+    w: &mut W,
+    job: &JobSpec,
+    pages: impl IntoIterator<Item = Result<Page>>,
+    opts: &PclmOptions,
+) -> Result<()> {
     if job.dpi_x != job.dpi_y || job.dpi_x == 0 {
         return Err("PCLm needs a square resolution".into());
     }
@@ -215,10 +220,22 @@ mod tests {
         for comp in [Compression::Jpeg, Compression::Flate, Compression::Rle] {
             let job = JobSpec::new(300, (595, 842), "iso_a4_210x297mm");
             let mut out = Vec::new();
-            write_pclm(&mut out, &job, crate::ok_pages(&[page(64, 40, PixelFormat::Rgb8), page(64, 17, PixelFormat::Gray8)]), &PclmOptions { strip_height: 16, compression: comp, jpeg_quality: 80 }).unwrap();
+            write_pclm(
+                &mut out,
+                &job,
+                crate::ok_pages(&[page(64, 40, PixelFormat::Rgb8), page(64, 17, PixelFormat::Gray8)]),
+                &PclmOptions { strip_height: 16, compression: comp, jpeg_quality: 80 },
+            )
+            .unwrap();
             assert!(out.starts_with(b"%PCLm 1.0\n"), "{:?}", &out[..12]);
             let s = String::from_utf8_lossy(&out);
-            assert_eq!(s.matches("/Type /Page\n").count() + s.matches("/Type /Page ").count() + s.matches("/Type /Page>>").count(), 2, "{comp:?}");
+            assert_eq!(
+                s.matches("/Type /Page\n").count()
+                    + s.matches("/Type /Page ").count()
+                    + s.matches("/Type /Page>>").count(),
+                2,
+                "{comp:?}"
+            );
             // 40 rows = 3 strips of 16,16,8; 17 rows = 2 strips of 16,1
             assert_eq!(s.matches("/Subtype /Image").count(), 5, "{comp:?}");
             match comp {
@@ -237,6 +254,9 @@ mod tests {
         let job = JobSpec::new(300, (595, 842), "x");
         let mut o = Vec::new();
         assert!(write_pclm(&mut o, &job, crate::ok_pages(&[]), &PclmOptions::default()).is_err());
-        assert!(write_pclm(&mut o, &job, crate::ok_pages(&[page(8, 8, PixelFormat::Mono1)]), &PclmOptions::default()).is_err());
+        assert!(
+            write_pclm(&mut o, &job, crate::ok_pages(&[page(8, 8, PixelFormat::Mono1)]), &PclmOptions::default())
+                .is_err()
+        );
     }
 }

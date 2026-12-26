@@ -11,7 +11,8 @@ fn raw_job_arrives_complete() {
     let uri = PrinterUri::parse(&f.uri()).unwrap();
     let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
     let mut last = 0;
-    let n = send_raw(&uri, &data[..], Deadline::after(Duration::from_secs(20)), &CancelToken::new(), &mut |t| last = t).unwrap();
+    let n = send_raw(&uri, &data[..], Deadline::after(Duration::from_secs(20)), &CancelToken::new(), &mut |t| last = t)
+        .unwrap();
     assert_eq!(n, data.len() as u64);
     assert_eq!(last, n);
     let jobs = f.wait_jobs(1);
@@ -62,7 +63,8 @@ fn stalled_printer_does_not_hang_the_sender() {
     // far more than the socket buffers hold
     let data = vec![0u8; 64 << 20];
     let t = Instant::now();
-    let e = send_raw(&uri, &data[..], Deadline::after(Duration::from_secs(3)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+    let e = send_raw(&uri, &data[..], Deadline::after(Duration::from_secs(3)), &CancelToken::new(), &mut |_| {})
+        .unwrap_err();
     assert!(matches!(e, Error::Timeout(_)), "{e:?}");
     assert!(t.elapsed() < Duration::from_secs(6), "{:?}", t.elapsed());
 }
@@ -117,13 +119,25 @@ fn lpd_refusal_and_stall() {
     let f = FakeLpd::start();
     f.state.lock().unwrap().refuse = true;
     let uri = PrinterUri::parse(&f.uri("nope")).unwrap();
-    let e = lpd::send_lpd(&uri, b"x", "j", "u", Deadline::after(Duration::from_secs(5)), &CancelToken::new()).unwrap_err();
+    let e =
+        lpd::send_lpd(&uri, b"x", "j", "u", Deadline::after(Duration::from_secs(5)), &CancelToken::new()).unwrap_err();
     assert!(matches!(e, Error::Rejected { .. }), "{e:?}");
     f.state.lock().unwrap().refuse = false;
     f.state.lock().unwrap().stall = true;
     let t = Instant::now();
-    let e = lpd::send_lpd(&uri, b"x", "j", "u", Deadline::after(Duration::from_secs(2)), &CancelToken::new()).unwrap_err();
+    let e =
+        lpd::send_lpd(&uri, b"x", "j", "u", Deadline::after(Duration::from_secs(2)), &CancelToken::new()).unwrap_err();
     assert!(matches!(e, Error::Timeout(_)), "{e:?}");
     assert!(t.elapsed() < Duration::from_secs(5));
-    assert!(lpd::send_lpd(&PrinterUri::parse("lpd://127.0.0.1:1/").unwrap(), b"x", "j", "u", Deadline::after(Duration::from_secs(2)), &CancelToken::new()).is_err());
+    assert!(
+        lpd::send_lpd(
+            &PrinterUri::parse("lpd://127.0.0.1:1/").unwrap(),
+            b"x",
+            "j",
+            "u",
+            Deadline::after(Duration::from_secs(2)),
+            &CancelToken::new()
+        )
+        .is_err()
+    );
 }

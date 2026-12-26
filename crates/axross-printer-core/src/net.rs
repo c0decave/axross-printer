@@ -35,7 +35,9 @@ pub fn resolve(host: &str, port: u16, deadline: Deadline, cancel: &CancelToken) 
             Ok(Ok(_)) => return Err(Error::Unreachable(format!("no address for {host}"))),
             Ok(Err(e)) => return Err(Error::Unreachable(format!("{host}: {e}"))),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Unreachable(format!("{host}: lookup failed"))),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(Error::Unreachable(format!("{host}: lookup failed")));
+            }
         }
     }
 }

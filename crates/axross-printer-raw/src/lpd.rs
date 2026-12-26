@@ -30,19 +30,24 @@ fn ack(s: &mut TimedStream, what: &str) -> Result<()> {
     let mut b = [0u8; 1];
     s.read_exact(&mut b).map_err(|e| net::map_io(e, &format!("waiting for the printer's answer to {what}")))?;
     if b[0] != 0 {
-        return Err(Error::Rejected { status: format!("lpd-nack-{}", b[0]), message: format!("the printer refused {what} (wrong queue name?)") });
+        return Err(Error::Rejected {
+            status: format!("lpd-nack-{}", b[0]),
+            message: format!("the printer refused {what} (wrong queue name?)"),
+        });
     }
     Ok(())
 }
 
 fn connect_privileged(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken) -> Result<TcpStream> {
     let addrs = net::resolve(&uri.host, uri.port, deadline, cancel)?;
-    let addr: SocketAddr = *addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).ok_or_else(|| Error::Unreachable("no address".into()))?;
+    let addr: SocketAddr =
+        *addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).ok_or_else(|| Error::Unreachable("no address".into()))?;
     let mut denied = false;
     for port in (721..=731).rev() {
         let domain = if addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
         let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None).map_err(Error::from)?;
-        let local: SocketAddr = if addr.is_ipv4() { ([0, 0, 0, 0], port).into() } else { (std::net::Ipv6Addr::UNSPECIFIED, port).into() };
+        let local: SocketAddr =
+            if addr.is_ipv4() { ([0, 0, 0, 0], port).into() } else { (std::net::Ipv6Addr::UNSPECIFIED, port).into() };
         match sock.bind(&local.into()) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -78,7 +83,10 @@ pub fn send_lpd(
         return Err(Error::Usage("an LPD queue name is needed: lpd://host/queue".into()));
     }
     match attempt(uri, data, job_name, user, deadline, cancel, false) {
-        Err(Error::Unreachable(m)) if !cancel.is_cancelled() && (m.contains("reset") || m.contains("closed") || m.contains("Broken") || m.contains("eof")) => {
+        Err(Error::Unreachable(m))
+            if !cancel.is_cancelled()
+                && (m.contains("reset") || m.contains("closed") || m.contains("Broken") || m.contains("eof")) =>
+        {
             log::info!("LPD printer closed the first try ({m}); trying a reserved source port");
             attempt(uri, data, job_name, user, deadline, cancel, true)
         }
@@ -95,7 +103,11 @@ fn attempt(
     cancel: &CancelToken,
     privileged: bool,
 ) -> Result<()> {
-    let sock = if privileged { connect_privileged(uri, deadline, cancel)? } else { net::connect(&uri.host, uri.port, deadline, cancel)? };
+    let sock = if privileged {
+        connect_privileged(uri, deadline, cancel)?
+    } else {
+        net::connect(&uri.host, uri.port, deadline, cancel)?
+    };
     let mut s = TimedStream::new(sock, deadline, cancel.clone());
     s.idle = Some(Duration::from_secs(60));
     let host = host_label();

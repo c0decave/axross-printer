@@ -58,7 +58,11 @@ pub fn skip_pjl(b: &[u8]) -> &[u8] {
 
 pub fn sniff(head: &[u8]) -> Kind {
     let h = &head[..head.len().min(4096)];
-    if h.starts_with(b"%PDF-") || h.windows(5).take(1024).any(|w| w == b"%PDF-") && h.iter().take(1024).all(|c| *c != 0) && h.starts_with(b"\xef\xbb\xbf%PDF") {
+    if h.starts_with(b"%PDF-")
+        || h.windows(5).take(1024).any(|w| w == b"%PDF-")
+            && h.iter().take(1024).all(|c| *c != 0)
+            && h.starts_with(b"\xef\xbb\xbf%PDF")
+    {
         return Kind::Pdf;
     }
     if h.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -83,14 +87,19 @@ pub fn sniff(head: &[u8]) -> Kind {
     if s.starts_with(b"\x1bE") || s.starts_with(b"\x1b&") || s.starts_with(b"\x1b*") {
         return Kind::Pcl;
     }
-    if !h.is_empty() && std::str::from_utf8(h).is_ok_and(|t| t.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t' | '\x0c'))) {
+    if !h.is_empty()
+        && std::str::from_utf8(h)
+            .is_ok_and(|t| t.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t' | '\x0c')))
+    {
         return Kind::Text;
     }
     // a UTF-8 sequence cut at the end of the window is still text
-    if let Err(e) = std::str::from_utf8(h) {
-        if e.error_len().is_none() && h[..e.valid_up_to()].iter().all(|c| !c.is_ascii_control() || matches!(c, b'\n' | b'\r' | b'\t' | 0x0c)) && e.valid_up_to() > 0 {
-            return Kind::Text;
-        }
+    if let Err(e) = std::str::from_utf8(h)
+        && e.error_len().is_none()
+        && h[..e.valid_up_to()].iter().all(|c| !c.is_ascii_control() || matches!(c, b'\n' | b'\r' | b'\t' | 0x0c))
+        && e.valid_up_to() > 0
+    {
+        return Kind::Text;
     }
     Kind::Unknown
 }

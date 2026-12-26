@@ -4,8 +4,8 @@
 //! the TLS pins (files only, no network).
 #![forbid(unsafe_code)]
 
-pub mod caps;
 pub mod cancel;
+pub mod caps;
 pub mod error;
 pub mod job;
 pub mod lang;

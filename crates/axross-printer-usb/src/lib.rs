@@ -102,9 +102,18 @@ pub fn find(uri: &PrinterUri) -> Result<UsbPrinter> {
     let by_model = |p: &&UsbPrinter| p.make.eq_ignore_ascii_case(&uri.host) && p.model.eq_ignore_ascii_case(&uri.path);
     all.iter()
         .find(|p| by_model(p) && (uri.serial.is_none() || by_serial(p)))
-        .or_else(|| all.iter().find(|p| uri.device.is_some() && matches!(&p.backend, Backend::DevicePath(d) if Some(d) == uri.device.as_ref())))
+        .or_else(|| {
+            all.iter().find(|p| {
+                uri.device.is_some() && matches!(&p.backend, Backend::DevicePath(d) if Some(d) == uri.device.as_ref())
+            })
+        })
         .cloned()
-        .ok_or_else(|| Error::Unreachable(format!("no USB printer {} {} is connected (or no permission: see docs/USB.md)", uri.host, uri.path)))
+        .ok_or_else(|| {
+            Error::Unreachable(format!(
+                "no USB printer {} {} is connected (or no permission: see docs/USB.md)",
+                uri.host, uri.path
+            ))
+        })
 }
 
 /// Run a blocking device write on its own thread; wait with a deadline and a
@@ -185,13 +194,16 @@ pub fn send(
     write_budgeted(
         move || match backend {
             Backend::DevicePath(p) => {
-                let f = std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&p)
-                    .map_err(|e| Error::Unreachable(format!("{p}: {e} (is the printer on, and may you write to it? see docs/USB.md)")))?;
+                let f = std::fs::OpenOptions::new().write(true).open(&p).map_err(|e| {
+                    Error::Unreachable(format!(
+                        "{p}: {e} (is the printer on, and may you write to it? see docs/USB.md)"
+                    ))
+                })?;
                 Ok(Box::new(f) as Box<dyn Write>)
             }
-            Backend::Nusb { vid, pid, bus, addr, interface } => nusb_backend::open_writer(vid, pid, &bus, addr, interface),
+            Backend::Nusb { vid, pid, bus, addr, interface } => {
+                nusb_backend::open_writer(vid, pid, &bus, addr, interface)
+            }
         },
         data,
         deadline,
@@ -234,7 +246,14 @@ mod tests {
         let s2 = sink.clone();
         let data = Arc::new(vec![1u8; 300_000]);
         let mut seen = Vec::new();
-        let n = write_budgeted(move || Ok(Box::new(Slow(s2)) as Box<dyn Write>), data, Deadline::after(Duration::from_secs(10)), &CancelToken::new(), &mut |p| seen.push(p)).unwrap();
+        let n = write_budgeted(
+            move || Ok(Box::new(Slow(s2)) as Box<dyn Write>),
+            data,
+            Deadline::after(Duration::from_secs(10)),
+            &CancelToken::new(),
+            &mut |p| seen.push(p),
+        )
+        .unwrap();
         assert_eq!(n, 300_000);
         assert_eq!(sink.load(Ordering::SeqCst), 300_000);
         assert_eq!(*seen.last().unwrap(), 300_000);
@@ -243,7 +262,14 @@ mod tests {
     #[test]
     fn a_stuck_device_times_out_in_time() {
         let t = std::time::Instant::now();
-        let e = write_budgeted(|| Ok(Box::new(Stuck) as Box<dyn Write>), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(1)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+        let e = write_budgeted(
+            || Ok(Box::new(Stuck) as Box<dyn Write>),
+            Arc::new(vec![0u8; 10]),
+            Deadline::after(Duration::from_secs(1)),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err();
         assert!(matches!(e, Error::Timeout(_)));
         assert!(t.elapsed() < Duration::from_secs(3));
     }
@@ -257,10 +283,24 @@ mod tests {
             c2.cancel()
         });
         let t = std::time::Instant::now();
-        let e = write_budgeted(|| Ok(Box::new(Stuck) as Box<dyn Write>), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(20)), &c, &mut |_| {}).unwrap_err();
+        let e = write_budgeted(
+            || Ok(Box::new(Stuck) as Box<dyn Write>),
+            Arc::new(vec![0u8; 10]),
+            Deadline::after(Duration::from_secs(20)),
+            &c,
+            &mut |_| {},
+        )
+        .unwrap_err();
         assert_eq!(e, Error::Cancelled);
         assert!(t.elapsed() < Duration::from_secs(3));
-        let e = write_budgeted(|| Err(Error::Unreachable("no device".into())), Arc::new(vec![0u8; 10]), Deadline::after(Duration::from_secs(5)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+        let e = write_budgeted(
+            || Err(Error::Unreachable("no device".into())),
+            Arc::new(vec![0u8; 10]),
+            Deadline::after(Duration::from_secs(5)),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err();
         assert!(matches!(e, Error::Unreachable(_)));
     }
 

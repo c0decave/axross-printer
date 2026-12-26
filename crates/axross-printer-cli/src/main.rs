@@ -60,7 +60,14 @@ fn main() {
     let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
     cfg.debug = debug;
     cfg.stall_after = None;
-    cfg.targets = vec!["axross_printer_cli", "axross_printer_engine", "axross_printer_ipp", "axross_printer_raw", "axross_printer_usb", "axross_printer_discover"];
+    cfg.targets = vec![
+        "axross_printer_cli",
+        "axross_printer_engine",
+        "axross_printer_ipp",
+        "axross_printer_raw",
+        "axross_printer_usb",
+        "axross_printer_discover",
+    ];
     axross_printer_diag::init(cfg);
     match cmd::run(&argv) {
         Ok(code) => std::process::exit(code),

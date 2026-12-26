@@ -50,7 +50,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         let s = Store::at(&d);
         for i in 0..520u32 {
-            record(&s, &Entry { time: i as u64, printer: "p".into(), name: format!("n{i}"), pages: 1, bytes: 1, job_id: Some(i), result: "ok".into() });
+            record(
+                &s,
+                &Entry {
+                    time: i as u64,
+                    printer: "p".into(),
+                    name: format!("n{i}"),
+                    pages: 1,
+                    bytes: 1,
+                    job_id: Some(i),
+                    result: "ok".into(),
+                },
+            );
         }
         let l = load(&s);
         assert_eq!(l.len(), 500);

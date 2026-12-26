@@ -88,8 +88,22 @@ pub fn everywhere_attrs() -> Vec<Attribute> {
         ),
         a("document-format-default", Value::MimeType("application/octet-stream".into())),
         a("document-format-preferred", Value::MimeType("application/pdf".into())),
-        s("operations-supported", vec![Value::Enum(2), Value::Enum(4), Value::Enum(8), Value::Enum(9), Value::Enum(10), Value::Enum(11), Value::Enum(0x3c)]),
-        s("pwg-raster-document-resolution-supported", vec![Value::Resolution(300, 300, 3), Value::Resolution(600, 600, 3)]),
+        s(
+            "operations-supported",
+            vec![
+                Value::Enum(2),
+                Value::Enum(4),
+                Value::Enum(8),
+                Value::Enum(9),
+                Value::Enum(10),
+                Value::Enum(11),
+                Value::Enum(0x3c),
+            ],
+        ),
+        s(
+            "pwg-raster-document-resolution-supported",
+            vec![Value::Resolution(300, 300, 3), Value::Resolution(600, 600, 3)],
+        ),
         s("pwg-raster-document-type-supported", vec![kw("sgray_8"), kw("srgb_8")]),
         s("urf-supported", vec![kw("V1.4"), kw("W8"), kw("SRGB24"), kw("RS300-600"), kw("DM1"), kw("CP1")]),
         s("print-color-mode-supported", vec![kw("auto"), kw("color"), kw("monochrome")]),
@@ -104,9 +118,25 @@ pub fn everywhere_attrs() -> Vec<Attribute> {
         a("printer-state", Value::Enum(3)),
         s("printer-state-reasons", vec![kw("none")]),
         a("printer-is-accepting-jobs", Value::Boolean(true)),
-        s("marker-names", vec![Value::Name("Black Toner".into()), Value::Name("Cyan Toner".into()), Value::Name("Magenta Toner".into()), Value::Name("Yellow Toner".into())]),
+        s(
+            "marker-names",
+            vec![
+                Value::Name("Black Toner".into()),
+                Value::Name("Cyan Toner".into()),
+                Value::Name("Magenta Toner".into()),
+                Value::Name("Yellow Toner".into()),
+            ],
+        ),
         s("marker-levels", vec![Value::Integer(82), Value::Integer(54), Value::Integer(7), Value::Integer(31)]),
-        s("marker-colors", vec![Value::Name("#000000".into()), Value::Name("#00FFFF".into()), Value::Name("#FF00FF".into()), Value::Name("#FFFF00".into())]),
+        s(
+            "marker-colors",
+            vec![
+                Value::Name("#000000".into()),
+                Value::Name("#00FFFF".into()),
+                Value::Name("#FF00FF".into()),
+                Value::Name("#FFFF00".into()),
+            ],
+        ),
         s("marker-types", vec![kw("toner"), kw("toner"), kw("toner"), kw("toner")]),
         s("marker-low-levels", vec![Value::Integer(10), Value::Integer(10), Value::Integer(10), Value::Integer(10)]),
         s("uri-authentication-supported", vec![kw("none")]),
@@ -219,7 +249,11 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
     if mode == Mode::CloseEarly {
         return Ok(());
     }
-    let hdr = |n: &str| head.iter().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.trim().to_string()));
+    let hdr = |n: &str| {
+        head.iter().find_map(|l| {
+            l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.trim().to_string())
+        })
+    };
     {
         let mut g = st.lock().unwrap();
         g.requests += 1;
@@ -255,11 +289,11 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
         return Ok(());
     }
     let auth_needed = st.lock().unwrap().require_auth.clone();
-    if let Some(want) = auth_needed {
-        if hdr("authorization").as_deref() != Some(want.as_str()) {
-            s.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"printer\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
-            return Ok(());
-        }
+    if let Some(want) = auth_needed
+        && hdr("authorization").as_deref() != Some(want.as_str())
+    {
+        s.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"printer\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+        return Ok(());
     }
     let answer: Vec<u8> = if mode == Mode::BadIpp {
         let mut v = vec![2, 0, 0, 0, 0, 0, 0, 1, 1];
@@ -281,7 +315,13 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
         s.write_all(b"0\r\n\r\n")?;
         return Ok(());
     }
-    s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len()).as_bytes())?;
+    s.write_all(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            answer.len()
+        )
+        .as_bytes(),
+    )?;
     s.write_all(&answer)?;
     s.flush()?;
     Ok(())
@@ -301,7 +341,10 @@ fn job_group(j: &Job, full: bool) -> Group {
     let mut g = Group::new(tag::JOB);
     g.attrs.push(Attribute::new("job-id", Value::Integer(j.id)));
     g.attrs.push(Attribute::new("job-state", Value::Enum(j.state)));
-    g.attrs.push(Attribute::set("job-state-reasons", vec![kw(if j.state == 9 { "job-completed-successfully" } else { "none" })]));
+    g.attrs.push(Attribute::set(
+        "job-state-reasons",
+        vec![kw(if j.state == 9 { "job-completed-successfully" } else { "none" })],
+    ));
     if full {
         g.attrs.push(Attribute::new("job-name", Value::Name(j.name.clone())));
         g.attrs.push(Attribute::new("job-originating-user-name", Value::Name("tester".into())));
@@ -337,8 +380,13 @@ fn respond(st: &Arc<Mutex<State>>, req: Message) -> Message {
         }
         0x0004 | 0x0002 => {
             let format = attr_str("document-format").unwrap_or_else(|| "application/octet-stream".into());
-            let supported: Vec<String> = s.attrs.iter().find(|a| a.name == "document-format-supported").map(|a| a.values.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-            if !supported.iter().any(|f| *f == format) {
+            let supported: Vec<String> = s
+                .attrs
+                .iter()
+                .find(|a| a.name == "document-format-supported")
+                .map(|a| a.values.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            if !supported.contains(&format) {
                 return status_msg(req.version, 0x040a, req.request_id);
             }
             if req.code == 0x0004 {
@@ -346,7 +394,14 @@ fn respond(st: &Arc<Mutex<State>>, req: Message) -> Message {
             }
             let id = s.jobs.len() as i32 + 1;
             let attrs = req.group(tag::JOB).map(|g| g.attrs.clone()).unwrap_or_default();
-            let job = Job { id, name: attr_str("job-name").unwrap_or_default(), format, state: 9, attrs, data: req.data.clone() };
+            let job = Job {
+                id,
+                name: attr_str("job-name").unwrap_or_default(),
+                format,
+                state: 9,
+                attrs,
+                data: req.data.clone(),
+            };
             m.groups.push(job_group(&job, false));
             s.jobs.push(job);
         }

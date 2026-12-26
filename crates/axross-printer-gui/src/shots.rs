@@ -28,9 +28,17 @@ fn name(n: &str) -> Value {
 fn inkjet(f: &FakeIpp) {
     set(f, "printer-make-and-model", vec![Value::Text("Axross Photo Inkjet P600".into())]);
     set(f, "printer-state", vec![Value::Enum(4)]);
-    set(f, "marker-names", ["Black", "Cyan", "Magenta", "Yellow", "Light cyan", "Light magenta"].iter().map(|n| name(n)).collect());
+    set(
+        f,
+        "marker-names",
+        ["Black", "Cyan", "Magenta", "Yellow", "Light cyan", "Light magenta"].iter().map(|n| name(n)).collect(),
+    );
     set(f, "marker-levels", [64, 71, 42, 90, 18, 55].iter().map(|v| Value::Integer(*v)).collect());
-    set(f, "marker-colors", ["#0A0A0A", "#00B7EB", "#E4007C", "#FFDD00", "#7FD6F5", "#F28AC0"].iter().map(|n| name(n)).collect());
+    set(
+        f,
+        "marker-colors",
+        ["#0A0A0A", "#00B7EB", "#E4007C", "#FFDD00", "#7FD6F5", "#F28AC0"].iter().map(|n| name(n)).collect(),
+    );
     set(f, "marker-types", (0..6).map(|_| Value::Keyword("ink-cartridge".into())).collect());
     set(f, "marker-low-levels", (0..6).map(|_| Value::Integer(20)).collect());
     set(f, "media-ready", vec![Value::Keyword("na_letter_8.5x11in".into()), Value::Keyword("iso_a4_210x297mm".into())]);
@@ -69,9 +77,30 @@ fn screenshots() {
     // a job the laser holds
     {
         let mut s = laser.state.lock().unwrap();
-        s.jobs.push(axross_printer_testkit::fakeipp::Job { id: 1, name: "Delivery notes.pdf".into(), format: "application/pdf".into(), state: 5, attrs: vec![], data: vec![0; 40_000] });
-        s.jobs.push(axross_printer_testkit::fakeipp::Job { id: 2, name: "Quarterly report.pdf".into(), format: "application/pdf".into(), state: 3, attrs: vec![], data: vec![0; 90_000] });
-        s.jobs.push(axross_printer_testkit::fakeipp::Job { id: 3, name: "Invoice 2217.pdf".into(), format: "application/pdf".into(), state: 9, attrs: vec![], data: vec![0; 20_000] });
+        s.jobs.push(axross_printer_testkit::fakeipp::Job {
+            id: 1,
+            name: "Delivery notes.pdf".into(),
+            format: "application/pdf".into(),
+            state: 5,
+            attrs: vec![],
+            data: vec![0; 40_000],
+        });
+        s.jobs.push(axross_printer_testkit::fakeipp::Job {
+            id: 2,
+            name: "Quarterly report.pdf".into(),
+            format: "application/pdf".into(),
+            state: 3,
+            attrs: vec![],
+            data: vec![0; 90_000],
+        });
+        s.jobs.push(axross_printer_testkit::fakeipp::Job {
+            id: 3,
+            name: "Invoice 2217.pdf".into(),
+            format: "application/pdf".into(),
+            state: 9,
+            attrs: vec![],
+            data: vec![0; 20_000],
+        });
     }
     let ctx = egui::Context::default();
     let ppp = 1.25;
@@ -107,7 +136,11 @@ fn screenshots() {
             std::thread::sleep(Duration::from_millis(20));
         }
     };
-    settle(&mut app, &mut canvas, 15, &|a| a.printers.iter().all(|p| !p.loading) && a.printers.len() == 4 && a.row("Office laser").is_some_and(|r| r.info.is_some() && !r.jobs.is_empty()));
+    settle(&mut app, &mut canvas, 15, &|a| {
+        a.printers.iter().all(|p| !p.loading)
+            && a.printers.len() == 4
+            && a.row("Office laser").is_some_and(|r| r.info.is_some() && !r.jobs.is_empty())
+    });
     // the photo printer and the labels printer need their info too
     for n in ["Photo inkjet", "Warehouse labels", "Dock printer"] {
         app.selected = Some(n.into());
@@ -117,9 +150,19 @@ fn screenshots() {
             app.refresh(&n);
         }
     }
-    settle(&mut app, &mut canvas, 15, &|a| a.printers.iter().all(|p| !p.loading && (p.info.is_some() || p.error.is_some())));
+    settle(&mut app, &mut canvas, 15, &|a| {
+        a.printers.iter().all(|p| !p.loading && (p.info.is_some() || p.error.is_some()))
+    });
     app.selected = Some("Office laser".into());
-    app.history = vec![axross_printer_engine::history::Entry { time: 1, printer: "Office laser".into(), name: "Invoice 2217.pdf".into(), pages: 1, bytes: 20000, job_id: Some(3), result: "sent".into() }];
+    app.history = vec![axross_printer_engine::history::Entry {
+        time: 1,
+        printer: "Office laser".into(),
+        name: "Invoice 2217.pdf".into(),
+        pages: 1,
+        bytes: 20000,
+        job_id: Some(3),
+        result: "sent".into(),
+    }];
     app.discovered = vec![Discovered {
         name: "Front desk MFP".into(),
         make_model: "Axross MFP M300".into(),
@@ -137,7 +180,8 @@ fn screenshots() {
         app.dark = dark;
         crate::theme::apply(&ctx, dark);
         let mode = if dark { "dark" } else { "light" };
-        let mut shots: Vec<(String, Box<dyn Fn(&mut App)>)> = Vec::new();
+        type Setup = Box<dyn Fn(&mut App)>;
+        let mut shots: Vec<(String, Setup)> = Vec::new();
         shots.push((format!("main-{mode}"), Box::new(|a: &mut App| a.selected = Some("Office laser".into()))));
         shots.push((format!("inkjet-{mode}"), Box::new(|a: &mut App| a.selected = Some("Photo inkjet".into()))));
         let pdf2 = pdf.clone();
@@ -164,7 +208,9 @@ fn screenshots() {
             if name.starts_with("print") {
                 setup(&mut app);
                 app.refresh_print_dialog();
-                settle(&mut app, &mut canvas, 20, &|a| a.print.as_ref().is_some_and(|p| p.texture.is_some() && matches!(p.plan, Some(Ok(_)))));
+                settle(&mut app, &mut canvas, 20, &|a| {
+                    a.print.as_ref().is_some_and(|p| p.texture.is_some() && matches!(p.plan, Some(Ok(_))))
+                });
             } else if name.starts_with("add") {
                 app.add = None;
                 setup(&mut app);
@@ -226,5 +272,8 @@ fn screenshots() {
         }
         app.trust = None;
     }
-    assert!(stale.is_empty(), "screenshots not current, render them again (AXP_SCREENSHOTS=docs/screenshots): {stale:?}");
+    assert!(
+        stale.is_empty(),
+        "screenshots not current, render them again (AXP_SCREENSHOTS=docs/screenshots): {stale:?}"
+    );
 }

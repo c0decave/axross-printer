@@ -88,7 +88,8 @@ fn pct_encode(s: &str) -> String {
 impl PrinterUri {
     pub fn parse(s: &str) -> Result<PrinterUri> {
         let s = s.trim();
-        let (scheme, rest) = s.split_once("://").ok_or_else(|| Error::Usage(format!("not a printer address: {s:?}")))?;
+        let (scheme, rest) =
+            s.split_once("://").ok_or_else(|| Error::Usage(format!("not a printer address: {s:?}")))?;
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "ipp" | "http" => Scheme::Ipp,
             "ipps" | "https" => Scheme::Ipps,
@@ -113,7 +114,14 @@ impl PrinterUri {
                     _ => {}
                 }
             }
-            return Ok(PrinterUri { scheme, host: pct_decode(make)?, port: 0, path: pct_decode(model)?, serial, device });
+            return Ok(PrinterUri {
+                scheme,
+                host: pct_decode(make)?,
+                port: 0,
+                path: pct_decode(model)?,
+                serial,
+                device,
+            });
         }
         let (auth, path) = match rest.find('/') {
             Some(i) => (&rest[..i], &rest[i..]),
@@ -152,7 +160,11 @@ impl PrinterUri {
 
     /// `host:port` for connecting and for the pin store.
     pub fn authority(&self) -> String {
-        if self.host.contains(':') { format!("[{}]:{}", self.host, self.port) } else { format!("{}:{}", self.host, self.port) }
+        if self.host.contains(':') {
+            format!("[{}]:{}", self.host, self.port)
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
     }
 
     pub fn is_ip_network(&self) -> bool {

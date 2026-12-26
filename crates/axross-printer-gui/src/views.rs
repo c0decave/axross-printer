@@ -7,8 +7,8 @@
 use crate::app::{App, PrinterRow};
 use crate::theme::{self, Palette};
 use crate::worker::{Req, Trust};
-use axross_printer_core::caps::{JobState, PrinterState, Supply};
 use axross_printer_core::Scheme;
+use axross_printer_core::caps::{JobState, PrinterState, Supply};
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, vec2};
 
 pub fn state_color(p: &Palette, row: &PrinterRow) -> Color32 {
@@ -31,7 +31,13 @@ pub fn state_word(row: &PrinterRow) -> &'static str {
         Some(PrinterState::Idle) => "ready",
         Some(PrinterState::Processing) => "printing",
         Some(PrinterState::Stopped) => "needs attention",
-        _ => if row.loading { "checking..." } else { "unknown" },
+        _ => {
+            if row.loading {
+                "checking..."
+            } else {
+                "unknown"
+            }
+        }
     }
 }
 
@@ -62,7 +68,11 @@ pub fn transport_chip(ui: &mut egui::Ui, scheme: Scheme, allow_plain: bool) {
     let (fg, bg) = if plain { (p.accent, p.accent_soft) } else { (p.cool, p.cool_soft) };
     let r = theme::chip(ui, scheme.badge(), fg, bg);
     if plain {
-        r.on_hover_text(if allow_plain { "Unencrypted: everything printed to this printer can be read on the network." } else { "Unencrypted ipp://" });
+        r.on_hover_text(if allow_plain {
+            "Unencrypted: everything printed to this printer can be read on the network."
+        } else {
+            "Unencrypted ipp://"
+        });
     }
 }
 
@@ -73,7 +83,8 @@ pub fn supply_bar(ui: &mut egui::Ui, s: &Supply) {
             ui.set_min_size(vec2(170.0, 18.0));
             ui.add(egui::Label::new(RichText::new(&s.name).color(p.ink2)).truncate());
         });
-        let (r, resp) = ui.allocate_exact_size(vec2((ui.available_width() - 70.0).clamp(80.0, 320.0), 12.0), Sense::hover());
+        let (r, resp) =
+            ui.allocate_exact_size(vec2((ui.available_width() - 70.0).clamp(80.0, 320.0), 12.0), Sense::hover());
         ui.painter().rect_filled(r, 3.0, p.paper3);
         ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         if let Some(l) = s.level {
@@ -81,7 +92,11 @@ pub fn supply_bar(ui: &mut egui::Ui, s: &Supply) {
             let w = (r.width() * l as f32 / 100.0).max(2.0);
             ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2(w, r.height())), 3.0, c);
         }
-        resp.on_hover_text(format!("{} {}", s.kind, s.level.map(|l| format!("{l}%")).unwrap_or_else(|| "level unknown".into())));
+        resp.on_hover_text(format!(
+            "{} {}",
+            s.kind,
+            s.level.map(|l| format!("{l}%")).unwrap_or_else(|| "level unknown".into())
+        ));
         let t = s.level.map(|l| format!("{l:>3}%")).unwrap_or_else(|| "  ?".into());
         ui.label(RichText::new(t).monospace().color(if s.low { p.bad } else { p.muted }));
         if s.low {
@@ -142,37 +157,64 @@ impl App {
         ui.label(RichText::new("PRINTERS").small().color(p.muted).strong());
         ui.add_space(4.0);
         let mut select: Option<String> = None;
-        egui::ScrollArea::vertical().id_salt("printers").max_height((ui.available_height() - 210.0).max(120.0)).show(ui, |ui| {
-            if self.printers.is_empty() {
-                ui.label(RichText::new("No printers yet.").color(p.muted));
-            }
-            // (a selectable label would take the click that selects the row)
-            ui.style_mut().interaction.selectable_labels = false;
-            for row in &self.printers {
-                let selected = self.selected.as_deref() == Some(row.saved.name.as_str());
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-                let bg = if selected { p.accent_soft } else if resp.hovered() { p.paper2 } else { Color32::TRANSPARENT };
-                ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_CONTROL), bg);
-                if selected {
-                    ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(3.0, rect.height() - 12.0)), 2.0, p.accent);
+        egui::ScrollArea::vertical().id_salt("printers").max_height((ui.available_height() - 210.0).max(120.0)).show(
+            ui,
+            |ui| {
+                if self.printers.is_empty() {
+                    ui.label(RichText::new("No printers yet.").color(p.muted));
                 }
-                let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 6.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                dot(&mut inner, state_color(&p, row));
-                inner.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(&row.saved.name).color(p.ink).strong());
-                    let sub = row.info.as_ref().map(|i| i.caps.make_model.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| row.saved.uri.clone());
-                    ui.add(egui::Label::new(RichText::new(format!("{}  {}", state_word(row), sub)).small().color(p.muted)).truncate());
-                });
-                inner.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    transport_chip(ui, row.scheme(), row.saved.allow_plain_ipp);
-                });
-                if resp.clicked() {
-                    select = Some(row.saved.name.clone());
+                // (a selectable label would take the click that selects the row)
+                ui.style_mut().interaction.selectable_labels = false;
+                for row in &self.printers {
+                    let selected = self.selected.as_deref() == Some(row.saved.name.as_str());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+                    let bg = if selected {
+                        p.accent_soft
+                    } else if resp.hovered() {
+                        p.paper2
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_CONTROL), bg);
+                    if selected {
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(3.0, rect.height() - 12.0)),
+                            2.0,
+                            p.accent,
+                        );
+                    }
+                    let mut inner = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(rect.shrink2(vec2(12.0, 6.0)))
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    dot(&mut inner, state_color(&p, row));
+                    inner.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(RichText::new(&row.saved.name).color(p.ink).strong());
+                        let sub = row
+                            .info
+                            .as_ref()
+                            .map(|i| i.caps.make_model.clone())
+                            .filter(|m| !m.is_empty())
+                            .unwrap_or_else(|| row.saved.uri.clone());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{}  {}", state_word(row), sub)).small().color(p.muted),
+                            )
+                            .truncate(),
+                        );
+                    });
+                    inner.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        transport_chip(ui, row.scheme(), row.saved.allow_plain_ipp);
+                    });
+                    if resp.clicked() {
+                        select = Some(row.saved.name.clone());
+                    }
+                    ui.add_space(2.0);
                 }
-                ui.add_space(2.0);
-            }
-        });
+            },
+        );
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
@@ -200,7 +242,18 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(RichText::new(&d.name).color(p.ink2)).truncate());
-                        ui.add(egui::Label::new(RichText::new(if d.make_model.is_empty() { best.to_string() } else { d.make_model.clone() }).small().color(p.muted)).truncate());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(if d.make_model.is_empty() {
+                                    best.to_string()
+                                } else {
+                                    d.make_model.clone()
+                                })
+                                .small()
+                                .color(p.muted),
+                            )
+                            .truncate(),
+                        );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Add").clicked() {
@@ -211,7 +264,11 @@ impl App {
                 });
             }
             if !any && !self.scanning {
-                ui.label(RichText::new(self.scan_note.clone().unwrap_or_else(|| "Nothing new found.".into())).small().color(p.muted));
+                ui.label(
+                    RichText::new(self.scan_note.clone().unwrap_or_else(|| "Nothing new found.".into()))
+                        .small()
+                        .color(p.muted),
+                );
             }
         });
         if let Some(n) = select {
@@ -234,7 +291,10 @@ impl App {
                 ui.label(RichText::new("No printer selected").heading().color(p.ink));
                 ui.label(RichText::new("Add a printer from the network, by its address, or over USB.").color(p.muted));
                 ui.add_space(12.0);
-                if ui.add(egui::Button::new(RichText::new("Add printer").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                if ui
+                    .add(egui::Button::new(RichText::new("Add printer").color(p.accent_ink).strong()).fill(p.accent))
+                    .clicked()
+                {
                     self.open_add(None);
                 }
             });
@@ -279,7 +339,11 @@ impl App {
             if ui.add_enabled(!loading, egui::Button::new("Refresh")).clicked() {
                 self.refresh(&name);
             }
-            if ui.add_enabled(is_ipp, egui::Button::new("Identify")).on_hover_text("beep and flash the printer (IPP Identify-Printer)").clicked() {
+            if ui
+                .add_enabled(is_ipp, egui::Button::new("Identify"))
+                .on_hover_text("beep and flash the printer (IPP Identify-Printer)")
+                .clicked()
+            {
                 self.send(Req::Identify { printer: name.clone(), trust: Trust::default() });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -298,25 +362,34 @@ impl App {
         });
         ui.add_space(8.0);
         egui::ScrollArea::vertical().id_salt("detail").auto_shrink([false, false]).show(ui, |ui| {
-            if let Some(e) = &error {
-                if status.is_none() {
-                    egui::Frame::new().fill(p.bad_soft).stroke(Stroke::new(1.0, p.bad)).corner_radius(CornerRadius::same(theme::RADIUS_CONTROL)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+            if let Some(e) = &error
+                && status.is_none()
+            {
+                egui::Frame::new()
+                    .fill(p.bad_soft)
+                    .stroke(Stroke::new(1.0, p.bad))
+                    .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
                         ui.label(RichText::new(format!("This printer cannot be reached: {e}")).color(p.ink));
                     });
-                    ui.add_space(8.0);
-                }
+                ui.add_space(8.0);
             }
             if let Some(st) = &status {
                 card(ui, "Status", |ui| {
                     egui::Grid::new("status").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
                         ui.label(RichText::new("state").color(p.muted));
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(match st.state {
-                                PrinterState::Idle => "idle",
-                                PrinterState::Processing => "printing",
-                                PrinterState::Stopped => "stopped",
-                                PrinterState::Unknown => "unknown",
-                            }).monospace().color(p.cool));
+                            ui.label(
+                                RichText::new(match st.state {
+                                    PrinterState::Idle => "idle",
+                                    PrinterState::Processing => "printing",
+                                    PrinterState::Stopped => "stopped",
+                                    PrinterState::Unknown => "unknown",
+                                })
+                                .monospace()
+                                .color(p.cool),
+                            );
                             ui.label(RichText::new(format!("(from {})", st.sources.join(", "))).small().color(p.muted));
                         });
                         ui.end_row();
@@ -352,7 +425,16 @@ impl App {
                     egui::Grid::new("caps").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
                         if !c.media_ready.is_empty() {
                             ui.label(RichText::new("loaded").color(p.muted));
-                            ui.label(RichText::new(c.media_ready.iter().map(|m| crate::dialogs::media_label(m)).collect::<Vec<_>>().join(", ")).color(p.ink2));
+                            ui.label(
+                                RichText::new(
+                                    c.media_ready
+                                        .iter()
+                                        .map(|m| crate::dialogs::media_label(m))
+                                        .collect::<Vec<_>>()
+                                        .join(", "),
+                                )
+                                .color(p.ink2),
+                            );
                             ui.end_row();
                         }
                         if !c.sides.is_empty() {
@@ -388,39 +470,60 @@ impl App {
                     for j in &jobs {
                         ui.horizontal(|ui| {
                             let name_w = (ui.available_width() - 40.0 - 100.0 - 150.0 - 40.0).max(80.0);
-                            ui.allocate_ui_with_layout(vec2(40.0, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.set_min_width(40.0);
-                                ui.label(RichText::new(j.id.to_string()).monospace().color(p.muted));
-                            });
+                            ui.allocate_ui_with_layout(
+                                vec2(40.0, 18.0),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(40.0);
+                                    ui.label(RichText::new(j.id.to_string()).monospace().color(p.muted));
+                                },
+                            );
                             let c = match j.state {
                                 JobState::Processing => p.cool,
                                 JobState::Completed => p.ok,
                                 JobState::Aborted | JobState::Canceled => p.bad,
                                 _ => p.ink2,
                             };
-                            ui.allocate_ui_with_layout(vec2(100.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.set_min_width(100.0);
-                                ui.label(RichText::new(j.state.name()).monospace().color(c));
-                            });
-                            ui.allocate_ui_with_layout(vec2(name_w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.set_min_width(name_w);
-                                ui.add(egui::Label::new(RichText::new(&j.name).color(p.ink)).truncate());
-                            });
-                            ui.allocate_ui_with_layout(vec2(150.0, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.set_min_width(150.0);
-                                if !j.state.is_final() {
-                                    if ui.small_button("Cancel").clicked() {
-                                        self.send(Req::CancelPrinterJob { printer: name.clone(), id: j.id, trust: Trust::default() });
+                            ui.allocate_ui_with_layout(
+                                vec2(100.0, 18.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(100.0);
+                                    ui.label(RichText::new(j.state.name()).monospace().color(c));
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                vec2(name_w, 18.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(name_w);
+                                    ui.add(egui::Label::new(RichText::new(&j.name).color(p.ink)).truncate());
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                vec2(150.0, 18.0),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(150.0);
+                                    if !j.state.is_final() && ui.small_button("Cancel").clicked() {
+                                        self.send(Req::CancelPrinterJob {
+                                            printer: name.clone(),
+                                            id: j.id,
+                                            trust: Trust::default(),
+                                        });
                                     }
-                                }
-                                ui.label(RichText::new(&j.user).small().color(p.muted));
-                            });
+                                    ui.label(RichText::new(&j.user).small().color(p.muted));
+                                },
+                            );
                         });
                     }
                 });
             } else {
                 card(ui, "Jobs", |ui| {
-                    ui.label(RichText::new("Raw, LPD and USB printers keep no job list. Jobs you sent are under History.").color(p.muted));
+                    ui.label(
+                        RichText::new("Raw, LPD and USB printers keep no job list. Jobs you sent are under History.")
+                            .color(p.muted),
+                    );
                 });
             }
         });
@@ -442,7 +545,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{:<14}", e.printer)).monospace().color(p.cool));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("{} p, {}", e.pages, e.result)).small().color(if e.result == "sent" { p.ok } else { p.bad }));
+                        ui.label(
+                            RichText::new(format!("{} p, {}", e.pages, e.result))
+                                .small()
+                                .color(if e.result == "sent" { p.ok } else { p.bad }),
+                        );
                         ui.add(egui::Label::new(RichText::new(&e.name).color(p.ink2)).truncate());
                     });
                 });

@@ -114,7 +114,11 @@ pub struct Snmp {
 
 impl Snmp {
     pub fn new(host: &str, port: u16, community: &str, version: Version) -> Result<Snmp> {
-        let addr = (host, port).to_socket_addrs().map_err(Error::from)?.next().ok_or_else(|| Error::Unreachable("no address".into()))?;
+        let addr = (host, port)
+            .to_socket_addrs()
+            .map_err(Error::from)?
+            .next()
+            .ok_or_else(|| Error::Unreachable("no address".into()))?;
         let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let sock = UdpSocket::bind(bind).map_err(Error::from)?;
         sock.connect(addr).map_err(Error::from)?;
@@ -165,7 +169,13 @@ impl Snmp {
     }
 
     /// All (oid, value) under `base`, at most `limit` rows.
-    pub fn walk(&mut self, base: &[u32], limit: usize, wait: Duration, cancel: &CancelToken) -> Result<Vec<(Vec<u32>, Value)>> {
+    pub fn walk(
+        &mut self,
+        base: &[u32],
+        limit: usize,
+        wait: Duration,
+        cancel: &CancelToken,
+    ) -> Result<Vec<(Vec<u32>, Value)>> {
         let deadline = Deadline::after(wait);
         let mut out = Vec::new();
         let mut cur = base.to_vec();
@@ -216,7 +226,13 @@ fn family_language(f: i64) -> Option<Language> {
 
 /// Everything the tool wants from one printer, with a time budget for the
 /// whole thing. Missing pieces stay empty.
-pub fn printer_info(host: &str, port: u16, community: &str, budget: Duration, cancel: &CancelToken) -> Result<SnmpInfo> {
+pub fn printer_info(
+    host: &str,
+    port: u16,
+    community: &str,
+    budget: Duration,
+    cancel: &CancelToken,
+) -> Result<SnmpInfo> {
     let deadline = Deadline::after(budget);
     let mut s = Snmp::new(host, port, community, Version::V2c)?;
     let first = match s.get(&[SYS_DESCR], budget.min(Duration::from_secs(2)), cancel) {
@@ -242,12 +258,16 @@ pub fn printer_info(host: &str, port: u16, community: &str, budget: Duration, ca
             _ => PrinterState::Unknown,
         };
     }
-    if let Ok(rows) = s.walk(HR_PRINTER_ERROR, 1, rem(), cancel) {
-        if let Some((_, Value::Str(b))) = rows.first() {
-            st.reasons = error_state_reasons(b);
-            if st.reasons.iter().any(|r| ["media-empty", "media-jam", "toner-empty", "cover-open", "offline"].contains(&r.as_str())) {
-                st.state = PrinterState::Stopped;
-            }
+    if let Ok(rows) = s.walk(HR_PRINTER_ERROR, 1, rem(), cancel)
+        && let Some((_, Value::Str(b))) = rows.first()
+    {
+        st.reasons = error_state_reasons(b);
+        if st
+            .reasons
+            .iter()
+            .any(|r| ["media-empty", "media-jam", "toner-empty", "cover-open", "offline"].contains(&r.as_str()))
+        {
+            st.state = PrinterState::Stopped;
         }
     }
     if let Ok(rows) = s.walk(LIFE_COUNT, 1, rem(), cancel) {
@@ -265,7 +285,16 @@ pub fn printer_info(host: &str, port: u16, community: &str, budget: Duration, ca
 
 /// hrPrinterDetectedErrorState bits (the first octet, MSB first).
 pub fn error_state_reasons(b: &[u8]) -> Vec<String> {
-    let names1 = ["media-low", "media-empty", "toner-low", "toner-empty", "cover-open", "media-jam", "offline", "service-requested"];
+    let names1 = [
+        "media-low",
+        "media-empty",
+        "toner-low",
+        "toner-empty",
+        "cover-open",
+        "media-jam",
+        "offline",
+        "service-requested",
+    ];
     let mut v = Vec::new();
     if let Some(&b0) = b.first() {
         for (i, n) in names1.iter().enumerate() {
@@ -363,7 +392,10 @@ mod tests {
     use std::net::UdpSocket;
 
     /// A fake agent: answers GET and GETNEXT from a table.
-    pub fn agent(table: BTreeMap<Vec<u32>, Value>, v1_only: bool) -> (u16, std::thread::JoinHandle<()>, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    pub fn agent(
+        table: BTreeMap<Vec<u32>, Value>,
+        v1_only: bool,
+    ) -> (u16, std::thread::JoinHandle<()>, std::sync::Arc<std::sync::atomic::AtomicBool>) {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
         let port = sock.local_addr().unwrap().port();
@@ -391,7 +423,10 @@ mod tests {
                 let found = if pdu_t == GET {
                     table.get(&oid).map(|v| (oid.clone(), v.clone()))
                 } else {
-                    table.range::<Vec<u32>, _>((std::ops::Bound::Excluded(&oid), std::ops::Bound::Unbounded)).next().map(|(k, v)| (k.clone(), v.clone()))
+                    table
+                        .range::<Vec<u32>, _>((std::ops::Bound::Excluded(&oid), std::ops::Bound::Unbounded))
+                        .next()
+                        .map(|(k, v)| (k.clone(), v.clone()))
                 };
                 let mut vbo = Vec::new();
                 let (o, v) = found.unwrap_or((oid.clone(), Value::Missing));
@@ -429,7 +464,9 @@ mod tests {
         t.insert(o(HR_PRINTER_STATUS, &[1]), Value::Int(3));
         t.insert(o(HR_PRINTER_ERROR, &[1]), Value::Str(vec![0b0010_0000]));
         t.insert(o(LIFE_COUNT, &[1, 1]), Value::Uint(4711));
-        for (i, (n, max, lvl)) in [("Black Toner Cartridge", 100, 40), ("Cyan", 100, -3), ("Magenta", 200, 20)].iter().enumerate() {
+        for (i, (n, max, lvl)) in
+            [("Black Toner Cartridge", 100, 40), ("Cyan", 100, -3), ("Magenta", 200, 20)].iter().enumerate()
+        {
             let idx = (i + 1) as u32;
             t.insert(o(SUPPLIES, &[6, 1, idx]), Value::Str(n.as_bytes().to_vec()));
             t.insert(o(SUPPLIES, &[8, 1, idx]), Value::Int(*max));

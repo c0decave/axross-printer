@@ -31,7 +31,7 @@ fn pdf_pages_render_with_the_right_content() {
     // the margin is white
     assert_eq!(px(p, 5, 5), [255, 255, 255]);
     // text made dark pixels
-    let dark = p.data.chunks_exact(3).filter(|c| c[0] < 100 && c[1] < 100 && c[2] < 100).count();
+    let dark = p.data.as_chunks::<3>().0.iter().filter(|c| c[0] < 100 && c[1] < 100 && c[2] < 100).count();
     assert!(dark > 50, "text pixels: {dark}");
 }
 
@@ -46,7 +46,13 @@ fn landscape_pdf_turns_to_fit_portrait_paper() {
     let p = &render_pages(&doc, &[0], &target(413, 585, 50), &b).unwrap()[0];
     // rotated onto the portrait medium: the blue block (bottom-left of the landscape page)
     // ends up at the bottom-right of the paper
-    let blue: Vec<(usize, usize)> = (0..585).flat_map(|y| (0..413).map(move |x| (x, y))).filter(|&(x, y)| { let c = px(p, x, y); c[2] > 180 && c[0] < 90 }).collect();
+    let blue: Vec<(usize, usize)> = (0..585)
+        .flat_map(|y| (0..413).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let c = px(p, x, y);
+            c[2] > 180 && c[0] < 90
+        })
+        .collect();
     assert!(blue.len() > 200, "blue pixels: {}", blue.len());
     let cx = blue.iter().map(|b| b.0).sum::<usize>() / blue.len();
     let cy = blue.iter().map(|b| b.1).sum::<usize>() / blue.len();
@@ -59,7 +65,7 @@ fn text_renders() {
     let doc = open_bytes(b"Hello printer\nsecond line\n".to_vec(), (595, 842), &b).unwrap();
     assert_eq!(doc.kind, Kind::Text);
     let p = &render_pages(&doc, &[0], &target(595, 842, 72), &b).unwrap()[0];
-    let dark = p.data.chunks_exact(3).filter(|c| c[0] < 128).count();
+    let dark = p.data.as_chunks::<3>().0.iter().filter(|c| c[0] < 128).count();
     assert!(dark > 100);
     // the text starts near the top-left margin
     let first_dark_row = (0..842).find(|&y| (0..595).any(|x| px(p, x, y)[0] < 128)).unwrap();
@@ -79,7 +85,7 @@ fn images_render_fitted() {
         let doc = open_bytes(bytes, (595, 842), &b).unwrap();
         // a 2:1 image on a portrait medium turns (auto rotation) and fills the width
         let p = &render_pages(&doc, &[0], &target(400, 600, 72), &b).unwrap()[0];
-        let nonwhite: usize = p.data.chunks_exact(3).filter(|c| c[0] < 250 || c[1] < 250).count();
+        let nonwhite: usize = p.data.as_chunks::<3>().0.iter().filter(|c| c[0] < 250 || c[1] < 250).count();
         assert!(nonwhite > 400 * 300, "{fmt:?}: {nonwhite}");
     }
 }
@@ -161,7 +167,13 @@ fn pclm_written_by_us_renders_back_the_same() {
     let page = Page::new(w, h, PixelFormat::Rgb8, data).unwrap();
     let job = JobSpec::new(72, (w, h), "custom_x_200x120");
     let mut pdf = Vec::new();
-    axross_printer_raster::pclm::write_pclm(&mut pdf, &job, axross_printer_raster::ok_pages(&[page.clone()]), &Default::default()).unwrap();
+    axross_printer_raster::pclm::write_pclm(
+        &mut pdf,
+        &job,
+        axross_printer_raster::ok_pages(std::slice::from_ref(&page)),
+        &Default::default(),
+    )
+    .unwrap();
     let b = Budget::default();
     // (the PCLm header differs from "%PDF-": sniff by hand through a PDF-headed copy)
     assert!(pdf.starts_with(b"%PCLm 1.0"));
@@ -193,7 +205,7 @@ fn image_wrapped_into_a_pdf_renders_back() {
     assert_eq!(d2.kind, Kind::Pdf);
     assert_eq!(d2.pages, vec![(595.0, 842.0)]);
     let p = &render_pages(&d2, &[0], &target(298, 421, 36), &b).unwrap()[0];
-    let red = p.data.chunks_exact(3).filter(|c| c[0] > 200 && c[1] < 60).count();
-    let blue = p.data.chunks_exact(3).filter(|c| c[2] > 200 && c[0] < 60).count();
+    let red = p.data.as_chunks::<3>().0.iter().filter(|c| c[0] > 200 && c[1] < 60).count();
+    let blue = p.data.as_chunks::<3>().0.iter().filter(|c| c[2] > 200 && c[0] < 60).count();
     assert!(red > 5000 && blue > 5000, "{red} {blue}");
 }

@@ -74,7 +74,9 @@ pub fn resolve(store: &Store, arg: &str) -> Result<PrinterSpec> {
         let saved = SavedPrinter { name: arg.to_string(), uri: uri.to_string(), ..Default::default() };
         return Ok(PrinterSpec { name: arg.to_string(), uri, saved });
     }
-    Err(Error::Usage(format!("no saved printer {arg:?} and not an address (see `axross-printer printers`, `discover`)")))
+    Err(Error::Usage(format!(
+        "no saved printer {arg:?} and not an address (see `axross-printer printers`, `discover`)"
+    )))
 }
 
 impl PrinterSpec {
@@ -125,7 +127,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("axp-ctx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let s = Store::at(&d);
-        s.upsert(SavedPrinter { name: "office".into(), uri: "socket://10.1.1.1".into(), ..Default::default() }).unwrap();
+        s.upsert(SavedPrinter { name: "office".into(), uri: "socket://10.1.1.1".into(), ..Default::default() })
+            .unwrap();
         assert_eq!(resolve(&s, "office").unwrap().uri.port, 9100);
         assert_eq!(resolve(&s, "ipps://p.local/ipp/print").unwrap().uri.scheme, Scheme::Ipps);
         assert!(matches!(resolve(&s, "nope"), Err(Error::Usage(_))));

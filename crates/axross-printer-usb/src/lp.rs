@@ -21,7 +21,11 @@ fn read(p: &Path) -> String {
 pub fn list(root: &Path) -> Vec<UsbPrinter> {
     let class = root.join("sys/class/usbmisc");
     let Ok(rd) = std::fs::read_dir(&class) else { return Vec::new() };
-    let mut names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("lp") && n[2..].bytes().all(|b| b.is_ascii_digit())).collect();
+    let mut names: Vec<String> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("lp") && n[2..].bytes().all(|b| b.is_ascii_digit()))
+        .collect();
     names.sort();
     names
         .into_iter()

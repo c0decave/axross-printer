@@ -11,7 +11,13 @@ use axross_printer_core::{Error, Result};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
 use std::io::Write;
 
-pub fn image_to_pdf(doc: &Document, media_pt: (u32, u32), scaling: Scaling, orientation: Orientation, budget: &Budget) -> Result<Vec<u8>> {
+pub fn image_to_pdf(
+    doc: &Document,
+    media_pt: (u32, u32),
+    scaling: Scaling,
+    orientation: Orientation,
+    budget: &Budget,
+) -> Result<Vec<u8>> {
     if !matches!(doc.kind, Kind::Jpeg | Kind::Png) {
         return Err(Error::Conversion("not an image".into()));
     }
@@ -29,7 +35,16 @@ pub fn image_to_pdf(doc: &Document, media_pt: (u32, u32), scaling: Scaling, orie
         let (rw, rh) = if pl.rotate { (h, w) } else { (w, h) };
         let (img, rw, rh) = if rw > max_w {
             let nh = ((rh as f64) * (max_w as f64 / rw as f64)).round().max(1.0) as u32;
-            (image::imageops::resize(&img, if pl.rotate { nh } else { max_w }, if pl.rotate { max_w } else { nh }, image::imageops::FilterType::Triangle), max_w, nh)
+            (
+                image::imageops::resize(
+                    &img,
+                    if pl.rotate { nh } else { max_w },
+                    if pl.rotate { max_w } else { nh },
+                    image::imageops::FilterType::Triangle,
+                ),
+                max_w,
+                nh,
+            )
         } else {
             (img, rw, rh)
         };
@@ -39,7 +54,8 @@ pub fn image_to_pdf(doc: &Document, media_pt: (u32, u32), scaling: Scaling, orie
         let raw = img.into_raw();
         let z = flate2_like(&raw);
         let mut pdf = Pdf::new();
-        let (catalog, tree, page, content, image_ref) = (Ref::new(1), Ref::new(2), Ref::new(3), Ref::new(4), Ref::new(5));
+        let (catalog, tree, page, content, image_ref) =
+            (Ref::new(1), Ref::new(2), Ref::new(3), Ref::new(4), Ref::new(5));
         pdf.catalog(catalog).pages(tree);
         pdf.pages(tree).kids([page]).count(1);
         let mut c = Content::new();

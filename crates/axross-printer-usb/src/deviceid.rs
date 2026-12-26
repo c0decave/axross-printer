@@ -24,7 +24,9 @@ impl DeviceId {
             match k.trim().to_ascii_uppercase().as_str() {
                 "MFG" | "MANUFACTURER" => id.mfg = v.to_string(),
                 "MDL" | "MODEL" => id.mdl = v.to_string(),
-                "CMD" | "COMMAND SET" | "COMMANDSET" => id.cmd = v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect(),
+                "CMD" | "COMMAND SET" | "COMMANDSET" => {
+                    id.cmd = v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+                }
                 "CLS" | "CLASS" => id.cls = v.to_string(),
                 "SN" | "SERN" | "SERIALNUMBER" | "SERIAL" => id.sn = v.to_string(),
                 _ => {}
@@ -48,10 +50,10 @@ impl DeviceId {
     pub fn languages(&self) -> Vec<Language> {
         let mut v = Vec::new();
         for c in &self.cmd {
-            if let Some(l) = Language::from_probe_name(c) {
-                if !v.contains(&l) {
-                    v.push(l);
-                }
+            if let Some(l) = Language::from_probe_name(c)
+                && !v.contains(&l)
+            {
+                v.push(l);
             }
         }
         v
@@ -67,7 +69,8 @@ mod tests {
         let a = DeviceId::parse("MFG:Brother;CMD:PJL,PCL,PCLXL,HBP;MDL:HL-L2350DW series;CLS:PRINTER;");
         assert_eq!((a.mfg.as_str(), a.mdl.as_str(), a.cls.as_str()), ("Brother", "HL-L2350DW series", "PRINTER"));
         assert_eq!(a.languages(), vec![Language::Pcl, Language::Pclxl]);
-        let b = DeviceId::parse("MANUFACTURER:Hewlett-Packard;MODEL:HP LaserJet 1020;COMMAND SET:ZJS,PJL;SERIALNUMBER:X1;");
+        let b =
+            DeviceId::parse("MANUFACTURER:Hewlett-Packard;MODEL:HP LaserJet 1020;COMMAND SET:ZJS,PJL;SERIALNUMBER:X1;");
         assert_eq!((b.mfg.as_str(), b.sn.as_str()), ("Hewlett-Packard", "X1"));
         assert!(b.languages().is_empty(), "ZJS is not a language we produce");
     }

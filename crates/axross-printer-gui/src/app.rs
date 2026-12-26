@@ -230,10 +230,10 @@ impl App {
         }
         match e {
             Error::Trust(TrustError::Unknown(cert)) => {
-                self.trust = Some(TrustDialog { cert, old: None, confirmed: false, retry });
+                self.trust = Some(TrustDialog { cert: *cert, old: None, confirmed: false, retry });
             }
             Error::Trust(TrustError::Changed { old_sha256, new }) => {
-                self.trust = Some(TrustDialog { cert: new, old: Some(old_sha256), confirmed: false, retry });
+                self.trust = Some(TrustDialog { cert: *new, old: Some(old_sha256), confirmed: false, retry });
             }
             Error::Cancelled => {}
             e => self.say(false, format!("{what}: {e}")),
@@ -243,24 +243,24 @@ impl App {
     pub fn trust_decided(&mut self, accept: bool) {
         let Some(d) = self.trust.take() else { return };
         if !accept {
-            if let Retry::Print(req) = &d.retry {
-                if let Some(p) = self.print.as_mut() {
-                    p.job = None;
-                    p.error = Some("the printer's certificate was not trusted".into());
-                    let _ = req;
-                }
+            if let Retry::Print(req) = &d.retry
+                && let Some(p) = self.print.as_mut()
+            {
+                p.job = None;
+                p.error = Some("the printer's certificate was not trusted".into());
+                let _ = req;
             }
-            if let Retry::Probe { .. } = &d.retry {
-                if let Some(a) = self.add.as_mut() {
-                    a.probing = false;
-                    a.error = Some("the printer's certificate was not trusted".into());
-                }
+            if let Retry::Probe { .. } = &d.retry
+                && let Some(a) = self.add.as_mut()
+            {
+                a.probing = false;
+                a.error = Some("the printer's certificate was not trusted".into());
             }
-            if let Retry::Info(n) = &d.retry {
-                if let Some(r) = self.row_mut(n) {
-                    r.loading = false;
-                    r.error = Some("certificate not trusted".into());
-                }
+            if let Retry::Info(n) = &d.retry
+                && let Some(r) = self.row_mut(n)
+            {
+                r.loading = false;
+                r.error = Some("certificate not trusted".into());
             }
             return;
         }
@@ -299,16 +299,17 @@ impl App {
             }
         }
         // debounce of the print dialog
-        if let Some(p) = self.print.as_mut() {
-            if p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250)) && p.job.is_none() {
-                p.dirty_at = None;
-                self.refresh_print_dialog();
-            }
+        if let Some(p) = self.print.as_mut()
+            && p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250))
+            && p.job.is_none()
+        {
+            p.dirty_at = None;
+            self.refresh_print_dialog();
         }
-        if let Some((_, _, t)) = &self.toast {
-            if now.duration_since(*t) > Duration::from_secs(8) {
-                self.toast = None;
-            }
+        if let Some((_, _, t)) = &self.toast
+            && now.duration_since(*t) > Duration::from_secs(8)
+        {
+            self.toast = None;
         }
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -321,7 +322,19 @@ impl App {
                     .into_iter()
                     .map(|s| match old.iter().position(|o| o.saved.name == s.name) {
                         Some(_) => {
-                            let mut o = old.iter().find(|o| o.saved.name == s.name).map(|o| PrinterRow { saved: s.clone(), info: o.info.clone(), status: o.status.clone(), error: o.error.clone(), loading: o.loading, polled: o.polled, jobs: o.jobs.clone() }).expect("row");
+                            let mut o = old
+                                .iter()
+                                .find(|o| o.saved.name == s.name)
+                                .map(|o| PrinterRow {
+                                    saved: s.clone(),
+                                    info: o.info.clone(),
+                                    status: o.status.clone(),
+                                    error: o.error.clone(),
+                                    loading: o.loading,
+                                    polled: o.polled,
+                                    jobs: o.jobs.clone(),
+                                })
+                                .expect("row");
                             o.saved = s;
                             o
                         }
@@ -331,10 +344,10 @@ impl App {
                 if self.selected.as_ref().is_none_or(|n| self.row(n).is_none()) {
                     self.selected = self.printers.first().map(|p| p.saved.name.clone());
                 }
-                if let Some(n) = self.selected.clone() {
-                    if self.row(&n).is_some_and(|r| r.info.is_none() && !r.loading) {
-                        self.refresh(&n);
-                    }
+                if let Some(n) = self.selected.clone()
+                    && self.row(&n).is_some_and(|r| r.info.is_none() && !r.loading)
+                {
+                    self.refresh(&n);
                 }
             }
             Res::Printers(Err(e)) => self.say(false, format!("the printer list: {e}")),
@@ -398,7 +411,9 @@ impl App {
                         a.language = b.1.language.or_else(|| {
                             let probed: Vec<_> = b.0.languages.iter().map(|(l, _)| *l).collect();
                             use axross_printer_core::Language as L;
-                            [L::Pclxl, L::PostScript, L::Pcl, L::Pdf, L::Pwg, L::Urf].into_iter().find(|l| probed.contains(l))
+                            [L::Pclxl, L::PostScript, L::Pcl, L::Pdf, L::Pwg, L::Urf]
+                                .into_iter()
+                                .find(|l| probed.contains(l))
                         });
                         a.probe = Some(Ok(b));
                     }
@@ -439,7 +454,11 @@ impl App {
                         Event::Sending { sent, total } => {
                             p.fraction = Some(0.6 + sent as f32 / total.max(1) as f32 * 0.4);
                             p.progress.retain(|l| !l.starts_with("sending"));
-                            p.progress.push(format!("sending {} of {}", axross_printer_core::text::human_bytes(sent), axross_printer_core::text::human_bytes(total)));
+                            p.progress.push(format!(
+                                "sending {} of {}",
+                                axross_printer_core::text::human_bytes(sent),
+                                axross_printer_core::text::human_bytes(total)
+                            ));
                         }
                         Event::Sent { job_id } => p.progress.push(match job_id {
                             Some(id) => format!("accepted by the printer as job {id}"),
@@ -473,11 +492,16 @@ impl App {
                                     p.error = Some(e.to_string());
                                 }
                             }
-                            if let Some(req) = self.print.as_ref().map(|p| PrintReq { job, printer: printer.clone(), path: p.path.clone(), opts: p.opts.clone() }) {
-                                if matches!(e, Error::Trust(_)) {
-                                    if let Some(p) = self.print.as_mut() {
-                                        p.job = Some(job);
-                                    }
+                            if let Some(req) = self.print.as_ref().map(|p| PrintReq {
+                                job,
+                                printer: printer.clone(),
+                                path: p.path.clone(),
+                                opts: p.opts.clone(),
+                            }) {
+                                if matches!(e, Error::Trust(_))
+                                    && let Some(p) = self.print.as_mut()
+                                {
+                                    p.job = Some(job);
                                 }
                                 self.failure(e, Retry::Print(req), "print");
                             }
@@ -492,7 +516,8 @@ impl App {
                         Ok((page, total)) => {
                             p.total = total;
                             p.preview_error = None;
-                            let img = egui::ColorImage::from_rgb([page.width as usize, page.height as usize], &page.data);
+                            let img =
+                                egui::ColorImage::from_rgb([page.width as usize, page.height as usize], &page.data);
                             p.texture = Some(ctx.load_texture("preview", img, egui::TextureOptions::LINEAR));
                         }
                         Err(e) => {
@@ -611,7 +636,13 @@ impl App {
             p.need_preview = false;
         }
         let _ = id_now;
-        self.send(Req::Plan { id: new_id, path: path.clone(), printer: printer.clone(), caps: caps.clone(), opts: Box::new(opts.clone()) });
+        self.send(Req::Plan {
+            id: new_id,
+            path: path.clone(),
+            printer: printer.clone(),
+            caps: caps.clone(),
+            opts: Box::new(opts.clone()),
+        });
         if need {
             self.send(Req::Preview { id: new_id, path, printer: Some(printer), caps, opts: Box::new(opts), page });
         }
@@ -702,7 +733,8 @@ impl App {
                 return;
             };
             s.language = Some(l);
-            s.pjl = matches!(l, axross_printer_core::Language::Pclxl | axross_printer_core::Language::Pcl) || b.0.languages.iter().any(|(_, src)| *src == "pjl");
+            s.pjl = matches!(l, axross_printer_core::Language::Pclxl | axross_printer_core::Language::Pcl)
+                || b.0.languages.iter().any(|(_, src)| *src == "pjl");
         }
         s.allow_plain_ipp = a.allow_plain && s.parsed_uri().map(|u| u.scheme == Scheme::Ipp).unwrap_or(false);
         s.duplex = a.duplex;
@@ -714,7 +746,8 @@ impl App {
 }
 
 fn suggest_name(s: &str) -> String {
-    let n: String = s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '-' }).collect();
+    let n: String =
+        s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '-' }).collect();
     n.trim().chars().take(40).collect()
 }
 

@@ -4,8 +4,8 @@
 
 use crate::app::App;
 use crate::worker;
-use axross_printer_core::store::{SavedPrinter, Store};
 use axross_printer_core::Language;
+use axross_printer_core::store::{SavedPrinter, Store};
 use std::time::{Duration, Instant};
 
 pub struct Rig {
@@ -25,7 +25,12 @@ impl Rig {
     }
 
     pub fn save(&self, name: &str, uri: &str, f: impl FnOnce(&mut SavedPrinter)) {
-        let mut p = SavedPrinter { name: name.into(), uri: uri.into(), allow_plain_ipp: uri.starts_with("ipp://"), ..Default::default() };
+        let mut p = SavedPrinter {
+            name: name.into(),
+            uri: uri.into(),
+            allow_plain_ipp: uri.starts_with("ipp://"),
+            ..Default::default()
+        };
         f(&mut p);
         self.store().upsert(p).unwrap();
     }

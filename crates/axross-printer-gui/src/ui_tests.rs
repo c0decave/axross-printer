@@ -41,7 +41,8 @@ fn the_list_shows_status_supplies_and_transports() {
     let ctx = egui::Context::default();
     let mut h = harness(rig.app(&ctx));
     assert!(h.state().dark, "dark is the default");
-    assert!(pump(&mut h, 10, |a| a.row("Office laser").is_some_and(|r| r.info.is_some()) && a.row("Warehouse raw").is_some_and(|r| r.status().is_some())));
+    assert!(pump(&mut h, 10, |a| a.row("Office laser").is_some_and(|r| r.info.is_some())
+        && a.row("Warehouse raw").is_some_and(|r| r.status().is_some())));
     // the plain-ipp printer is marked, the raw one too
     assert!(h.get_all_by_label("IPP").count() >= 1);
     h.get_by_label("RAW");
@@ -83,14 +84,23 @@ fn print_dialog_end_to_end() {
     h.state_mut().print.as_mut().unwrap().path = path.clone();
     h.state_mut().print.as_mut().unwrap().dirty_at = Some(Instant::now() - Duration::from_secs(1));
     // the plan and the preview arrive
-    assert!(pump(&mut h, 20, |a| a.print.as_ref().is_some_and(|p| p.texture.is_some() && matches!(p.plan, Some(Ok(_))))));
+    assert!(pump(&mut h, 20, |a| a
+        .print
+        .as_ref()
+        .is_some_and(|p| p.texture.is_some() && matches!(p.plan, Some(Ok(_))))));
     let p = h.state().print.as_ref().unwrap();
     assert_eq!(p.total, 3);
-    assert!(p.plan.as_ref().unwrap().as_ref().unwrap().contains("application/pdf") || p.plan.as_ref().unwrap().as_ref().unwrap().contains("pdf"));
+    assert!(
+        p.plan.as_ref().unwrap().as_ref().unwrap().contains("application/pdf")
+            || p.plan.as_ref().unwrap().as_ref().unwrap().contains("pdf")
+    );
     h.get_by_label("1 / 3");
     // next page
     h.get_by_label(">").click();
-    assert!(pump(&mut h, 20, |a| a.print.as_ref().is_some_and(|p| p.page == 1 && p.texture.is_some() && !p.preview_busy)));
+    assert!(pump(&mut h, 20, |a| a
+        .print
+        .as_ref()
+        .is_some_and(|p| p.page == 1 && p.texture.is_some() && !p.preview_busy)));
     h.get_by_label("2 / 3");
     // options: two copies, long edge
     h.state_mut().print.as_mut().unwrap().copies_text = "2".into();
@@ -296,7 +306,9 @@ fn the_queue_shows_pending_jobs_and_cancels_them() {
     f.state.lock().unwrap().jobs[0].state = 3;
     h.state_mut().print = None;
     h.state_mut().refresh("laser");
-    assert!(pump(&mut h, 10, |a| a.row("laser").is_some_and(|r| r.jobs.iter().any(|j| j.state == axross_printer_core::JobState::Pending))));
+    assert!(pump(&mut h, 10, |a| a
+        .row("laser")
+        .is_some_and(|r| r.jobs.iter().any(|j| j.state == axross_printer_core::JobState::Pending))));
     assert!(h.get_all_by_label("q.pdf").count() >= 1);
     h.get_by_label_contains("pending");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel").click();

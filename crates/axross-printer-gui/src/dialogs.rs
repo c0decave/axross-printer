@@ -39,13 +39,19 @@ fn field(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
 
 fn is_printable(name: &str) -> bool {
     let l = name.to_lowercase();
-    [".pdf", ".png", ".jpg", ".jpeg", ".txt", ".ps", ".pcl", ".prn", ".pwg", ".urf", ".log", ".md"].iter().any(|e| l.ends_with(e))
+    [".pdf", ".png", ".jpg", ".jpeg", ".txt", ".ps", ".pcl", ".prn", ".pwg", ".urf", ".log", ".md"]
+        .iter()
+        .any(|e| l.ends_with(e))
 }
 
 impl App {
     pub fn dialogs(&mut self, ctx: &egui::Context) {
         // dropped files go to the print dialog
-        let dropped: Option<String> = ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| Some(f.path()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned())));
+        let dropped: Option<String> = ctx.input(|i| {
+            i.raw.dropped_files.iter().find_map(|f| {
+                Some(f.path()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned())
+            })
+        });
         if let Some(path) = dropped {
             if self.print.is_none() {
                 self.open_print(Some(path));
@@ -71,21 +77,24 @@ impl App {
     fn toast_ui(&mut self, ctx: &egui::Context) {
         let Some((ok, text, _)) = self.toast.clone() else { return };
         let p = if self.dark { theme::DARK } else { theme::LIGHT };
-        egui::Area::new(egui::Id::unique("toast")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -16.0)).order(egui::Order::Foreground).show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(if ok { p.ok_soft } else { p.bad_soft })
-                .stroke(Stroke::new(1.0, if ok { p.ok } else { p.bad }))
-                .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
-                .inner_margin(Margin::symmetric(14, 8))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&text).color(p.ink));
-                        if ui.small_button("x").clicked() {
-                            self.toast = None;
-                        }
+        egui::Area::new(egui::Id::unique("toast"))
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -16.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(if ok { p.ok_soft } else { p.bad_soft })
+                    .stroke(Stroke::new(1.0, if ok { p.ok } else { p.bad }))
+                    .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                    .inner_margin(Margin::symmetric(14, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&text).color(p.ink));
+                            if ui.small_button("x").clicked() {
+                                self.toast = None;
+                            }
+                        });
                     });
-                });
-        });
+            });
     }
 
     // ------------------------------------------------------------ print
@@ -110,120 +119,208 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(430.0, 560.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        egui::Grid::new("print-fields").num_columns(2).spacing([14.0, 9.0]).min_col_width(96.0).show(ui, |ui| {
-                            field(ui, "File", |ui| {
-                                ui.horizontal(|ui| {
-                                    let r = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.path).hint_text("path, or drop a file here").desired_width(250.0));
-                                    if r.changed() {
-                                        d.page = 0;
-                                        d.need_preview = true;
-                                        changed = true;
-                                    }
-                                    if ui.add_enabled(!busy, egui::Button::new("Browse")).clicked() {
-                                        browse_open = true;
-                                    }
-                                });
-                            });
-                            field(ui, "Printer", |ui| {
-                                egui::ComboBox::from_id_salt("pd-printer").selected_text(&d.printer).width(250.0).show_ui(ui, |ui| {
-                                    for n in &names {
-                                        if ui.selectable_value(&mut d.printer, n.clone(), n).changed() {
+                        egui::Grid::new("print-fields").num_columns(2).spacing([14.0, 9.0]).min_col_width(96.0).show(
+                            ui,
+                            |ui| {
+                                field(ui, "File", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let r = ui.add_enabled(
+                                            !busy,
+                                            egui::TextEdit::singleline(&mut d.path)
+                                                .hint_text("path, or drop a file here")
+                                                .desired_width(250.0),
+                                        );
+                                        if r.changed() {
+                                            d.page = 0;
                                             d.need_preview = true;
                                             changed = true;
                                         }
-                                    }
-                                });
-                            });
-                            field(ui, "Copies", |ui| {
-                                changed |= ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.copies_text).desired_width(60.0)).changed();
-                            });
-                            field(ui, "Two-sided", |ui| {
-                                ui.horizontal(|ui| {
-                                    for (v, l) in [(Duplex::Off, "off"), (Duplex::Long, "long edge"), (Duplex::Short, "short edge")] {
-                                        changed |= ui.add_enabled(!busy, egui::Button::selectable(d.opts.duplex == v, l)).clicked().then(|| d.opts.duplex = v).is_some();
-                                    }
-                                });
-                            });
-                            field(ui, "Paper", |ui| {
-                                let sel = if d.media.is_empty() { "printer default".to_string() } else { media_label(&d.media) };
-                                egui::ComboBox::from_id_salt("pd-media").selected_text(sel).width(250.0).show_ui(ui, |ui| {
-                                    if ui.selectable_value(&mut d.media, String::new(), "printer default").changed() {
-                                        d.need_preview = true;
-                                        changed = true;
-                                    }
-                                    let mut list: Vec<String> = caps.as_ref().map(|c| c.media.clone()).unwrap_or_default();
-                                    if list.is_empty() {
-                                        list = vec!["iso_a4_210x297mm".into(), "na_letter_8.5x11in".into(), "na_legal_8.5x14in".into(), "iso_a5_148x210mm".into()];
-                                    }
-                                    for m in list {
-                                        if ui.selectable_value(&mut d.media, m.clone(), media_label(&m)).changed() {
-                                            d.need_preview = true;
-                                            changed = true;
+                                        if ui.add_enabled(!busy, egui::Button::new("Browse")).clicked() {
+                                            browse_open = true;
                                         }
-                                    }
+                                    });
                                 });
-                            });
-                            field(ui, "Colour", |ui| {
-                                ui.horizontal(|ui| {
-                                    for (v, l) in [(Color::Auto, "auto"), (Color::Color, "colour"), (Color::Gray, "gray"), (Color::Mono, "black and white")] {
-                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.color == v, l)).clicked() {
-                                            d.opts.color = v;
-                                            changed = true;
+                                field(ui, "Printer", |ui| {
+                                    egui::ComboBox::from_id_salt("pd-printer")
+                                        .selected_text(&d.printer)
+                                        .width(250.0)
+                                        .show_ui(ui, |ui| {
+                                            for n in &names {
+                                                if ui.selectable_value(&mut d.printer, n.clone(), n).changed() {
+                                                    d.need_preview = true;
+                                                    changed = true;
+                                                }
+                                            }
+                                        });
+                                });
+                                field(ui, "Copies", |ui| {
+                                    changed |= ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::TextEdit::singleline(&mut d.copies_text).desired_width(60.0),
+                                        )
+                                        .changed();
+                                });
+                                field(ui, "Two-sided", |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (v, l) in [
+                                            (Duplex::Off, "off"),
+                                            (Duplex::Long, "long edge"),
+                                            (Duplex::Short, "short edge"),
+                                        ] {
+                                            changed |= ui
+                                                .add_enabled(!busy, egui::Button::selectable(d.opts.duplex == v, l))
+                                                .clicked()
+                                                .then(|| d.opts.duplex = v)
+                                                .is_some();
                                         }
-                                    }
+                                    });
                                 });
-                            });
-                            field(ui, "Quality", |ui| {
-                                ui.horizontal(|ui| {
-                                    for (v, l) in [(Quality::Draft, "draft"), (Quality::Normal, "normal"), (Quality::High, "high")] {
-                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.quality == v, l)).clicked() {
-                                            d.opts.quality = v;
-                                            changed = true;
+                                field(ui, "Paper", |ui| {
+                                    let sel = if d.media.is_empty() {
+                                        "printer default".to_string()
+                                    } else {
+                                        media_label(&d.media)
+                                    };
+                                    egui::ComboBox::from_id_salt("pd-media").selected_text(sel).width(250.0).show_ui(
+                                        ui,
+                                        |ui| {
+                                            if ui
+                                                .selectable_value(&mut d.media, String::new(), "printer default")
+                                                .changed()
+                                            {
+                                                d.need_preview = true;
+                                                changed = true;
+                                            }
+                                            let mut list: Vec<String> =
+                                                caps.as_ref().map(|c| c.media.clone()).unwrap_or_default();
+                                            if list.is_empty() {
+                                                list = vec![
+                                                    "iso_a4_210x297mm".into(),
+                                                    "na_letter_8.5x11in".into(),
+                                                    "na_legal_8.5x14in".into(),
+                                                    "iso_a5_148x210mm".into(),
+                                                ];
+                                            }
+                                            for m in list {
+                                                if ui
+                                                    .selectable_value(&mut d.media, m.clone(), media_label(&m))
+                                                    .changed()
+                                                {
+                                                    d.need_preview = true;
+                                                    changed = true;
+                                                }
+                                            }
+                                        },
+                                    );
+                                });
+                                field(ui, "Colour", |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (v, l) in [
+                                            (Color::Auto, "auto"),
+                                            (Color::Color, "colour"),
+                                            (Color::Gray, "gray"),
+                                            (Color::Mono, "black and white"),
+                                        ] {
+                                            if ui
+                                                .add_enabled(!busy, egui::Button::selectable(d.opts.color == v, l))
+                                                .clicked()
+                                            {
+                                                d.opts.color = v;
+                                                changed = true;
+                                            }
                                         }
-                                    }
+                                    });
                                 });
-                            });
-                            field(ui, "Pages", |ui| {
-                                changed |= ui.add_enabled(!busy, egui::TextEdit::singleline(&mut d.pages_text).hint_text("all  (like 1-3,7)").desired_width(160.0)).changed();
-                                if changed {
-                                    d.need_preview = d.need_preview || false;
-                                }
-                            });
-                            field(ui, "Scaling", |ui| {
-                                ui.horizontal(|ui| {
-                                    for (v, l) in [(Scaling::Fit, "fit"), (Scaling::Fill, "fill"), (Scaling::None, "actual size")] {
-                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.scaling == v, l)).clicked() {
-                                            d.opts.scaling = v;
-                                            d.need_preview = true;
-                                            changed = true;
+                                field(ui, "Quality", |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (v, l) in [
+                                            (Quality::Draft, "draft"),
+                                            (Quality::Normal, "normal"),
+                                            (Quality::High, "high"),
+                                        ] {
+                                            if ui
+                                                .add_enabled(!busy, egui::Button::selectable(d.opts.quality == v, l))
+                                                .clicked()
+                                            {
+                                                d.opts.quality = v;
+                                                changed = true;
+                                            }
                                         }
+                                    });
+                                });
+                                field(ui, "Pages", |ui| {
+                                    changed |= ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::TextEdit::singleline(&mut d.pages_text)
+                                                .hint_text("all  (like 1-3,7)")
+                                                .desired_width(160.0),
+                                        )
+                                        .changed();
+                                    if changed {
+                                        d.need_preview = d.need_preview || false;
                                     }
                                 });
-                            });
-                            field(ui, "Orientation", |ui| {
-                                ui.horizontal(|ui| {
-                                    for (v, l) in [(Orientation::Auto, "auto"), (Orientation::Portrait, "portrait"), (Orientation::Landscape, "landscape")] {
-                                        if ui.add_enabled(!busy, egui::Button::selectable(d.opts.orientation == v, l)).clicked() {
-                                            d.opts.orientation = v;
-                                            d.need_preview = true;
-                                            changed = true;
+                                field(ui, "Scaling", |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (v, l) in [
+                                            (Scaling::Fit, "fit"),
+                                            (Scaling::Fill, "fill"),
+                                            (Scaling::None, "actual size"),
+                                        ] {
+                                            if ui
+                                                .add_enabled(!busy, egui::Button::selectable(d.opts.scaling == v, l))
+                                                .clicked()
+                                            {
+                                                d.opts.scaling = v;
+                                                d.need_preview = true;
+                                                changed = true;
+                                            }
                                         }
-                                    }
+                                    });
                                 });
-                            });
-                        });
+                                field(ui, "Orientation", |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (v, l) in [
+                                            (Orientation::Auto, "auto"),
+                                            (Orientation::Portrait, "portrait"),
+                                            (Orientation::Landscape, "landscape"),
+                                        ] {
+                                            if ui
+                                                .add_enabled(
+                                                    !busy,
+                                                    egui::Button::selectable(d.opts.orientation == v, l),
+                                                )
+                                                .clicked()
+                                            {
+                                                d.opts.orientation = v;
+                                                d.need_preview = true;
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                                });
+                            },
+                        );
                         ui.add_space(10.0);
                         // what will be sent
-                        egui::Frame::new().fill(p.cool_soft).corner_radius(CornerRadius::same(theme::RADIUS_CONTROL)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(RichText::new("WHAT WILL BE SENT").small().color(p.cool).strong());
-                            match &d.plan {
-                                Some(Ok(t)) => ui.label(RichText::new(t).monospace().color(p.ink)),
-                                Some(Err(e)) => ui.label(RichText::new(e).color(p.bad)),
-                                None if d.path.trim().is_empty() => ui.label(RichText::new("choose a file").color(p.muted)),
-                                None => ui.label(RichText::new("working it out...").color(p.muted)),
-                            };
-                        });
+                        egui::Frame::new()
+                            .fill(p.cool_soft)
+                            .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                            .inner_margin(Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new("WHAT WILL BE SENT").small().color(p.cool).strong());
+                                match &d.plan {
+                                    Some(Ok(t)) => ui.label(RichText::new(t).monospace().color(p.ink)),
+                                    Some(Err(e)) => ui.label(RichText::new(e).color(p.bad)),
+                                    None if d.path.trim().is_empty() => {
+                                        ui.label(RichText::new("choose a file").color(p.muted))
+                                    }
+                                    None => ui.label(RichText::new("working it out...").color(p.muted)),
+                                };
+                            });
                         ui.add_space(8.0);
                         if let Some(f) = d.fraction {
                             ui.add(egui::ProgressBar::new(f).desired_height(10.0).fill(p.accent));
@@ -239,8 +336,14 @@ impl App {
                         }
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
-                            let can = !busy && !d.path.trim().is_empty() && d.done.is_none() && !matches!(d.plan, Some(Err(_)));
-                            let b = egui::Button::new(RichText::new(if busy { "Printing..." } else { "Print" }).color(p.accent_ink).strong()).fill(p.accent);
+                            let can = !busy
+                                && !d.path.trim().is_empty()
+                                && d.done.is_none()
+                                && !matches!(d.plan, Some(Err(_)));
+                            let b = egui::Button::new(
+                                RichText::new(if busy { "Printing..." } else { "Print" }).color(p.accent_ink).strong(),
+                            )
+                            .fill(p.accent);
                             if ui.add_enabled(can, b).clicked() {
                                 start = true;
                             }
@@ -266,7 +369,11 @@ impl App {
                                 if ui.add_enabled(d.page + 1 < d.total, egui::Button::new(">")).clicked() {
                                     page_delta = 1;
                                 }
-                                ui.label(RichText::new(format!("{} / {}", d.page + 1, d.total.max(1))).monospace().color(p.ink2));
+                                ui.label(
+                                    RichText::new(format!("{} / {}", d.page + 1, d.total.max(1)))
+                                        .monospace()
+                                        .color(p.ink2),
+                                );
                                 if ui.add_enabled(d.page > 0, egui::Button::new("<")).clicked() {
                                     page_delta = -1;
                                 }
@@ -280,16 +387,34 @@ impl App {
                             let s = (avail.x / sz.x).min(avail.y / sz.y).min(1.6);
                             let img = egui::Rect::from_center_size(rect.center(), sz * s);
                             ui.painter().rect_filled(img.expand(1.0), 0.0, p.rule2);
-                            ui.painter().image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                            ui.painter().image(
+                                t.id(),
+                                img,
+                                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
                         } else {
-                            let msg = d.preview_error.clone().unwrap_or_else(|| if d.path.trim().is_empty() { "No file chosen".into() } else { "...".into() });
-                            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(14.0), if d.preview_error.is_some() { p.bad } else { p.muted });
+                            let msg = d.preview_error.clone().unwrap_or_else(|| {
+                                if d.path.trim().is_empty() { "No file chosen".into() } else { "...".into() }
+                            });
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                msg,
+                                egui::FontId::proportional(14.0),
+                                if d.preview_error.is_some() { p.bad } else { p.muted },
+                            );
                         }
                     });
                 });
             });
         if browse_open {
-            let dir = std::path::Path::new(&d.path).parent().filter(|p| p.is_dir() && !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned()).or_else(|| std::env::var("HOME").ok()).unwrap_or_else(|| ".".into());
+            let dir = std::path::Path::new(&d.path)
+                .parent()
+                .filter(|p| p.is_dir() && !p.as_os_str().is_empty())
+                .map(|p| p.to_string_lossy().into_owned())
+                .or_else(|| std::env::var("HOME").ok())
+                .unwrap_or_else(|| ".".into());
             d.browse = Some(Browse { dir: dir.clone(), entries: None });
             let _ = self.w.tx.send(Req::ListDir(dir));
         }
@@ -319,42 +444,57 @@ impl App {
         let mut go: Option<String> = None;
         let mut pick: Option<String> = None;
         let mut close = false;
-        egui::Window::new("Choose a file").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).fixed_size(vec2(520.0, 420.0)).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Up").clicked() {
-                    go = std::path::Path::new(&b.dir).parent().map(|p| p.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).or_else(|| Some("/".into()));
-                }
-                ui.label(RichText::new(&b.dir).monospace().color(p.ink2));
-            });
-            ui.separator();
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| match &b.entries {
-                None => {
-                    ui.spinner();
-                }
-                Some(Err(e)) => {
-                    ui.label(RichText::new(e).color(p.bad));
-                }
-                Some(Ok(list)) => {
-                    for e in list {
-                        let ok = e.dir || is_printable(&e.name);
-                        let label = if e.dir { format!("{}/", e.name) } else { e.name.clone() };
-                        let r = ui.add_enabled(ok, egui::Button::selectable(false, RichText::new(label).color(if e.dir { p.cool } else { p.ink })));
-                        if r.clicked() {
-                            let full = std::path::Path::new(&b.dir).join(&e.name).to_string_lossy().into_owned();
-                            if e.dir {
-                                go = Some(full);
-                            } else {
-                                pick = Some(full);
+        egui::Window::new("Choose a file")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(520.0, 420.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Up").clicked() {
+                        go = std::path::Path::new(&b.dir)
+                            .parent()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| Some("/".into()));
+                    }
+                    ui.label(RichText::new(&b.dir).monospace().color(p.ink2));
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| match &b.entries {
+                    None => {
+                        ui.spinner();
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(p.bad));
+                    }
+                    Some(Ok(list)) => {
+                        for e in list {
+                            let ok = e.dir || is_printable(&e.name);
+                            let label = if e.dir { format!("{}/", e.name) } else { e.name.clone() };
+                            let r = ui.add_enabled(
+                                ok,
+                                egui::Button::selectable(
+                                    false,
+                                    RichText::new(label).color(if e.dir { p.cool } else { p.ink }),
+                                ),
+                            );
+                            if r.clicked() {
+                                let full = std::path::Path::new(&b.dir).join(&e.name).to_string_lossy().into_owned();
+                                if e.dir {
+                                    go = Some(full);
+                                } else {
+                                    pick = Some(full);
+                                }
                             }
                         }
                     }
+                });
+                ui.separator();
+                if ui.button("Cancel").clicked() {
+                    close = true;
                 }
             });
-            ui.separator();
-            if ui.button("Cancel").clicked() {
-                close = true;
-            }
-        });
         if let Some(dir) = go {
             b.dir = dir.clone();
             b.entries = None;

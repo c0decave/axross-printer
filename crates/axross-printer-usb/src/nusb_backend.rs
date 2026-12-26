@@ -15,15 +15,21 @@ pub fn list() -> Vec<UsbPrinter> {
     let Ok(devs) = nusb::list_devices().wait() else { return Vec::new() };
     let mut out = Vec::new();
     for d in devs.take(512) {
-        let Some(i) = d.interfaces().find(|i| i.class() == PRINTER_CLASS && i.subclass() == PRINTER_SUBCLASS && (i.protocol() == 1 || i.protocol() == 2)) else { continue };
+        let Some(i) = d.interfaces().find(|i| {
+            i.class() == PRINTER_CLASS && i.subclass() == PRINTER_SUBCLASS && (i.protocol() == 1 || i.protocol() == 2)
+        }) else {
+            continue;
+        };
         // the identity: from the Device ID when the device can be opened,
         // else from the string descriptors
         let (id, from_device) = match device_id(&d, i.interface_number()) {
             Some(id) => (id, true),
             None => {
-                let mut id = DeviceId::default();
-                id.mfg = d.manufacturer_string().unwrap_or("").to_string();
-                id.mdl = d.product_string().unwrap_or("").to_string();
+                let id = DeviceId {
+                    mfg: d.manufacturer_string().unwrap_or("").to_string(),
+                    mdl: d.product_string().unwrap_or("").to_string(),
+                    ..Default::default()
+                };
                 (id, false)
             }
         };
@@ -34,7 +40,13 @@ pub fn list() -> Vec<UsbPrinter> {
         out.push(UsbPrinter::from_id(
             &id,
             d.serial_number().unwrap_or(""),
-            Backend::Nusb { vid: d.vendor_id(), pid: d.product_id(), bus: d.bus_id().to_string(), addr: d.device_address(), interface: i.interface_number() },
+            Backend::Nusb {
+                vid: d.vendor_id(),
+                pid: d.product_id(),
+                bus: d.bus_id().to_string(),
+                addr: d.device_address(),
+                interface: i.interface_number(),
+            },
         ));
     }
     out
@@ -47,7 +59,14 @@ fn device_id(d: &nusb::DeviceInfo, interface: u8) -> Option<DeviceId> {
     let intf = dev.claim_interface(interface).wait().ok()?;
     let ans = intf
         .control_in(
-            ControlIn { control_type: ControlType::Class, recipient: Recipient::Interface, request: 0, value: 0, index: (interface as u16) << 8 | intf.get_alt_setting() as u16, length: 1024 },
+            ControlIn {
+                control_type: ControlType::Class,
+                recipient: Recipient::Interface,
+                request: 0,
+                value: 0,
+                index: (interface as u16) << 8 | intf.get_alt_setting() as u16,
+                length: 1024,
+            },
             Duration::from_secs(2),
         )
         .wait()
@@ -61,14 +80,24 @@ pub fn open_writer(vid: u16, pid: u16, bus: &str, addr: u8, interface: u8) -> Re
         .map_err(|e| Error::Unreachable(format!("USB: {e}")))?
         .find(|d| d.vendor_id() == vid && d.product_id() == pid && d.bus_id() == bus && d.device_address() == addr)
         .ok_or_else(|| Error::Unreachable("the USB printer is gone".into()))?;
-    let dev = info.open().wait().map_err(|e| Error::Unreachable(format!("cannot open the USB printer: {e} (permissions? see docs/USB.md)")))?;
+    let dev = info
+        .open()
+        .wait()
+        .map_err(|e| Error::Unreachable(format!("cannot open the USB printer: {e} (permissions? see docs/USB.md)")))?;
     let intf = dev
         .detach_and_claim_interface(interface)
         .wait()
         .map_err(|e| Error::Unreachable(format!("cannot claim the printer interface: {e}")))?;
     let ep = intf
         .descriptor()
-        .and_then(|d| d.endpoints().find(|e| e.transfer_type() == nusb::descriptors::TransferType::Bulk && e.direction() == nusb::transfer::Direction::Out).map(|e| e.address()))
+        .and_then(|d| {
+            d.endpoints()
+                .find(|e| {
+                    e.transfer_type() == nusb::descriptors::TransferType::Bulk
+                        && e.direction() == nusb::transfer::Direction::Out
+                })
+                .map(|e| e.address())
+        })
         .ok_or_else(|| Error::Unreachable("the printer interface has no bulk OUT endpoint".into()))?;
     let ep = intf.endpoint::<Bulk, Out>(ep).map_err(|e| Error::Unreachable(format!("bulk endpoint: {e}")))?;
     let w = ep.writer(64 * 1024).with_write_timeout(Duration::from_secs(30));
