@@ -3,7 +3,7 @@
 //! and write loops in short slices so a deadline or a cancel is honoured
 //! within a second even against a printer that accepts and then stalls.
 
-use axross_printer_core::{CancelToken, Deadline, Error, Result};
+use crate::{CancelToken, Deadline, Error, Result};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc;
@@ -97,7 +97,8 @@ impl TimedStream {
 
     fn check(&self) -> io::Result<()> {
         if self.cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+            // (not ErrorKind::Interrupted: write_all and read_exact retry on that)
+            return Err(io::Error::other(CancelledIo));
         }
         if self.deadline.expired() {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "time budget used up"));
@@ -131,11 +132,16 @@ impl Read for TimedStream {
 
 impl Write for TimedStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let start = std::time::Instant::now();
         loop {
             self.check()?;
             self.sock.set_write_timeout(Some(self.deadline.slice(Duration::from_millis(250))))?;
             match self.sock.write(buf) {
-                Err(e) if is_timeout(&e) => {}
+                Err(e) if is_timeout(&e) => {
+                    if self.idle.is_some_and(|i| start.elapsed() >= i) {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "the printer takes no more data"));
+                    }
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 r => return r,
             }
@@ -146,10 +152,28 @@ impl Write for TimedStream {
     }
 }
 
-/// io errors from a [`TimedStream`] back to ours (cancel is `Interrupted`).
+/// The marker inside the io error of a cancelled stream.
+#[derive(Debug)]
+pub struct CancelledIo;
+
+impl std::fmt::Display for CancelledIo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+
+impl std::error::Error for CancelledIo {}
+
+pub fn is_cancel(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|i| i.is::<CancelledIo>())
+}
+
+/// io errors from a [`TimedStream`] back to ours.
 pub fn map_io(e: io::Error, what: &str) -> Error {
+    if is_cancel(&e) {
+        return Error::Cancelled;
+    }
     match e.kind() {
-        io::ErrorKind::Interrupted => Error::Cancelled,
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Error::Timeout(what.to_string()),
         _ => Error::Unreachable(format!("{what}: {e}")),
     }

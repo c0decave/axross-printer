@@ -123,8 +123,8 @@ fn handle(mut s: TcpStream, st: Arc<Mutex<State>>) -> std::io::Result<()> {
             let text = String::from_utf8_lossy(&data[answered..]).to_string();
             for line in text.split('\n') {
                 let l = line.trim_end_matches('\r');
-                if let Some(rest) = l.strip_prefix("@PJL INFO ") {
-                    let key = rest.trim().to_string();
+                if let Some(i) = l.find("@PJL INFO ") {
+                    let key = l[i + 10..].trim().to_string();
                     let ans = st.lock().unwrap().pjl.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
                     if let Some(v) = ans {
                         s.write_all(format!("@PJL INFO {key}\r\n{v}\r\n\x0c").as_bytes())?;

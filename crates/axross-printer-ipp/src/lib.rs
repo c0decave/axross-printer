@@ -6,7 +6,7 @@ pub mod cert;
 pub mod client;
 pub mod codec;
 pub mod http;
-pub mod net;
+pub use axross_printer_core::net;
 #[cfg(test)]
 mod testcert;
 pub mod tls;

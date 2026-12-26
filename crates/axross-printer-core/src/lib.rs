@@ -9,6 +9,7 @@ pub mod cancel;
 pub mod error;
 pub mod job;
 pub mod lang;
+pub mod net;
 pub mod store;
 pub mod text;
 pub mod uri;
