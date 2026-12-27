@@ -90,8 +90,6 @@ pub struct IppClient {
     pub cancel: CancelToken,
     /// Time budget of one request (connect, send, answer).
     pub timeout: Duration,
-    /// Plain `ipp://` is used only when the printer's opt-in says so.
-    allow_plain: bool,
     request_id: AtomicU32,
     version: std::sync::Mutex<(u8, u8)>,
     /// What the printer said it did not take as asked (status 0x0001 and
@@ -143,7 +141,6 @@ impl IppClient {
             auth: None,
             cancel: CancelToken::new(),
             timeout: Duration::from_secs(15),
-            allow_plain,
             request_id: AtomicU32::new(1),
             notes: Default::default(),
             version: std::sync::Mutex::new((2, 0)),
