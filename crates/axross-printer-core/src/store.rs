@@ -98,6 +98,69 @@ impl Default for Settings {
     }
 }
 
+/// What the GUI's file browser remembers (`ui.toml`): bookmarks, the folders
+/// last visited, the filter and the sort. Paths only, never file contents.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct UiSettings {
+    #[serde(default)]
+    pub bookmarks: Vec<String>,
+    #[serde(default)]
+    pub recent: Vec<String>,
+    #[serde(default)]
+    pub last_dir: Option<String>,
+    /// Show only what can be printed (the toggle shows everything).
+    #[serde(default = "yes")]
+    pub printable_only: bool,
+    #[serde(default)]
+    pub show_hidden: bool,
+    /// `name`, `size`, `type` or `modified`.
+    #[serde(default = "default_sort")]
+    pub sort: String,
+    #[serde(default)]
+    pub sort_desc: bool,
+    /// Send a batch to an IPP printer all at once instead of one by one.
+    #[serde(default)]
+    pub send_all_at_once: bool,
+}
+
+fn default_sort() -> String {
+    "name".into()
+}
+
+impl Default for UiSettings {
+    fn default() -> UiSettings {
+        UiSettings {
+            bookmarks: Vec::new(),
+            recent: Vec::new(),
+            last_dir: None,
+            printable_only: true,
+            show_hidden: false,
+            sort: default_sort(),
+            sort_desc: false,
+            send_all_at_once: false,
+        }
+    }
+}
+
+impl UiSettings {
+    pub const MAX_BOOKMARKS: usize = 64;
+    pub const MAX_RECENT: usize = 15;
+
+    /// Cut to the limits (a hand-edited file may hold anything).
+    fn tidy(mut self) -> UiSettings {
+        let ok = |p: &String| !p.is_empty() && p.len() <= 4096 && !p.contains('\0');
+        self.bookmarks.retain(ok);
+        self.bookmarks.truncate(Self::MAX_BOOKMARKS);
+        self.recent.retain(ok);
+        self.recent.truncate(Self::MAX_RECENT);
+        self.last_dir = self.last_dir.filter(ok);
+        if !matches!(self.sort.as_str(), "name" | "size" | "type" | "modified") {
+            self.sort = default_sort();
+        }
+        self
+    }
+}
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -239,6 +302,25 @@ impl Store {
                 self.save(&c)?;
             }
             Ok(removed)
+        })
+    }
+
+    /// The browser's settings (defaults when there is no file yet).
+    pub fn load_ui(&self) -> Result<UiSettings> {
+        let t = self.read("ui.toml")?;
+        toml::from_str::<UiSettings>(&t).map(UiSettings::tidy).map_err(|e| Error::Local(format!("ui.toml: {e}")))
+    }
+
+    /// Read, change and write the browser's settings under the store's lock
+    /// (written to a temporary file and renamed, like every store file).
+    pub fn update_ui(&self, f: impl FnOnce(&mut UiSettings)) -> Result<()> {
+        self.locked(|| {
+            // a damaged file is replaced rather than blocking every save
+            let mut u = self.load_ui().unwrap_or_default();
+            f(&mut u);
+            let u = u.tidy();
+            let t = toml::to_string(&u).map_err(|e| Error::Local(format!("ui.toml: {e}")))?;
+            self.write("ui.toml", &t)
         })
     }
 
@@ -396,6 +478,38 @@ mod tests {
         assert!(s.load_settings().is_err());
         s.update_settings(|x| x.strict_scan = true).unwrap();
         assert!(s.load_settings().unwrap().strict_scan, "a damaged file is replaced, not a blocker");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ui_settings_round_trip_and_limits() {
+        let d = tmp("ui");
+        let s = Store::at(&d);
+        assert_eq!(s.load_ui().unwrap(), UiSettings::default());
+        s.update_ui(|u| {
+            u.bookmarks = vec!["/a".into(), "/b".into()];
+            u.last_dir = Some("/a".into());
+            u.sort = "size".into();
+            u.sort_desc = true;
+            u.printable_only = false;
+        })
+        .unwrap();
+        let u = s.load_ui().unwrap();
+        assert_eq!((u.bookmarks.len(), u.sort.as_str(), u.sort_desc, u.printable_only), (2, "size", true, false));
+        // a hand-edited file is cut to the limits and a bad sort name falls back
+        std::fs::write(
+            d.join("ui.toml"),
+            format!("sort = \"nonsense\"\nbookmarks = [{}]\n", (0..200).map(|i| format!("\"/p{i}\"")).collect::<Vec<_>>().join(",")),
+        )
+        .unwrap();
+        let u = s.load_ui().unwrap();
+        assert_eq!((u.bookmarks.len(), u.sort.as_str()), (UiSettings::MAX_BOOKMARKS, "name"));
+        // a damaged file does not block saving
+        std::fs::write(d.join("ui.toml"), "= not toml").unwrap();
+        assert!(s.load_ui().is_err());
+        s.update_ui(|u| u.show_hidden = true).unwrap();
+        assert!(s.load_ui().unwrap().show_hidden);
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".tmp")));
         let _ = std::fs::remove_dir_all(&d);
     }
 

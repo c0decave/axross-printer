@@ -19,5 +19,5 @@ pub use caps::{Capabilities, JobInfo, JobState, PrinterState, PrinterStatus, Sup
 pub use error::{Error, Result};
 pub use job::{Color, Duplex, JobOptions, Orientation, PageRanges, Quality, Scaling};
 pub use lang::Language;
-pub use store::{Config, SavedPrinter, Settings, Store};
+pub use store::{Config, SavedPrinter, Settings, Store, UiSettings};
 pub use uri::{PrinterUri, Scheme};
