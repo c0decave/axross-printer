@@ -3,3 +3,9 @@ crates/axross-printer-desktop/src/desktop_entry.rs -text
 *.der binary
 *.gz binary
 /scripts/kit/* -text
+# hashed in icons.lock: a CRLF checkout would change every hash
+/crates/axross-printer-gui/packaging/** -text
+*.svg -text
+*.png binary
+*.ico binary
+*.icns binary
