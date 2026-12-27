@@ -162,6 +162,7 @@ Excluded by licence (never linked, never shipped, not used as a test oracle in t
 
 Selection runs in the engine on `Capabilities` (from IPP attributes, mDNS TXT, SNMP, PJL/1284 Device ID, or the saved profile):
 
+0. **Send as it is** (`--as-is`, the GUI box, or the setting "when possible", off by default; the printer may override it): a fifth mode, `AsIs`, decided before everything below. No planner decision, no conversion, no PJL wrapper from the profile: the file's bytes go out unchanged with the sniffed format (IPP `document-format`, `application/octet-stream` if unknown). A format missing from `document-format-supported` is a warning and the job is sent anyway (Validate-Job is skipped, it would only refuse first). Rendering-only options (scaling, dpi, format, orientation and ranges where the printer cannot apply them) are ignored with a warning; pure IPP attributes still go; on raw/LPD/USB copies, duplex and paper are carried only by the opt-in `--pjl-wrap` envelope (UEL, `JOB`, `EOJ`, no `ENTER LANGUAGE`). The scanner runs as the scan settings say. "When possible" means only for files in a format the printer takes (IPP: listed; raw: the profile's language).
 1. **Input already in an accepted format and no transform needed** → passthrough (PDF, JPEG, PWG/URF/PCL/PS files after the security scan in 7.3).
 2. **IPP with `application/pdf`** and not on the quirks "bad PDF" list → PDF (convert images/text to PDF by wrapping).
 3. **`image/pwg-raster`** (IPP Everywhere baseline, well-defined) → rasterise, PWG Raster.

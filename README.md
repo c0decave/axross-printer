@@ -23,7 +23,8 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 7. **Discovery**: mDNS/DNS-SD, an opt-in subnet probe, USB printers.
 8. **Careful by construction**: PJL is a typed builder (no file system or settings commands); ready-made PS/PCL files (and PDFs sent as they are) are scanned, and the scan is a heuristic guard, not a sandbox: named printer-control operations (PJL file system, `setsystemparams`, the printer's disk) and PostScript that builds code while it runs are a **warning** with the reasons, and the file is sent: nothing is blocked by default. The warning can be switched off in the settings (then nothing is scanned), and an opt-in strict mode (`--strict-scan`, a setting) restores the refusals ([docs/SCANNER.md](docs/SCANNER.md)).
 9. **Never freezes**: every socket, USB handle and render runs on a worker with a time budget and a cancel; tested against printers that accept and then stall.
-10. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
+10. **Send it as it is when you want**: `--as-is` (or the box, or a setting) sends the file's bytes unchanged, no rendering, no conversion, no wrapper; options that need rendering are ignored with a warning.
+11. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
 
 ### Sending a ready-made `.ps`, `.pcl` or `.prn` file
 
@@ -42,6 +43,7 @@ axross-printer add labels socket://10.0.0.7 --language pclxl  # raw 9100: say wh
 axross-printer status -P office               # state, supplies, page count
 axross-printer print report.pdf -P office -n 2 --duplex long --pages 1-3
 axross-printer print photo.jpg -P office --media letter --scale fill
+axross-printer print job.ps -P labels --as-is                 # the file's bytes, nothing rendered or converted
 axross-printer print report.pdf -P labels --dry-run           # what would be sent, nothing sent
 axross-printer jobs -P office                 # the printer's queue;  cancel -P office 12
 axross-printer gui                            # the window (from a terminal it goes to the background; -F keeps it)

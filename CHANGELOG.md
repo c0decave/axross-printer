@@ -4,6 +4,10 @@ axross-printer prints directly to network and USB printers.
 
 ## Unreleased (0.1.0)
 
+### Send as it is
+- **`print --as-is`** (alias `--raw-file`): the file's bytes go out unchanged, nothing rendered, converted or wrapped, whatever the format. IPP announces the sniffed format (or `application/octet-stream`); a format the printer does not list is a warning and is sent anyway. Raw 9100 and USB: the bytes only, even when the profile says PJL; `--pjl-wrap` adds only the UEL / `@PJL JOB` / `EOJ` envelope with copies, duplex and paper. LPD: the binary data file as before. Options that need rendering (scaling, dpi, format, orientation, ranges on raw printers) are ignored with a warning; IPP job attributes still go.
+- **Setting and per printer**: "Always send files as they are when possible" (`as_is` in `settings.toml`, off by default, only for formats the printer takes) and a printer's own choice (`as_is` in `printers.toml`; `add --as-is|--render`; a box on the printer's page in the GUI). `--render` turns it off for one run. GUI print dialog: "Send file as it is (no conversion)" with the plan line ("send the file as it is: application/pdf over IPP").
+
 ### Scanner policy: warn, never block (by default)
 - **The scanner no longer blocks anything by default.** Both classes (printer control, code that cannot be checked) are a warning with the reasons and the file is sent. CLI: `warning:` lines on stderr, the count in the output (`scan_warnings` in `--json`), exit 0 if the job went through. GUI: a banner with a "details" link in the print dialog (and in the row of each file of a batch), never a dialog that stops a job.
 - **Settings** (`settings.toml`, also in the GUI's new Settings window): `scan_warnings` (default on; off: nothing is scanned, nothing is shown) and `strict_scan` (opt-in, default off): the old behaviour, control refused and dynamic code only after the per-job agreement. CLI flags override the file for one run: `--no-scan-warnings`, `--strict-scan`; `--allow-printer-control` and `--allow-dynamic-ps` are accepted everywhere and mean something only in strict mode. The per-job dialog exists only in strict mode.
