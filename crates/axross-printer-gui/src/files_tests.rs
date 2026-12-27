@@ -23,12 +23,16 @@ use std::time::{Duration, Instant};
 struct StallFs {
     stalled: Mutex<Vec<PathBuf>>,
     open: Arc<(Mutex<bool>, Condvar)>,
+    patience: Duration,
 }
 
 impl StallFs {
     fn new(stalled: Vec<PathBuf>) -> (Arc<StallFs>, Arc<(Mutex<bool>, Condvar)>) {
         let open = Arc::new((Mutex::new(false), Condvar::new()));
-        (Arc::new(StallFs { stalled: Mutex::new(stalled), open: open.clone() }), open)
+        (
+            Arc::new(StallFs { stalled: Mutex::new(stalled), open: open.clone(), patience: Duration::from_secs(60) }),
+            open,
+        )
     }
 }
 
@@ -38,6 +42,10 @@ fn release(open: &Arc<(Mutex<bool>, Condvar)>) {
 }
 
 impl Fs for StallFs {
+    fn patience(&self) -> Duration {
+        self.patience
+    }
+
     fn list(&self, dir: &Path) -> std::io::Result<Vec<crate::fsops::FileEntry>> {
         if self.stalled.lock().unwrap().iter().any(|s| s == dir) {
             let (m, c) = &*self.open;
@@ -275,6 +283,112 @@ fn a_stalled_folder_is_reading_not_frozen_and_going_elsewhere_works() {
     }
     assert!(pump(&mut h2, 10, |a| a.files.list_err.as_deref().is_some_and(|e| e.contains("too many requests"))));
     release(&gate2);
+}
+
+/// A folder that holds `n` made-up entries (nothing on disk).
+struct HugeFs(usize);
+
+impl Fs for HugeFs {
+    fn list(&self, dir: &Path) -> std::io::Result<Vec<crate::fsops::FileEntry>> {
+        Ok((0..self.0)
+            .map(|i| {
+                let name = format!("f{i:06}.txt");
+                crate::fsops::FileEntry {
+                    path: dir.join(&name),
+                    kind: crate::fsops::kind_of(&name, false),
+                    name,
+                    is_dir: false,
+                    is_link: false,
+                    size: i as u64,
+                    modified: None,
+                    hidden: false,
+                }
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn a_folder_over_the_entry_cap_says_that_it_is_cut_and_is_sorted_by_the_worker() {
+    let rig = Rig::new("fb-cap");
+    let dir = rig.dir.join("cap");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app_with_fs(&ctx, Arc::new(HugeFs(crate::fsops::MAX_ENTRIES))));
+    open(&mut h, &dir);
+    assert!(pump(&mut h, 60, |a| a.files.loading.is_none() && !a.files.list.is_empty()));
+    assert!(h.state().files.list_truncated);
+    assert!(
+        pump(&mut h, 5, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("more than 100000 entries"))),
+        "{:?}",
+        h.state().toast
+    );
+    // the worker sorted the listing: filtering the view does not sort again (and stays quick)
+    assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Name, false)));
+    let t = Instant::now();
+    h.state_mut().files.filter = "f0999".into();
+    h.state_mut().files.rebuild_view();
+    assert_eq!(h.state().files.rows().len(), 100);
+    assert!(t.elapsed() < Duration::from_millis(300), "{:?}", t.elapsed());
+    assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Name, false)));
+    // a new order sorts once
+    h.state_mut().files.filter.clear();
+    h.state_mut().files.set_sort(crate::fsops::SortKey::Size);
+    assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Size, false)));
+    assert!(h.state().files.rows().windows(2).all(|w| w[0].size <= w[1].size));
+}
+
+#[test]
+fn places_of_requests_that_never_come_back_are_given_up_and_every_request_takes_one() {
+    let rig = Rig::new("fb-patience");
+    let dir = rig.dir.join("hung");
+    std::fs::create_dir_all(&dir).unwrap();
+    let open = Arc::new((Mutex::new(false), Condvar::new()));
+    let fs = Arc::new(StallFs {
+        stalled: Mutex::new(vec![dir.clone()]),
+        open: open.clone(),
+        patience: Duration::from_millis(400),
+    });
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app_with_fs(&ctx, fs));
+    h.state_mut().tab = Tab::Files;
+    h.step();
+    h.state_mut().files.cwd = dir.clone();
+    for _ in 0..16 {
+        h.state_mut().files.reload();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(pump(&mut h, 10, |a| a.files.list_err.as_deref().is_some_and(|e| e.contains("too many requests"))));
+    // the other kinds of request do not pile up threads on a hung mount either
+    h.state_mut().files.send(crate::browser::BReq::NewFolder { parent: dir.clone(), name: "x".into() });
+    assert!(pump(&mut h, 10, |a| a
+        .files
+        .notice
+        .as_ref()
+        .is_some_and(|n| n.1.iter().any(|l| l.contains("too many requests")))));
+    // after the patience the stuck places are free again: a fresh listing is accepted (it hangs, but it was taken)
+    std::thread::sleep(Duration::from_millis(600));
+    h.state_mut().files.reload();
+    h.step();
+    std::thread::sleep(Duration::from_millis(150));
+    h.step();
+    assert!(
+        !h.state().files.list_err.as_deref().is_some_and(|e| e.contains("too many requests")),
+        "the browser stayed switched off: {:?}",
+        h.state().files.list_err
+    );
+    assert!(h.state().files.loading.is_some());
+    *open.0.lock().unwrap() = true;
+    open.1.notify_all();
+}
+
+#[test]
+fn the_file_manager_is_given_an_absolute_path_never_an_option() {
+    for name in ["-x", "--help", "-", "rel/dir"] {
+        let t = crate::browser::reveal_target(Path::new(name));
+        assert!(t.is_absolute() && !t.to_string_lossy().starts_with('-'), "{name}: {t:?}");
+    }
+    assert_eq!(crate::browser::reveal_target(Path::new("/a/b")), PathBuf::from("/a/b"));
 }
 
 #[test]

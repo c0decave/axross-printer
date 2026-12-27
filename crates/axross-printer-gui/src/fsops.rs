@@ -139,6 +139,13 @@ pub trait Fs: Send + Sync {
     /// The entries of a folder (at most [`MAX_ENTRIES`]); unreadable single
     /// entries are left out.
     fn list(&self, dir: &Path) -> io::Result<Vec<FileEntry>>;
+
+    /// How long a request may hold one of the browser's places while it waits for this file
+    /// system: past that it is given up on (its thread ends when the system call does) and
+    /// the place is free again.
+    fn patience(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(60)
+    }
 }
 
 pub const MAX_ENTRIES: usize = 100_000;

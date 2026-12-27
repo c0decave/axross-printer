@@ -103,6 +103,12 @@ pub struct Files {
     /// A listing is on its way (and since when).
     pub loading: Option<Instant>,
     pub list: Vec<FileEntry>,
+    /// The order `list` is in (the worker sorted it): the view is not sorted again when it is the one wanted.
+    pub list_order: Option<(SortKey, bool)>,
+    /// The order asked for with the listing now being read.
+    pub pending_sort: (SortKey, bool),
+    /// The folder held more entries than [`fsops::MAX_ENTRIES`]: only the first ones are shown.
+    pub list_truncated: bool,
     pub list_err: Option<String>,
     /// The listing, filtered and sorted.
     pub view: Vec<FileEntry>,
@@ -157,6 +163,9 @@ impl Files {
             list: Vec::new(),
             list_err: None,
             view: Vec::new(),
+            list_order: None,
+            pending_sort: (SortKey::Name, false),
+            list_truncated: false,
             filter: String::new(),
             printable_only: true,
             show_hidden: false,
@@ -244,7 +253,9 @@ impl Files {
         self.seq += 1;
         self.loading = Some(Instant::now());
         self.list_err = None;
-        self.send(BReq::List { seq: self.seq, dir: self.cwd.clone() });
+        // (the worker sorts: the window keeps the order it asked for)
+        self.pending_sort = (self.sort, self.sort_desc);
+        self.send(BReq::List { seq: self.seq, dir: self.cwd.clone(), sort: self.sort, desc: self.sort_desc });
     }
 
     pub fn up(&mut self) {
@@ -303,7 +314,22 @@ impl Files {
             })
             .cloned()
             .collect();
-        fsops::sort_entries(&mut v, self.sort, self.sort_desc);
+        // the listing came sorted by the worker (and filtering keeps the order): only a new
+        // sort order has to sort, once, and then the list itself is in that order
+        if self.list_order != Some((self.sort, self.sort_desc)) {
+            fsops::sort_entries(&mut self.list, self.sort, self.sort_desc);
+            self.list_order = Some((self.sort, self.sort_desc));
+            v = self
+                .list
+                .iter()
+                .filter(|e| {
+                    (self.show_hidden || !e.hidden)
+                        && (e.is_dir || !self.printable_only || e.kind.printable())
+                        && (m.is_empty() || m.is_match(&e.name))
+                })
+                .cloned()
+                .collect();
+        }
         self.view = v;
     }
 
@@ -665,11 +691,23 @@ impl App {
                 self.files.loading = None;
                 match result {
                     Ok(list) => {
+                        self.files.list_truncated = list.len() >= fsops::MAX_ENTRIES;
                         self.files.list = list;
+                        self.files.list_order = Some(self.files.pending_sort);
                         self.files.list_err = None;
+                        if self.files.list_truncated {
+                            self.say(
+                                false,
+                                format!(
+                                    "this folder has more than {} entries: only the first ones are shown",
+                                    fsops::MAX_ENTRIES
+                                ),
+                            );
+                        }
                     }
                     Err(e) => {
                         self.files.list.clear();
+                        self.files.list_truncated = false;
                         self.files.list_err = Some(e);
                     }
                 }

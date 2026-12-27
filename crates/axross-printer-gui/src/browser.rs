@@ -30,6 +30,10 @@ pub enum BReq {
     List {
         seq: u64,
         dir: PathBuf,
+        /// The order the answer is sorted in (on the worker: a folder of 100,000 entries
+        /// is not sorted on the window's thread).
+        sort: fsops::SortKey,
+        desc: bool,
     },
     Search {
         seq: u64,
@@ -163,27 +167,57 @@ struct Shared {
     fs: Arc<dyn Fs>,
     store_dir: PathBuf,
     blocked: AtomicUsize,
+    /// The live places and when they were taken (a place whose request does not
+    /// come back is given up after the file system's patience).
+    slots: Mutex<Vec<(std::time::Instant, Arc<AtomicBool>)>>,
     /// The token of the preview that is rendering (a newer one cancels it).
     preview: Mutex<Option<axross_printer_core::CancelToken>>,
     answers: Mutex<HashMap<u64, Sender<Option<Answer>>>>,
 }
 
-/// Counts a request as waiting on the file system while it lives.
-struct Slot(Arc<Shared>);
+/// Counts a request as waiting on the file system while it lives. A request that
+/// does not come back within the file system's patience (a hung mount: its thread
+/// cannot be stopped) is given up: its place is free again, so a few stuck folders
+/// never switch the browser off for the rest of the session. (The thread itself
+/// ends when the system call does.)
+struct Slot {
+    sh: Arc<Shared>,
+    done: Arc<AtomicBool>,
+}
 
 impl Slot {
     fn take(s: &Arc<Shared>) -> Option<Slot> {
+        let patience = s.fs.patience();
+        {
+            let mut live = s.slots.lock().unwrap_or_else(|e| e.into_inner());
+            live.retain(|(t, f)| {
+                if f.load(Ordering::SeqCst) {
+                    return false;
+                }
+                if t.elapsed() > patience {
+                    if !f.swap(true, Ordering::SeqCst) {
+                        s.blocked.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    return false;
+                }
+                true
+            });
+        }
         if s.blocked.fetch_add(1, Ordering::SeqCst) >= MAX_BLOCKED {
             s.blocked.fetch_sub(1, Ordering::SeqCst);
             return None;
         }
-        Some(Slot(s.clone()))
+        let done = Arc::new(AtomicBool::new(false));
+        s.slots.lock().unwrap_or_else(|e| e.into_inner()).push((std::time::Instant::now(), done.clone()));
+        Some(Slot { sh: s.clone(), done })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.blocked.fetch_sub(1, Ordering::SeqCst);
+        if !self.done.swap(true, Ordering::SeqCst) {
+            self.sh.blocked.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -199,6 +233,7 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
         fs,
         store_dir,
         blocked: AtomicUsize::new(0),
+        slots: Mutex::new(Vec::new()),
         preview: Mutex::new(None),
         answers: Mutex::new(HashMap::new()),
     });
@@ -229,7 +264,7 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
                 };
                 // the window waits for an answer to these: give one if the thread does not start
                 let fail: Option<BRes> = match &req {
-                    BReq::List { seq, dir } => {
+                    BReq::List { seq, dir, .. } => {
                         Some(BRes::Listed { seq: *seq, dir: dir.clone(), result: Err(NO_THREAD.into()) })
                     }
                     BReq::Search { seq, .. } => Some(BRes::SearchDone { seq: *seq, stats: SearchStats::default() }),
@@ -262,11 +297,14 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
 
 fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
     match req {
-        BReq::List { seq, dir } => {
+        BReq::List { seq, dir, sort, desc } => {
             let Some(_slot) = Slot::take(sh) else {
                 return send(BRes::Listed { seq, dir, result: Err(TOO_MANY.into()) });
             };
-            let result = sh.fs.list(&dir).map_err(|e| format!("{}: {}", dir.display(), e));
+            let result = sh.fs.list(&dir).map_err(|e| format!("{}: {}", dir.display(), e)).map(|mut v| {
+                fsops::sort_entries(&mut v, sort, desc);
+                v
+            });
             send(BRes::Listed { seq, dir, result });
         }
         BReq::Search { seq, root, query, case_sensitive, limits, cancel } => {
@@ -282,6 +320,10 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             send(BRes::SearchDone { seq, stats });
         }
         BReq::Op { id, kind, srcs, dest, cancel } => {
+            let Some(_slot) = Slot::take(sh) else {
+                let report = OpReport { errors: vec![(PathBuf::new(), TOO_MANY.into())], ..Default::default() };
+                return send(BRes::OpDone { id, kind, report });
+            };
             let (atx, arx) = channel::<Option<Answer>>();
             sh.answers.lock().unwrap_or_else(|e| e.into_inner()).insert(id, atx);
             let report = {
@@ -316,15 +358,25 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             send(BRes::OpDone { id, kind, report });
         }
         BReq::Answer { .. } => {}
-        BReq::NewFolder { parent, name } => send(BRes::Folder(fsops::new_folder(&parent, &name))),
-        BReq::Rename { path, name, choice } => match fsops::rename_checked(&path, &name, choice) {
-            Err(fsops::RenameError::Exists(_)) if choice != Some(fsops::Choice::Skip) => {
-                send(BRes::RenameTaken { path, name })
+        BReq::NewFolder { parent, name } => {
+            let Some(_slot) = Slot::take(sh) else { return send(BRes::Folder(Err(TOO_MANY.into()))) };
+            send(BRes::Folder(fsops::new_folder(&parent, &name)))
+        }
+        BReq::Rename { path, name, choice } => {
+            let Some(_slot) = Slot::take(sh) else {
+                return send(BRes::Renamed { from: path, result: Err(TOO_MANY.into()) });
+            };
+            match fsops::rename_checked(&path, &name, choice) {
+                Err(fsops::RenameError::Exists(_)) if choice != Some(fsops::Choice::Skip) => {
+                    send(BRes::RenameTaken { path, name })
+                }
+                Err(fsops::RenameError::Exists(_)) => {
+                    send(BRes::Renamed { from: path, result: Err("cancelled".into()) })
+                }
+                Err(e) => send(BRes::Renamed { from: path, result: Err(e.to_string()) }),
+                Ok(p) => send(BRes::Renamed { from: path, result: Ok(p) }),
             }
-            Err(fsops::RenameError::Exists(_)) => send(BRes::Renamed { from: path, result: Err("cancelled".into()) }),
-            Err(e) => send(BRes::Renamed { from: path, result: Err(e.to_string()) }),
-            Ok(p) => send(BRes::Renamed { from: path, result: Ok(p) }),
-        },
+        }
         BReq::Preview { id, path } => {
             let Some(_slot) = Slot::take(sh) else {
                 return send(BRes::Preview { id, result: Err(TOO_MANY.into()) });
@@ -354,7 +406,10 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             let Some(_slot) = Slot::take(sh) else { return };
             send(BRes::Places(places()));
         }
-        BReq::Reveal(dir) => reveal(&dir, send),
+        BReq::Reveal(dir) => {
+            let Some(_slot) = Slot::take(sh) else { return send(BRes::Note(TOO_MANY.into())) };
+            reveal(&dir, send)
+        }
         BReq::LoadSettings => {
             send(BRes::Settings(Store::at(&sh.store_dir).load_ui().map_err(|e| e.to_string())));
         }
@@ -522,7 +577,7 @@ pub static REVEALED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 fn reveal(dir: &Path, _send: &dyn Fn(BRes)) {
-    REVEALED.lock().unwrap_or_else(|e| e.into_inner()).push(dir.to_path_buf());
+    REVEALED.lock().unwrap_or_else(|e| e.into_inner()).push(reveal_target(dir));
 }
 
 #[cfg(not(test))]
@@ -530,16 +585,32 @@ fn reveal(dir: &Path, send: &dyn Fn(BRes)) {
     reveal_now(dir, send);
 }
 
+/// What the file manager is given: always an absolute path, so a folder whose name starts with
+/// `-` can never be read as an option (`xdg-open -x` is not `xdg-open ./-x`).
+pub(crate) fn reveal_target(dir: &Path) -> PathBuf {
+    if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        match std::env::current_dir() {
+            Ok(c) => c.join(dir),
+            Err(_) => Path::new(".").join(dir),
+        }
+    }
+}
+
 #[cfg(not(test))]
 fn reveal_now(dir: &Path, send: &dyn Fn(BRes)) {
+    let target = reveal_target(dir);
     #[cfg(target_os = "macos")]
-    let (prog, args): (&str, Vec<&std::ffi::OsStr>) = ("open", vec![dir.as_os_str()]);
+    let prog = "open";
     #[cfg(windows)]
-    let (prog, args): (&str, Vec<&std::ffi::OsStr>) = ("explorer.exe", vec![dir.as_os_str()]);
+    let prog = "explorer.exe";
     #[cfg(not(any(target_os = "macos", windows)))]
-    let (prog, args): (&str, Vec<&std::ffi::OsStr>) = ("xdg-open", vec![dir.as_os_str()]);
+    let prog = "xdg-open";
+    // the child gets no credentials from this program's environment
     match std::process::Command::new(prog)
-        .args(args)
+        .arg(&target)
+        .env_remove("AXROSS_PRINTER_PASSWORD")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
