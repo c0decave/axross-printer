@@ -151,15 +151,25 @@ fn under_systemd() -> bool {
     false
 }
 
-/// Where a detached window writes what it says:
-/// `$XDG_STATE_HOME/axross-printer/detached.log` (else
-/// `~/.local/state/...`). Never in a shared temporary directory (another user
-/// could plant a link there): without a home the window stays in the
+/// Where a detached window writes what it says: in `AXROSS_PRINTER_STATE_DIR` when that is
+/// set (the one variable that moves every log folder, on every OS); else
+/// `$XDG_STATE_HOME/axross-printer/detached.log` (else `~/.local/state/...`); on Windows
+/// `%LOCALAPPDATA%\axross-printer\detached.log`. Never in a shared temporary directory
+/// (another user could plant a link there): without any of these the window stays in the
 /// foreground.
 pub fn log_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".local/state"))
-    })?;
+    log_path_in(&|k| std::env::var_os(k))
+}
+
+/// [`log_path`] over a given environment (the tests pass their own).
+pub(crate) fn log_path_in(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let get = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = get("AXROSS_PRINTER_STATE_DIR") {
+        return Some(d.join("detached.log"));
+    }
+    let base = get("XDG_STATE_HOME")
+        .or_else(|| get("HOME").map(|h| h.join(".local/state")))
+        .or_else(|| if cfg!(windows) { get("LOCALAPPDATA") } else { None })?;
     Some(base.join("axross-printer").join("detached.log"))
 }
 
@@ -352,8 +362,33 @@ mod tests {
 
     #[test]
     fn the_log_is_in_the_state_folder() {
-        let p = log_path().unwrap();
-        assert!(p.ends_with("axross-printer/detached.log"), "{}", p.display());
-        assert!(!p.starts_with(std::env::temp_dir()) || std::env::var_os("HOME").is_some_and(|h| p.starts_with(h)));
+        // a fake environment: the test depends on nothing of the machine it runs on (TMPDIR,
+        // HOME and XDG_STATE_HOME may be anywhere, nested in each other or not set)
+        let env = |pairs: Vec<(&'static str, &'static str)>| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(v))
+        };
+        let xdg = log_path_in(&env(vec![("XDG_STATE_HOME", "/s/state"), ("HOME", "/h"), ("TMPDIR", "/s")])).unwrap();
+        assert_eq!(xdg, PathBuf::from("/s/state/axross-printer/detached.log"));
+        let home = log_path_in(&env(vec![("HOME", "/h")])).unwrap();
+        assert_eq!(home, PathBuf::from("/h/.local/state/axross-printer/detached.log"));
+        // the one variable that moves the log folder wins, whatever else is set
+        let moved =
+            log_path_in(&env(vec![("AXROSS_PRINTER_STATE_DIR", "/m/st"), ("XDG_STATE_HOME", "/x"), ("HOME", "/h")]))
+                .unwrap();
+        assert_eq!(moved, PathBuf::from("/m/st/detached.log"));
+        // empty values count as not set; nothing set: no log (the window stays in the foreground)
+        assert!(
+            log_path_in(&env(vec![("XDG_STATE_HOME", ""), ("HOME", ""), ("AXROSS_PRINTER_STATE_DIR", "")])).is_none()
+        );
+        assert!(log_path_in(&env(vec![])).is_none());
+        // never in the shared temporary directory unless that is where the user's state really is
+        let tmp = std::env::temp_dir();
+        let p = log_path_in(&env(vec![("HOME", "/home/u")])).unwrap();
+        assert!(!p.starts_with(&tmp) || tmp.starts_with("/home/u"));
+        #[cfg(windows)]
+        assert_eq!(
+            log_path_in(&env(vec![("LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local")])).unwrap(),
+            PathBuf::from("C:\\Users\\u\\AppData\\Local").join("axross-printer").join("detached.log")
+        );
     }
 }

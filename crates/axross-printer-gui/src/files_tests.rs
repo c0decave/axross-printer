@@ -741,6 +741,61 @@ fn all_at_once_is_for_ipp_only_and_raw_printers_stay_sequential() {
 }
 
 #[test]
+fn all_at_once_sends_at_most_the_configured_number_of_files_together() {
+    let rig = Rig::new("queue-cap");
+    let ctx = egui::Context::default();
+    let (mut h, f) = with_laser(&rig, &ctx);
+    let files: Vec<PathBuf> = (0..7).map(|i| PathBuf::from(rig.file(&format!("c{i}.pdf"), &sample_pdf(1)))).collect();
+    f.set_mode(axross_printer_testkit::fakeipp::Mode::Stall);
+    // the default cap is 3
+    assert_eq!(h.state().settings.parallel_cap(), 3);
+    h.state_mut().print_paths(files.clone(), Some("laser".into()));
+    h.state_mut().print.as_mut().unwrap().parallel = true;
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    assert!(pump(&mut h, 10, |a| a.queue.iter().filter(|i| i.state.active()).count() == 3));
+    std::thread::sleep(Duration::from_millis(300));
+    h.step();
+    assert_eq!(h.state().queue.iter().filter(|i| i.state.active()).count(), 3, "never more than the cap");
+    assert_eq!(h.state().queue.iter().filter(|i| i.state == ItemState::Waiting).count(), 4);
+    h.state_mut().queue_cancel_all();
+    assert!(pump(&mut h, 30, |a| a.queue.iter().all(|i| i.state.finished())));
+    h.state_mut().queue_clear_finished();
+    // a configured cap of 2 (and a nonsense value is kept in range)
+    h.state_mut().settings.parallel_jobs = 2;
+    h.state_mut().print_paths(files, Some("laser".into()));
+    h.state_mut().print.as_mut().unwrap().parallel = true;
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    assert!(pump(&mut h, 10, |a| a.queue.iter().filter(|i| i.state.active()).count() == 2));
+    std::thread::sleep(Duration::from_millis(300));
+    h.step();
+    assert_eq!(h.state().queue.iter().filter(|i| i.state.active()).count(), 2);
+    h.state_mut().queue_cancel_all();
+    assert!(pump(&mut h, 30, |a| a.queue.iter().all(|i| i.state.finished())));
+    let mut s = axross_printer_core::Settings::default();
+    s.parallel_jobs = 0;
+    assert_eq!(s.parallel_cap(), 1);
+    s.parallel_jobs = 200;
+    assert_eq!(s.parallel_cap(), 8);
+}
+
+#[test]
+fn a_worker_thread_that_cannot_start_answers_instead_of_leaving_the_row_scanning() {
+    let rig = Rig::new("queue-nospawn");
+    let ctx = egui::Context::default();
+    let (mut h, _f) = with_laser(&rig, &ctx);
+    let files: Vec<PathBuf> =
+        (0..2).map(|i| PathBuf::from(rig.file(&format!("axp-nospawn-n{i}.pdf"), &sample_pdf(1)))).collect();
+    h.state_mut().print_paths(files, Some("laser".into()));
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    let done = pump(&mut h, 30, |a| a.queue.iter().all(|i| i.state.finished()) && !a.queue.is_empty());
+    assert!(done, "{:?}", h.state().queue.iter().map(|i| i.state).collect::<Vec<_>>());
+    assert!(h.state().queue.iter().all(|i| i.state == ItemState::Failed));
+}
+
+#[test]
 fn scan_warnings_are_per_file_in_the_queue_and_never_pause_the_batch() {
     let rig = Rig::new("queue-warn");
     let ctx = egui::Context::default();

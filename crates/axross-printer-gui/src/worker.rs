@@ -254,16 +254,42 @@ pub fn start_with(
                     Req::Upgrade { .. } => "printer-upgrade",
                     _ => "printer-req",
                 };
-                let r = std::thread::Builder::new().name(name.into()).spawn(move || {
-                    axross_printer_diag::register_thread();
-                    let send = |r: Res| {
-                        let _ = res_tx.send(r);
-                        egui_ctx.request_repaint();
-                    };
-                    handle(req, &Store::at(&dir), &send, &cancels, &ports);
-                });
+                // what the window waits for, should the thread not start: it gets an answer
+                let on_fail: Option<Res> = match &req {
+                    Req::Print { req, .. } => Some(Res::JobDone {
+                        job: req.job,
+                        printer: req.printer.clone(),
+                        result: Err(Error::Local("could not start a worker for this job (out of threads?)".into())),
+                    }),
+                    Req::Preview { id, .. } => Some(Res::Preview {
+                        id: *id,
+                        result: Err(Error::Local("could not start a worker for the preview".into())),
+                    }),
+                    _ => None,
+                };
+                let (fail_tx, fail_ctx) = (res_tx.clone(), egui_ctx.clone());
+                #[cfg(test)]
+                let no_thread = matches!(&req, Req::Print { req, .. } if req.path.contains("axp-nospawn"));
+                #[cfg(not(test))]
+                let no_thread = false;
+                let r = if no_thread {
+                    Err(std::io::Error::other("no thread (test)"))
+                } else {
+                    std::thread::Builder::new().name(name.into()).spawn(move || {
+                        axross_printer_diag::register_thread();
+                        let send = |r: Res| {
+                            let _ = res_tx.send(r);
+                            egui_ctx.request_repaint();
+                        };
+                        handle(req, &Store::at(&dir), &send, &cancels, &ports);
+                    })
+                };
                 if let Err(e) = r {
                     log::error!("cannot start a worker thread: {e}");
+                    if let Some(r) = on_fail {
+                        let _ = fail_tx.send(r);
+                        fail_ctx.request_repaint();
+                    }
                 }
             }
         })

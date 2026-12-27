@@ -211,6 +211,18 @@ impl App {
                     .small()
                     .color(p.muted),
                 );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Files sent at the same time in an \"all at once\" batch:");
+                    ui.add(egui::DragValue::new(&mut s.parallel_jobs).range(1..=axross_printer_core::Settings::MAX_PARALLEL));
+                });
+                ui.label(
+                    RichText::new(
+                        "Each job holds its file in memory and a printer takes only a few jobs at a time; the rest of the batch waits for a free place.",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
                 ui.add_space(10.0);
                 ui.label(RichText::new("PROTOCOLS").small().color(p.muted).strong());
                 ui.add_space(4.0);

@@ -154,6 +154,8 @@ fn main() -> eframe::Result<()> {
             Ok(d) => d,
             Err(e) => {
                 eprintln!("axross-printer-gui: {e}");
+                // end the run in the log first (an exit() without it is reported as a crash)
+                axross_printer_diag::mark_exit(1);
                 std::process::exit(1);
             }
         },

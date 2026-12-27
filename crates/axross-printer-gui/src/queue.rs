@@ -227,10 +227,12 @@ impl App {
     pub fn queue_tick(&mut self) {
         let batches: Vec<(u64, bool, bool)> =
             self.batches.iter().map(|b| (b.id, b.parallel, b.allow_dynamic)).collect();
+        // each running job holds its file (up to 512 MiB) and a connection of the printer
+        let cap = self.settings.parallel_cap();
         for (bid, parallel, allow_dynamic) in batches {
             loop {
-                let active = self.queue.iter().any(|i| i.batch == bid && i.state.active());
-                if active && !parallel {
+                let running = self.queue.iter().filter(|i| i.batch == bid && i.state.active()).count();
+                if (running > 0 && !parallel) || (parallel && running >= cap) {
                     break;
                 }
                 let Some(idx) = self.queue.iter().position(|i| i.batch == bid && i.state == ItemState::Waiting) else {

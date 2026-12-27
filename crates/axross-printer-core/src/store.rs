@@ -108,11 +108,28 @@ pub struct Settings {
     /// confirmed by the user).
     #[serde(default)]
     pub auto_upgrade_ipps: bool,
+    /// How many files of a "send all at once" batch are sent at the same time
+    /// (1 to [`Settings::MAX_PARALLEL`]; each one holds its file in memory).
+    #[serde(default = "three")]
+    pub parallel_jobs: u8,
+}
+
+fn three() -> u8 {
+    3
+}
+
+impl Settings {
+    pub const MAX_PARALLEL: u8 = 8;
+
+    /// The cap on parallel jobs, kept in range whatever the file says.
+    pub fn parallel_cap(&self) -> usize {
+        self.parallel_jobs.clamp(1, Self::MAX_PARALLEL) as usize
+    }
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { scan_warnings: true, strict_scan: false, as_is: false, auto_upgrade_ipps: false }
+        Settings { scan_warnings: true, strict_scan: false, as_is: false, auto_upgrade_ipps: false, parallel_jobs: 3 }
     }
 }
 
@@ -663,12 +680,24 @@ mod tests {
         let s = Store::at(&d);
         assert_eq!(
             s.load_settings().unwrap(),
-            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: false, as_is: false }
+            Settings {
+                auto_upgrade_ipps: false,
+                scan_warnings: true,
+                strict_scan: false,
+                as_is: false,
+                parallel_jobs: 3
+            }
         );
         s.update_settings(|x| x.strict_scan = true).unwrap();
         assert_eq!(
             s.load_settings().unwrap(),
-            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: true, as_is: false }
+            Settings {
+                auto_upgrade_ipps: false,
+                scan_warnings: true,
+                strict_scan: true,
+                as_is: false,
+                parallel_jobs: 3
+            }
         );
         s.update_settings(|x| {
             x.strict_scan = false;
@@ -681,7 +710,13 @@ mod tests {
         std::fs::write(d.join("settings.toml"), "strict_scan = true\n").unwrap();
         assert_eq!(
             s.load_settings().unwrap(),
-            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: true, as_is: false }
+            Settings {
+                auto_upgrade_ipps: false,
+                scan_warnings: true,
+                strict_scan: true,
+                as_is: false,
+                parallel_jobs: 3
+            }
         );
         std::fs::write(d.join("settings.toml"), "= broken").unwrap();
         assert!(s.load_settings().is_err());

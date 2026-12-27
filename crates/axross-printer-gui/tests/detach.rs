@@ -38,6 +38,8 @@ fn gui(home: &Path) -> Command {
         .env_remove("AXROSS_PRINTER_DETACHED")
         .env_remove("AXROSS_PRINTER_READY_FD")
         .env_remove("AXROSS_PRINTER_FAKE_WINDOW")
+        // (a developer's own setting must not move the log these tests look for)
+        .env_remove("AXROSS_PRINTER_STATE_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -107,6 +109,57 @@ fn from_a_terminal_the_parent_returns_and_the_window_lives_on() {
     unsafe {
         libc::kill(pid as i32, libc::SIGTERM);
     }
+}
+
+#[test]
+fn the_state_dir_variable_moves_the_log_of_a_detached_window() {
+    if !fake_window_built() {
+        return;
+    }
+    let home = Scratch::new("statedir");
+    let pidfile = home.0.join("pid");
+    let moved = home.0.join("elsewhere");
+    let out = gui(&home.0)
+        .env("AXROSS_PRINTER_STATE_DIR", &moved)
+        .env("AXROSS_PRINTER_ASSUME_TTY", "1")
+        .env("AXROSS_PRINTER_FAKE_WINDOW", "20")
+        .env("AXROSS_PRINTER_FAKE_PIDFILE", &pidfile)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let pid = read_pid(&pidfile).expect("no window started");
+    assert!(moved.join("detached.log").exists(), "the log is where the one variable says");
+    assert!(!home.0.join("state/axross-printer/detached.log").exists());
+    // SAFETY: a signal to the pid of the child this test started.
+    unsafe {
+        libc::kill(pid as i32, libc::SIGTERM);
+    }
+}
+
+#[test]
+fn a_start_that_fails_after_the_log_is_up_ends_the_run_in_the_log() {
+    // no configuration folder can be found: the window says so and exits 1 - through mark_exit,
+    // so the log shows a clean end and crash.log stays empty
+    let home = Scratch::new("exitmark");
+    let state = home.0.join("st");
+    let out = gui(&home.0)
+        .arg("--foreground")
+        .env("AXROSS_PRINTER_STATE_DIR", &state)
+        .env_remove("HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("AXROSS_PRINTER_CONFIG_DIR")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no home folder"), "{out:?}");
+    let mut text = String::new();
+    for e in std::fs::read_dir(&state).unwrap().flatten() {
+        if e.path().extension().is_some_and(|x| x == "log") {
+            text.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+        }
+    }
+    assert!(text.contains("exited normally (code 1)"), "{text}");
+    assert!(!state.join("crash.log").exists() || std::fs::metadata(state.join("crash.log")).unwrap().len() == 0);
 }
 
 #[test]

@@ -187,6 +187,8 @@ impl Drop for Slot {
     }
 }
 
+const NO_THREAD: &str = "could not start a worker for this (out of threads?)";
+
 const TOO_MANY: &str =
     "too many requests are still waiting for the file system (a network folder that does not answer?): try again later";
 
@@ -213,6 +215,7 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
                     continue;
                 }
                 let (shared, res_tx, egui_ctx) = (shared.clone(), res_tx.clone(), egui_ctx.clone());
+                let (fail_tx, fail_ctx) = (res_tx.clone(), egui_ctx.clone());
                 let send = move |r: BRes| {
                     let _ = res_tx.send(r);
                     egui_ctx.request_repaint();
@@ -224,12 +227,32 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
                     BReq::Preview { .. } => "browser-preview",
                     _ => "browser-req",
                 };
+                // the window waits for an answer to these: give one if the thread does not start
+                let fail: Option<BRes> = match &req {
+                    BReq::List { seq, dir } => {
+                        Some(BRes::Listed { seq: *seq, dir: dir.clone(), result: Err(NO_THREAD.into()) })
+                    }
+                    BReq::Search { seq, .. } => Some(BRes::SearchDone { seq: *seq, stats: SearchStats::default() }),
+                    BReq::Op { id, kind, .. } => Some(BRes::OpDone {
+                        id: *id,
+                        kind: *kind,
+                        report: OpReport { errors: vec![(PathBuf::new(), NO_THREAD.into())], ..Default::default() },
+                    }),
+                    BReq::Preview { id, .. } => Some(BRes::Preview { id: *id, result: Err(NO_THREAD.into()) }),
+                    BReq::Rename { path, .. } => {
+                        Some(BRes::Renamed { from: path.clone(), result: Err(NO_THREAD.into()) })
+                    }
+                    BReq::NewFolder { .. } => Some(BRes::Folder(Err(NO_THREAD.into()))),
+                    _ => None,
+                };
                 let r = std::thread::Builder::new().name(name.into()).spawn(move || {
                     axross_printer_diag::register_thread();
                     handle(req, &shared, &send);
                 });
                 if let Err(e) = r {
                     log::error!("cannot start a browser thread: {e}");
+                    let _ = fail_tx.send(fail.unwrap_or_else(|| BRes::Note(NO_THREAD.into())));
+                    fail_ctx.request_repaint();
                 }
             }
         })
