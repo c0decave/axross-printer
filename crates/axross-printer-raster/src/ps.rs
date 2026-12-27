@@ -195,7 +195,8 @@ pub fn read_ps(b: &[u8], max_bytes: usize) -> Result<Vec<PsPage>> {
         let before = &s[..s.len() - rest.len()];
         let rgb = before.rsplit("/DeviceG").next().is_some()
             && before.rfind("/DeviceRGB").is_some_and(|r| before.rfind("/DeviceGray").is_none_or(|g| r > g));
-        let data_start = dict_end + rest[dict_end..].find("exec\n").ok_or("image procedure not closed")? + "exec\n".len();
+        let data_start =
+            dict_end + rest[dict_end..].find("exec\n").ok_or("image procedure not closed")? + "exec\n".len();
         let end = rest[data_start..].find("~>").ok_or("no ASCII85 end marker")? + data_start + 2;
         let raw = unascii85(&rest[data_start..end], max_bytes)?;
         let data = decode_run_length(&raw, max_bytes)?;
@@ -270,7 +271,8 @@ mod tests {
             // the ASCII85 filter is drained INSIDE the procedure that runs the image (its tokens are
             // read before it runs), so no RunLength EOD or ~> is left for the interpreter to read
             assert!(
-                s.contains(">> image axa status { axa flushfile } if } exec\n") && s.contains("~>\ngrestore\nshowpage\n")
+                s.contains(">> image axa status { axa flushfile } if } exec\n")
+                    && s.contains("~>\ngrestore\nshowpage\n")
             );
             assert_eq!(s.matches("flushfile").count(), 2);
             let dec = read_ps(&o, 1 << 24).unwrap();

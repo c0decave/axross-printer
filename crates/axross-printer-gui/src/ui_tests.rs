@@ -342,7 +342,13 @@ fn cert(host: &str, fp: &str) -> Box<axross_printer_core::error::CertInfo> {
 }
 
 fn print_req(job: u64) -> crate::worker::PrintReq {
-    crate::worker::PrintReq { job, printer: "b".into(), path: "x.pdf".into(), opts: Default::default(), allow_dynamic_ps: false }
+    crate::worker::PrintReq {
+        job,
+        printer: "b".into(),
+        path: "x.pdf".into(),
+        opts: Default::default(),
+        allow_dynamic_ps: false,
+    }
 }
 
 #[test]
@@ -438,7 +444,10 @@ fn the_about_box_carries_the_font_notices_and_matches_the_licence_file() {
 fn refusal(kind: axross_printer_core::error::RefusalKind) -> axross_printer_core::error::Refusal {
     axross_printer_core::error::Refusal {
         kind,
-        reasons: vec!["PostScript forall over a dictionary at byte 12".into(), "PostScript stopped on a computed object at byte 80".into()],
+        reasons: vec![
+            "PostScript forall over a dictionary at byte 12".into(),
+            "PostScript stopped on a computed object at byte 80".into(),
+        ],
         more: 2,
     }
 }
@@ -462,7 +471,13 @@ fn dynamic_postscript_opens_a_confirmation_with_the_reasons_and_the_safe_default
     // checked for accessible names by the harness)
     let mut app = rig.app(&ctx);
     app.dynamic = Some(crate::app::DynamicDialog {
-        req: crate::worker::PrintReq { job: 3, printer: "b".into(), path: "x.ps".into(), opts: Default::default(), allow_dynamic_ps: true },
+        req: crate::worker::PrintReq {
+            job: 3,
+            printer: "b".into(),
+            path: "x.ps".into(),
+            opts: Default::default(),
+            allow_dynamic_ps: true,
+        },
         reasons: refusal(RefusalKind::DynamicCode).reasons,
         more: 2,
     });
@@ -513,9 +528,8 @@ fn the_same_certificate_question_is_answered_once_for_every_queued_request() {
     let mut app = rig.app(&ctx);
     app.selected = Some("b".into());
     app.open_print(Some("x.pdf".into()));
-    let changed = |host: &str, fp: &str| {
-        Error::Trust(TrustError::Changed { old_sha256: "0".repeat(64), new: cert(host, fp) })
-    };
+    let changed =
+        |host: &str, fp: &str| Error::Trust(TrustError::Changed { old_sha256: "0".repeat(64), new: cert(host, fp) });
     // a print and an unrelated refresh wait behind a question about printer A
     app.failure(Error::Trust(TrustError::Unknown(cert("a:631", &"a".repeat(64)))), Retry::Info("a".into()), "info");
     app.print.as_mut().unwrap().job = Some(5);

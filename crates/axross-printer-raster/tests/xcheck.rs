@@ -46,7 +46,9 @@ fn fname(f: PixelFormat) -> &'static str {
 
 /// A Python that really runs (a Windows Store alias stub starts and fails).
 fn find_python() -> Option<&'static str> {
-    ["python3", "python"].into_iter().find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
+    ["python3", "python"]
+        .into_iter()
+        .find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
 }
 
 /// The checker needs Python. A missing Python FAILS the test (a green CI run
@@ -171,9 +173,9 @@ fn the_independent_decoder_notices_damage() {
         let mut dmg = data.clone();
         let at = match kind {
             "ps" => data.windows(5).position(|w| w == b"axa f").unwrap() + 1, // the flush goes missing
-            "pclm" => 3,                                                        // the header line
-            "pcl5" => 6,                                                        // inside the setup commands
-            _ => 8,                                                             // the header line of the stream
+            "pclm" => 3,                                                      // the header line
+            "pcl5" => 6,                                                      // inside the setup commands
+            _ => 8,                                                           // the header line of the stream
         };
         dmg[at] = b'Z';
         std::fs::write(&file, &dmg).unwrap();

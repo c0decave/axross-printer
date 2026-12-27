@@ -493,8 +493,12 @@ fn a_redirect_is_never_followed_and_says_where_it_points() {
         s.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: ipps://other.example/ipp/print\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .unwrap();
     });
-    let c = IppClient::new(PrinterUri::parse(&format!("ipp://127.0.0.1:{port}/ipp/print")).unwrap(), TrustMode::Pinned(None), true)
-        .unwrap();
+    let c = IppClient::new(
+        PrinterUri::parse(&format!("ipp://127.0.0.1:{port}/ipp/print")).unwrap(),
+        TrustMode::Pinned(None),
+        true,
+    )
+    .unwrap();
     let e = c.status().unwrap_err();
     assert!(matches!(&e, Error::Unsupported(m) if m.contains("other.example") && m.contains("not followed")), "{e:?}");
     t.join().unwrap();

@@ -732,7 +732,10 @@ impl App {
             p.progress.clear();
             p.fraction = Some(0.0);
         }
-        self.send(Req::Print { req: PrintReq { job, printer, path, opts, allow_dynamic_ps: false }, trust: Trust::default() });
+        self.send(Req::Print {
+            req: PrintReq { job, printer, path, opts, allow_dynamic_ps: false },
+            trust: Trust::default(),
+        });
     }
 
     /// The passthrough scanner stopped the file. Code that cannot be checked

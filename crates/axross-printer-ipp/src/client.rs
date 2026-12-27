@@ -111,11 +111,7 @@ fn describe_unsupported(ans: &Message) -> Vec<String> {
         for a in g.attrs.iter().take(20) {
             let v = a.values.first().map(|v| match v {
                 Value::OutOfBand(_) => String::new(),
-                v => v
-                    .as_str()
-                    .map(str::to_string)
-                    .or_else(|| v.as_int().map(|i| i.to_string()))
-                    .unwrap_or_default(),
+                v => v.as_str().map(str::to_string).or_else(|| v.as_int().map(|i| i.to_string())).unwrap_or_default(),
             });
             let name = axross_printer_core::text::sanitize(&a.name, 64);
             out.push(match v.filter(|v| !v.is_empty()) {
@@ -235,8 +231,11 @@ impl IppClient {
             let mut conn = self.open(&uri, deadline)?;
             conn.set_idle(Some(Duration::from_secs(60)));
             let host = host_header(&uri);
-            let resp =
-                http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body, expect_continue }, MAX_RESPONSE)?;
+            let resp = http::exchange(
+                &mut conn,
+                Request { path: uri.path.clone(), host, headers, body, expect_continue },
+                MAX_RESPONSE,
+            )?;
             match resp.head.status {
                 200 => {}
                 // A redirect of a POST with a streamed document cannot be replayed

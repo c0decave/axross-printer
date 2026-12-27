@@ -99,8 +99,19 @@ const PS_HARD: &[&str] = &[
 
 /// Names (as `/name` or as an executable word) that fetch or run code the
 /// scanner cannot see.
-const PS_DYNAMIC_NAMES: &[&str] =
-    &["token", "run", "exec", "quit", "cvx", "cvn", "runlibfile", "dictstack", "execuserobject", "internaldict", "stopped"];
+const PS_DYNAMIC_NAMES: &[&str] = &[
+    "token",
+    "run",
+    "exec",
+    "quit",
+    "cvx",
+    "cvn",
+    "runlibfile",
+    "dictstack",
+    "execuserobject",
+    "internaldict",
+    "stopped",
+];
 
 /// Keys of `statusdict` that ordinary Level 1 drivers set.
 const STATUSDICT_KEYS: &[&str] = &[
@@ -1025,7 +1036,11 @@ impl<'a> PsScan<'a> {
                     || (self.prev_word(1, b"get") && self.get_ok)
                     || (self.prev_word(1, b"cvx") && self.cvx_ok);
                 if !ok {
-                    self.dynf(at, out, "PostScript exec on something other than a procedure (an object computed at run time)");
+                    self.dynf(
+                        at,
+                        out,
+                        "PostScript exec on something other than a procedure (an object computed at run time)",
+                    );
                 }
             }
             b"stopped" if !(after_proc || (self.idioms && self.prev_word(1, b"load"))) => {
@@ -1052,12 +1067,19 @@ impl<'a> PsScan<'a> {
                 self.dynf(
                     at,
                     out,
-                    format!("PostScript {} (parses or runs data, or reads the dictionary stack)", String::from_utf8_lossy(w)),
+                    format!(
+                        "PostScript {} (parses or runs data, or reads the dictionary stack)",
+                        String::from_utf8_lossy(w)
+                    ),
                 );
             }
             b"forall" => {
                 if (after_proc && self.closed_dict) || self.dict_recent(3) {
-                    self.dynf(at, out, "PostScript forall over a dictionary (walks systemdict: every operator is reachable)");
+                    self.dynf(
+                        at,
+                        out,
+                        "PostScript forall over a dictionary (walks systemdict: every operator is reachable)",
+                    );
                 }
             }
             b"get" => {
@@ -1153,7 +1175,11 @@ impl<'a> PsScan<'a> {
             let key_ok = dname == "statusdict"
                 && matches!(self.prev(2), Some(Tok::Lit(k)) if STATUSDICT_KEYS.iter().any(|a| a.as_bytes() == *k));
             if !key_ok {
-                self.dynf(at, out, format!("PostScript write to {dname} ({w}) with a key that is not a known driver setting"));
+                self.dynf(
+                    at,
+                    out,
+                    format!("PostScript write to {dname} ({w}) with a key that is not a known driver setting"),
+                );
             }
         }
     }
@@ -1253,9 +1279,13 @@ fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
             let bounded = (s == 0 || sep(p[s - 1])) && (i == p.len() || sep(p[i]));
             if w.len() >= 7 && PS_HARD.iter().any(|h| h.as_bytes() == w) {
                 out.add(at, format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)));
-            } else if bounded && [&b"cvx"[..], b"cvn", b"token", b"dictstack", b"runlibfile", b"execuserobject"].contains(&w)
+            } else if bounded
+                && [&b"cvx"[..], b"cvn", b"token", b"dictstack", b"runlibfile", b"execuserobject"].contains(&w)
             {
-                out.dynamic(at, format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)));
+                out.dynamic(
+                    at,
+                    format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)),
+                );
             }
             continue;
         }
@@ -1688,7 +1718,11 @@ mod tests {
 
     #[test]
     fn pjl_after_any_control_byte_is_a_pjl_line() {
-        for b in [&b"\x0c@PJL FSDOWNLOAD NAME=\"0:/x\"\r\n"[..], b"\x00@PJL DEFAULT PASSWORD=0\r\n", b"\x0b@PJL INITIALIZE\r\n"] {
+        for b in [
+            &b"\x0c@PJL FSDOWNLOAD NAME=\"0:/x\"\r\n"[..],
+            b"\x00@PJL DEFAULT PASSWORD=0\r\n",
+            b"\x0b@PJL INITIALIZE\r\n",
+        ] {
             assert!(bad(b), "{:?}", String::from_utf8_lossy(b));
         }
         assert!(!bad(b"text @PJL INITIALIZE in a sentence"));

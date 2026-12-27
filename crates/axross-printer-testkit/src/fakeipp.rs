@@ -307,7 +307,8 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
             (g.ignore_expect, g.reject_expect, g.require_auth.clone())
         };
         if reject {
-            r.get_mut().write_all(b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            r.get_mut()
+                .write_all(b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
             return Ok(());
         }
         if !ignore {

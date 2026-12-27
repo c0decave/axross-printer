@@ -346,8 +346,12 @@ mod tests {
             .map(|i| {
                 let s = store.clone();
                 std::thread::spawn(move || {
-                    s.upsert(SavedPrinter { name: format!("p{i}"), uri: "socket://10.0.0.5".into(), ..Default::default() })
-                        .unwrap();
+                    s.upsert(SavedPrinter {
+                        name: format!("p{i}"),
+                        uri: "socket://10.0.0.5".into(),
+                        ..Default::default()
+                    })
+                    .unwrap();
                     s.set_pin(&format!("host{i}:631"), &format!("{i:064x}")).unwrap();
                 })
             })

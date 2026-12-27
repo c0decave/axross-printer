@@ -146,4 +146,3 @@ Otherwise print a PDF or an image: axross-printer converts those itself and the 
         }
     }
 }
-
