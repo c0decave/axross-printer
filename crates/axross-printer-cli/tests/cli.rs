@@ -27,7 +27,10 @@ impl T {
             .env("AXROSS_PRINTER_PROBE_PORTS", ports)
             .env("AXROSS_PRINTER_CONFIG_DIR", self.dir.join("cfg"))
             .env("XDG_STATE_HOME", self.dir.join("state"))
+            // the log folder, on every OS (macOS and Windows ignore the XDG variable)
+            .env("AXROSS_PRINTER_STATE_DIR", self.dir.join("state"))
             .env("HOME", &self.dir)
+            .env("USERPROFILE", &self.dir)
             .env_remove("AXROSS_PRINTER_PASSWORD")
             .stdin(Stdio::null())
             .output()
@@ -657,4 +660,30 @@ fn a_stalling_printer_port_delays_neither_the_job_nor_the_exit_for_long() {
     assert_eq!(raw.wait_jobs(1).len(), 1);
     assert!(t0.elapsed() < Duration::from_secs(15), "{:?}", t0.elapsed());
     assert!(!err(&o).contains("also speaks"), "{}", err(&o));
+}
+
+#[test]
+fn every_run_ends_in_the_log_before_exit_so_the_exit_handler_has_nothing_left_to_do() {
+    // (macOS aborted at the end of every run: the diagnostics' exit handler asked for the
+    // main thread's name after its data was gone. mark_exit before exit() ends the run in
+    // the log, and the handler finds it done.)
+    let t = T::new("exit-log");
+    let o = t.run(&["nonsense"]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    let o = t.run(&["printers"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let mut logs = String::new();
+    fn walk(d: &std::path::Path, out: &mut String) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "log") {
+                out.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
+            }
+        }
+    }
+    walk(&t.dir.join("state"), &mut logs);
+    assert!(logs.contains("exited normally (code 2)") && logs.contains("exited normally (code 0)"), "{logs}");
+    assert!(!logs.contains("without diag::mark_exit"), "{logs}");
 }

@@ -86,6 +86,8 @@ fn main() {
     let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
     cfg.debug = debug;
     cfg.stall_after = None;
+    // one variable that moves the log folder on every OS (the tests set it)
+    cfg.dir = std::env::var_os("AXROSS_PRINTER_STATE_DIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     cfg.targets = vec![
         "axross_printer_cli",
         "axross_printer_engine",
@@ -95,15 +97,22 @@ fn main() {
         "axross_printer_discover",
     ];
     axross_printer_diag::init(cfg);
+    // (mark_exit ends the run in the log before exit(): without it the exit
+    // handler of the diagnostics runs after the main thread's data is gone on
+    // macOS, and asking that thread's name there is a panic that aborts)
     match cmd::run(&argv) {
-        Ok(code) => std::process::exit(code),
+        Ok(code) => {
+            axross_printer_diag::mark_exit(code);
+            std::process::exit(code)
+        }
         Err(e) => {
             out::error(&e);
             if matches!(e, Error::Usage(_)) {
                 eprintln!("(axross-printer --help lists the commands)");
             }
-            axross_printer_diag::flush();
-            std::process::exit(e.exit_code());
+            let code = e.exit_code();
+            axross_printer_diag::mark_exit(code);
+            std::process::exit(code);
         }
     }
 }

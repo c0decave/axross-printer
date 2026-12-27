@@ -137,6 +137,8 @@ fn main() -> eframe::Result<()> {
     fake_window(&marker);
     let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
     cfg.debug = debug;
+    // one variable that moves the log folder on every OS (the tests set it)
+    cfg.dir = std::env::var_os("AXROSS_PRINTER_STATE_DIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     cfg.targets = vec![
         "axross_printer_gui",
         "axross_printer_engine",
@@ -166,7 +168,7 @@ fn main() -> eframe::Result<()> {
         vp = vp.with_icon(std::sync::Arc::new(i));
     }
     let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
-    eframe::run_native(
+    let result = eframe::run_native(
         "axross-printer",
         options,
         Box::new(move |cc| {
@@ -181,7 +183,10 @@ fn main() -> eframe::Result<()> {
             detach::signal_ready(&marker);
             Ok(Box::new(a))
         }),
-    )
+    );
+    // (the run ends in the log here: the exit handler of the diagnostics must find it done, see axross-printer's main)
+    axross_printer_diag::mark_exit(i32::from(result.is_err()));
+    result
 }
 
 /// The tests' stand-in for the window (tests/detach.rs; debug builds only):
