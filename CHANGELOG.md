@@ -4,6 +4,11 @@ axross-printer prints directly to network and USB printers.
 
 ## Unreleased (0.1.0)
 
+### Scanner policy: warn, never block (by default)
+- **The scanner no longer blocks anything by default.** Both classes (printer control, code that cannot be checked) are a warning with the reasons and the file is sent. CLI: `warning:` lines on stderr, the count in the output (`scan_warnings` in `--json`), exit 0 if the job went through. GUI: a banner with a "details" link in the print dialog (and in the row of each file of a batch), never a dialog that stops a job.
+- **Settings** (`settings.toml`, also in the GUI's new Settings window): `scan_warnings` (default on; off: nothing is scanned, nothing is shown) and `strict_scan` (opt-in, default off): the old behaviour, control refused and dynamic code only after the per-job agreement. CLI flags override the file for one run: `--no-scan-warnings`, `--strict-scan`; `--allow-printer-control` and `--allow-dynamic-ps` are accepted everywhere and mean something only in strict mode. The per-job dialog exists only in strict mode.
+- Threat model unchanged (docs/SCANNER.md, "The policy").
+
 ### Review 2 fixes
 - **Scanner policy rethought** (docs/SCANNER.md): findings are *control* (named device operations: refused, only `--allow-printer-control`) or *dynamic code* (computed operators, `dictstack` / `systemdict` walks, patched procedures, `stopped` on computed objects, binary tokens 0x80-0x9f, unknown page languages, PDF `/Subtype /PS`): a warning that the printer would run arbitrary PostScript, with a per-job override (`--allow-dynamic-ps`, a confirmation dialog in the GUI). The first `ENTER LANGUAGE` wins; KPDL3, BR-Script and other PostScript clones are scanned as PostScript, unknown languages strictly. Well-known driver idioms in DSC documents pass (`{version cvx exec} stopped`, `get exec` of a literal key, `quit` in an error procedure, Type 1 fonts, which are decrypted and checked): 35 of 35 real PostScript files on the build machine pass (4 were refused before), the review's bypass probes are flagged. The corpus is made of reconstructed driver prologs, not driver output: more false positives are expected.
 - The refusal text is written for the UI it is shown in (CLI flags, GUI dialog).

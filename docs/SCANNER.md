@@ -1,6 +1,6 @@
 # The passthrough scanner: what it is, what it finds, what it cannot
 
-Applies to files that axross-printer sends **as they are**: a ready `.ps`, `.pcl`,
+Applies (by default as a warning, see "The policy" below) to files that axross-printer sends **as they are**: a ready `.ps`, `.pcl`,
 `.prn`, PCL XL, PWG or URF file, and a PDF (or any file) that goes to the printer
 unchanged. Files that the tool converts itself (images, text, a PDF that is rendered
 to raster) never reach the printer as the user wrote them and are not scanned.
@@ -21,8 +21,22 @@ blocklist. It sorts what it finds into two classes and says which is which.
 
 | Class | What it is | What happens |
 |---|---|---|
-| **Control** (hard) | A *named* device operation in plain text: PJL outside the allow-list (file system, `DEFAULT`, `INITIALIZE`, ...), `setsystemparams`, `setdevparams`, `setpassword`, `startjob`, `exitserver`, `deletefile`, `filenameforall`, a file on `%disk` / `%flash` / `%rom` / `%os` / ..., a file opened for writing, PCL escapes that change permanent state | Refused. Only `--allow-printer-control` (CLI) lifts it. The GUI never sends it. `--allow-dynamic-ps` does **not** lift it. |
-| **Dynamic code** | PostScript that builds or looks up code while it runs, so the scanner cannot say what it does (details below), or a page language the scanner does not know | A **warning**, not a silent refusal: "the printer would run arbitrary PostScript from this file". CLI: refused with the reasons, sent for this one job with `--allow-dynamic-ps` (which still warns). GUI: a confirmation dialog that lists the reasons; the safe button ("Do not send") is the default, the other is "Send anyway (this file only)". |
+| **Control** (hard) | A *named* device operation in plain text: PJL outside the allow-list (file system, `DEFAULT`, `INITIALIZE`, ...), `setsystemparams`, `setdevparams`, `setpassword`, `startjob`, `exitserver`, `deletefile`, `filenameforall`, a file on `%disk` / `%flash` / `%rom` / `%os` / ..., a file opened for writing, PCL escapes that change permanent state | A **warning** ("this file contains commands that control the printer itself"), the file is sent. In strict mode: refused; only `--allow-printer-control` (CLI) lifts it, the GUI never sends it, `--allow-dynamic-ps` does **not** lift it. |
+| **Dynamic code** | PostScript that builds or looks up code while it runs, so the scanner cannot say what it does (details below), or a page language the scanner does not know | A **warning** ("the printer will run PostScript from this file that cannot be checked in advance"), the file is sent. In strict mode: CLI refused with the reasons, sent for this one job with `--allow-dynamic-ps`; GUI a confirmation dialog that lists the reasons, the safe button ("Do not send") is the default, the other is "Send anyway (this file only)" (in a batch also "... and all remaining files"). |
+
+### The policy: warn by default, strict on request
+
+The scanner never blocks by default. **The threat model above is unchanged**: it is
+the *policy* that moved, because the user decides what their own printer is sent.
+
+| Mode | Setting | What happens to a finding |
+|---|---|---|
+| **Warn** (default) | nothing to set | A warning with the reasons; the file is sent. CLI: `warning:` lines on stderr, the number of warnings in the output, exit code 0 if the job went through. GUI: a banner with a "details" link in the print dialog and in the file's row of a batch; never a dialog that stops the job, a batch is never paused. |
+| **Off** | Settings: "Warn about printer-control commands and code that cannot be checked" off; `settings.toml`: `scan_warnings = false`; one run: `--no-scan-warnings` | The scanner does not run (it costs nothing), no warning is shown. |
+| **Strict** (opt-in) | Settings: "Refuse files with printer-control commands"; `settings.toml`: `strict_scan = true`; one run: `--strict-scan` | The old behaviour: *control* is refused, *dynamic code* needs the per-job agreement. `--allow-printer-control` and `--allow-dynamic-ps` mean something only here; in the other modes they are accepted and do nothing. |
+
+The settings file is `settings.toml` in the configuration folder; the CLI's flags override
+it for one run (`--strict-scan` together with `--no-scan-warnings` is a usage error).
 
 Many ordinary printer drivers write dynamic code, so it is not proof of an attack. It is
 a statement that the file is not just a page description.
