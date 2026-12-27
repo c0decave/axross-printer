@@ -308,19 +308,28 @@ impl App {
 
     pub fn trust_decided(&mut self, accept: bool) {
         let Some(d) = self.trust.take() else { return };
+        // Questions about the same certificate of the same printer are
+        // answered by this decision too: never ask the same thing twice (a
+        // second "replace the pin" would show a stale old fingerprint).
+        let (same, rest): (Vec<TrustDialog>, Vec<TrustDialog>) = std::mem::take(&mut self.trust_queue)
+            .into_iter()
+            .partition(|q| q.cert.sha256 == d.cert.sha256 && q.cert.host == d.cert.host);
+        self.trust_queue = rest.into();
         self.trust = self.trust_queue.pop_front();
-        if !accept {
-            self.release(&d.retry, "the printer's certificate was not trusted");
-            return;
-        }
-        let trust = Trust { fingerprint: Some(d.cert.sha256.clone()), replace: d.old.is_some() };
-        match d.retry {
-            Retry::Info(p) => self.send(Req::Info { printer: p, trust }),
-            Retry::Probe { addr, allow_plain } => self.send(Req::Probe { addr, allow_plain, trust }),
-            Retry::Print(req) => self.send(Req::Print { req, trust }),
-            Retry::Jobs(p) => self.send(Req::Jobs { printer: p, trust }),
-            Retry::Cancel { printer, id } => self.send(Req::CancelPrinterJob { printer, id, trust }),
-            Retry::Identify(p) => self.send(Req::Identify { printer: p, trust }),
+        for q in std::iter::once(d).chain(same) {
+            if !accept {
+                self.release(&q.retry, "the printer's certificate was not trusted");
+                continue;
+            }
+            let trust = Trust { fingerprint: Some(q.cert.sha256.clone()), replace: q.old.is_some() };
+            match q.retry {
+                Retry::Info(p) => self.send(Req::Info { printer: p, trust }),
+                Retry::Probe { addr, allow_plain } => self.send(Req::Probe { addr, allow_plain, trust }),
+                Retry::Print(req) => self.send(Req::Print { req, trust }),
+                Retry::Jobs(p) => self.send(Req::Jobs { printer: p, trust }),
+                Retry::Cancel { printer, id } => self.send(Req::CancelPrinterJob { printer, id, trust }),
+                Retry::Identify(p) => self.send(Req::Identify { printer: p, trust }),
+            }
         }
     }
 

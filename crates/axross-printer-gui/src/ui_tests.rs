@@ -502,3 +502,35 @@ fn agreeing_sends_the_job_again_with_the_override_and_control_is_never_offered()
     let e = app.print.as_ref().unwrap().error.clone().unwrap();
     assert!(e.contains("never sends") && e.contains("command line") && !e.contains("--allow-dynamic-ps"), "{e}");
 }
+
+#[test]
+fn the_same_certificate_question_is_answered_once_for_every_queued_request() {
+    use crate::app::Retry;
+    use axross_printer_core::Error;
+    use axross_printer_core::error::TrustError;
+    let rig = Rig::new("trust-same");
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.pdf".into()));
+    let changed = |host: &str, fp: &str| {
+        Error::Trust(TrustError::Changed { old_sha256: "0".repeat(64), new: cert(host, fp) })
+    };
+    // a print and an unrelated refresh wait behind a question about printer A
+    app.failure(Error::Trust(TrustError::Unknown(cert("a:631", &"a".repeat(64)))), Retry::Info("a".into()), "info");
+    app.print.as_mut().unwrap().job = Some(5);
+    app.failure(changed("b:631", &"b".repeat(64)), Retry::Print(print_req(5)), "print");
+    app.failure(changed("b:631", &"b".repeat(64)), Retry::Probe { addr: "b".into(), allow_plain: false }, "probe");
+    app.failure(changed("c:631", &"c".repeat(64)), Retry::Cancel { printer: "c".into(), id: 1 }, "cancel");
+    assert_eq!(app.trust_queue.len(), 3);
+    // answering the first moves to the B question
+    app.trust_decided(false);
+    assert_eq!(app.trust.as_ref().unwrap().cert.host, "b:631");
+    // declining B ends BOTH of its requests; C is still waiting
+    app.trust_decided(false);
+    let p = app.print.as_ref().unwrap();
+    assert_eq!(p.job, None, "the print was released, not left to ask again");
+    assert!(app.add.is_none() || !app.add.as_ref().unwrap().probing);
+    assert_eq!(app.trust.as_ref().unwrap().cert.host, "c:631");
+    assert!(app.trust_queue.is_empty(), "the second B question is gone with the first");
+}

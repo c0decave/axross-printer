@@ -126,7 +126,7 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
                         return Err(Error::Unreachable(format!("TLS handshake with {hostport} failed: {e}")));
                     }
                     return Err(Error::Unreachable(format!(
-                        "the printer's certificate matches ({}), but the TLS handshake failed: {} (a server that replays the certificate without its private key fails like this; or an old printer speaks only TLS 1.0/1.1)",
+                        "the printer's certificate matches ({}), but the TLS handshake failed: {} (a server that replays the certificate without holding its private key fails like this)",
                         &info.sha256[..16.min(info.sha256.len())],
                         handshake_reason(&e)
                     )));

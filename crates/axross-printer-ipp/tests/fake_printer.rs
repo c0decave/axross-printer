@@ -132,6 +132,9 @@ fn ipv6_host_header_has_brackets() {
     assert_eq!(h("ipp://10.0.0.5/ipp/print"), "10.0.0.5");
     assert_eq!(h("ipp://10.0.0.5:8631/ipp/print"), "10.0.0.5:8631");
     assert_eq!(h("ipp://printer.local/ipp/print"), "printer.local");
+    // a zone id is escaped as in RFC 6874
+    assert_eq!(h("ipp://[fe80::1%25eth0]/ipp/print"), "[fe80::1%25eth0]");
+    assert_eq!(h("ipp://[fe80::1%eth0]/ipp/print"), "[fe80::1%25eth0]");
     // on the wire, against an IPv6 listener (skipped where the host has no ::1)
     let Ok(l) = std::net::TcpListener::bind("[::1]:0") else { return };
     let port = l.local_addr().unwrap().port();
@@ -258,7 +261,7 @@ fn pinned_certificate_replayed_without_its_key_is_a_handshake_failure_not_unknow
         let e = client(&f, mode).status().unwrap_err();
         match &e {
             Error::Unreachable(m) => {
-                assert!(m.contains("certificate matches"), "{m}");
+                assert!(m.contains("certificate matches") && !m.contains("TLS 1.0"), "{m}");
                 assert!(m.contains("handshake failed"), "{m}");
             }
             o => panic!("expected a handshake failure, got {o:?}"),

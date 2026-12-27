@@ -195,12 +195,21 @@ pub fn prepare(
     ctx: &Ctx,
     ev: &mut dyn FnMut(Event),
 ) -> Result<Prepared> {
-    let meta = std::fs::metadata(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
-    if meta.len() > 512 << 20 {
-        return Err(Error::Conversion(format!("{path} is larger than 512 MiB")));
-    }
-    let bytes = std::fs::read(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    let bytes = read_input(path, 512 << 20)?;
     prepare_bytes(spec, caps, bytes, &job_name(path, opts), opts, ctx, ev)
+}
+
+/// Read a document, at most `max` bytes: a FIFO or /dev/zero has a length of
+/// 0 and never ends, so the read itself is bounded.
+fn read_input(path: &str, max: u64) -> Result<Vec<u8>> {
+    let file = std::fs::File::open(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, max + 1), &mut bytes)
+        .map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    if bytes.len() as u64 > max {
+        return Err(Error::Conversion(format!("{path} is larger than {} MiB", max >> 20)));
+    }
+    Ok(bytes)
 }
 
 pub fn prepare_bytes(
@@ -535,5 +544,21 @@ mod tests {
         );
         let already = b"\x1b%-12345X@PJL ENTER LANGUAGE=PCLXL\r\n) HP-PCL XL;2;0\n".to_vec();
         assert_eq!(*pjl_wrap(&spec, &mk(&already), &JobOptions::default()).unwrap(), already);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_endless_input_is_cut_off_at_the_limit() {
+        let t = std::time::Instant::now();
+        let e = read_input("/dev/zero", 1 << 20).unwrap_err();
+        assert!(matches!(&e, Error::Conversion(m) if m.contains("larger than 1 MiB")), "{e:?}");
+        assert!(t.elapsed().as_secs() < 5);
+        // a normal file is read whole
+        let p = std::env::temp_dir().join(format!("axp-read-{}", std::process::id()));
+        std::fs::write(&p, b"abc").unwrap();
+        assert_eq!(read_input(p.to_str().unwrap(), 10).unwrap(), b"abc");
+        assert!(read_input(p.to_str().unwrap(), 2).is_err());
+        let _ = std::fs::remove_file(&p);
+        assert!(matches!(read_input("/nonexistent/x", 10), Err(Error::Local(_))));
     }
 }

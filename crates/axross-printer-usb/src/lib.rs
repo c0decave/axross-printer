@@ -142,6 +142,16 @@ pub fn select(all: &[UsbPrinter], uri: &PrinterUri) -> Result<UsbPrinter> {
         {
             return Ok(p.clone());
         }
+        // The saved port is gone. Without a serial number in the address, one
+        // printer of the same name somewhere else may be another printer (a
+        // second identical one while the first is unplugged): say so, never print.
+        if at.is_empty() && uri.serial.is_none() && cands.len() == 1 {
+            let now = if !cands[0].port.is_empty() { cands[0].port.clone() } else { "another port".into() };
+            return Err(Error::Unreachable(format!(
+                "no USB printer {} {} is at {dev} any more; one printer of that name is connected at {now}, but without a serial number the program cannot know it is the same one. Save the printer again (axross-printer add) if it is",
+                uri.host, uri.path
+            )));
+        }
     }
     match cands.len() {
         1 => Ok(cands[0].clone()),
@@ -399,8 +409,16 @@ mod tests {
         // the same printer later on another port: the stale path is not a guess either
         let u = PrinterUri::parse("usb://HP/P1102?path=1-9").unwrap();
         assert!(select(&all, &u).is_err());
-        // one printer only: found, even with a stale path
-        assert_eq!(select(&all[..1], &u).unwrap().port, "1-2");
+        // one printer only, on another port than the saved one, and nothing in
+        // the address that tells it is the same printer: not a guess either
+        let e = select(&all[..1], &u).unwrap_err();
+        assert!(matches!(&e, Error::Unreachable(m) if m.contains("1-9") && m.contains("1-2")), "{e:?}");
+        // without any saved path it is the only printer of its name: found
+        assert_eq!(select(&all[..1], &PrinterUri::parse("usb://HP/P1102").unwrap()).unwrap().port, "1-2");
+        // a serial number in the address is an identity: the move does not matter
+        let one = vec![fake("P1102", "AAA", "1-2", None)];
+        let u = PrinterUri::parse("usb://HP/P1102?serial=AAA&path=1-9").unwrap();
+        assert_eq!(select(&one, &u).unwrap().port, "1-2");
     }
 
     #[test]

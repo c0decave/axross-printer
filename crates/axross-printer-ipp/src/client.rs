@@ -73,7 +73,12 @@ pub type DocSource<'a> = &'a (dyn Fn() -> Box<dyn Read + Send> + Send + Sync);
 /// The `Host` header: the host (IPv6 literals in brackets) with the port
 /// unless it is the default one.
 pub fn host_header(uri: &PrinterUri) -> String {
-    let host = if uri.host.contains(':') { format!("[{}]", uri.host) } else { uri.host.clone() };
+    // an IPv6 zone id (`fe80::1%eth0`) is written `%25eth0` in a URI host (RFC 6874)
+    let host = match uri.host.split_once('%') {
+        Some((addr, zone)) if addr.contains(':') && !zone.starts_with("25") => format!("[{addr}%25{zone}]"),
+        _ if uri.host.contains(':') => format!("[{}]", uri.host),
+        _ => uri.host.clone(),
+    };
     if uri.port == uri.scheme.default_port() || uri.port == 80 { host } else { format!("{host}:{}", uri.port) }
 }
 
