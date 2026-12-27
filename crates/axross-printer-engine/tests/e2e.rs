@@ -584,3 +584,25 @@ fn the_review_bypasses_are_refused_end_to_end() {
     }
     assert!(f.jobs().is_empty());
 }
+
+#[test]
+fn options_the_printer_ignored_are_a_warning_in_the_job_events() {
+    use axross_printer_ipp::codec::{Attribute, Value};
+    let e = env("ignored");
+    let f = FakeIpp::start(false);
+    e.save("laser", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "laser").unwrap();
+    f.state.lock().unwrap().substitute_next = Some(vec![Attribute::new("copies", Value::Integer(3))]);
+    let path = e.file("a.pdf", &sample_pdf(1));
+    let mut warnings = Vec::new();
+    print_file(&spec, &path, &JobOptions { copies: 3, ..Default::default() }, &e.ctx, false, &mut |ev| {
+        if let axross_printer_engine::run::Event::Info(m) = ev
+            && m.starts_with("warning:")
+        {
+            warnings.push(m);
+        }
+    })
+    .unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("copies=3"), "{warnings:?}");
+}

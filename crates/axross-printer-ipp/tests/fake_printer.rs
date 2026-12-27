@@ -390,3 +390,112 @@ fn a_password_is_never_sent_without_a_checked_certificate() {
     assert!(matches!(&e, Error::Usage(m) if m.contains("insecure-tls")), "{e:?}");
     assert_eq!(f.state.lock().unwrap().requests, 0);
 }
+
+fn big_pdf() -> Vec<u8> {
+    let mut v = sample_pdf(1);
+    v.extend(std::iter::repeat_n(b'x', 3 << 20));
+    v
+}
+
+fn send_big(f: &FakeIpp, c: &IppClient, pdf: &[u8]) -> axross_printer_core::Result<u32> {
+    let pdf = pdf.to_vec();
+    let n = pdf.len() as u64;
+    c.print_job(
+        vec![],
+        "application/pdf",
+        "big.pdf",
+        &move || Box::new(std::io::Cursor::new(pdf.clone())) as Box<dyn std::io::Read + Send>,
+        Some(n),
+        Deadline::after(Duration::from_secs(20)),
+    )
+    .inspect(|_| {
+        let _ = f;
+    })
+}
+
+#[test]
+fn a_big_document_waits_for_100_continue_and_a_401_comes_before_the_upload() {
+    // a printer that wants a password: the answer comes before any body byte
+    let f = FakeIpp::start(false);
+    f.state.lock().unwrap().require_auth = Some("Basic eDp5".into());
+    let pdf = big_pdf();
+    let e = send_big(&f, &client(&f, TrustMode::Pinned(None)), &pdf).unwrap_err();
+    assert!(matches!(&e, Error::Rejected { status, .. } if status == "http-401"), "{e:?}");
+    let s = f.state.lock().unwrap();
+    assert_eq!(s.expects, 1);
+    assert_eq!(s.body_bytes, 0, "nothing of the document was sent");
+    drop(s);
+    // a normal printer says 100 and gets the document
+    let g = FakeIpp::start(false);
+    let t = Instant::now();
+    assert_eq!(send_big(&g, &client(&g, TrustMode::Pinned(None)), &pdf).unwrap(), 1);
+    assert!(t.elapsed() < Duration::from_secs(10));
+    assert_eq!(g.jobs()[0].data.len(), pdf.len());
+    assert_eq!(g.state.lock().unwrap().expects, 1);
+    // a small document does not ask
+    let h = FakeIpp::start(false);
+    send_big(&h, &client(&h, TrustMode::Pinned(None)), &sample_pdf(1)).unwrap();
+    assert_eq!(h.state.lock().unwrap().expects, 0);
+}
+
+#[test]
+fn a_printer_that_ignores_expect_gets_the_body_after_a_short_wait_and_417_is_retried_without_it() {
+    let pdf = big_pdf();
+    let f = FakeIpp::start(false);
+    f.state.lock().unwrap().ignore_expect = true;
+    let t = Instant::now();
+    assert_eq!(send_big(&f, &client(&f, TrustMode::Pinned(None)), &pdf).unwrap(), 1);
+    assert!(t.elapsed() >= Duration::from_millis(1400), "it waited for the printer's word: {:?}", t.elapsed());
+    assert_eq!(f.jobs()[0].data.len(), pdf.len());
+    let g = FakeIpp::start(false);
+    g.state.lock().unwrap().reject_expect = true;
+    assert_eq!(send_big(&g, &client(&g, TrustMode::Pinned(None)), &pdf).unwrap(), 1);
+    assert_eq!(g.jobs()[0].data.len(), pdf.len());
+}
+
+#[test]
+fn an_answer_for_another_request_is_refused() {
+    let f = FakeIpp::start(false);
+    let c = client(&f, TrustMode::Pinned(None));
+    f.state.lock().unwrap().wrong_request_id_next = true;
+    let e = c.status().unwrap_err();
+    assert!(matches!(&e, Error::Protocol(m) if m.contains("request")), "{e:?}");
+    // the next one is fine
+    c.status().unwrap();
+}
+
+#[test]
+fn ignored_or_substituted_attributes_are_reported_not_swallowed() {
+    use axross_printer_ipp::codec::{Attribute, Value};
+    let f = FakeIpp::start(false);
+    f.state.lock().unwrap().substitute_next = Some(vec![
+        Attribute::new("copies", Value::Integer(5)),
+        Attribute::new("sides", Value::Keyword("two-sided-long-edge".into())),
+    ]);
+    let c = client(&f, TrustMode::Pinned(None));
+    send_big(&f, &c, &sample_pdf(1)).unwrap();
+    assert_eq!(c.take_notes(), vec!["copies=5".to_string(), "sides=two-sided-long-edge".to_string()]);
+    assert!(c.take_notes().is_empty(), "taken once");
+    // a plain success has none
+    send_big(&f, &c, &sample_pdf(1)).unwrap();
+    assert!(c.take_notes().is_empty());
+}
+
+#[test]
+fn a_redirect_is_never_followed_and_says_where_it_points() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let t = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut b = [0u8; 4096];
+        let _ = s.read(&mut b);
+        s.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: ipps://other.example/ipp/print\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .unwrap();
+    });
+    let c = IppClient::new(PrinterUri::parse(&format!("ipp://127.0.0.1:{port}/ipp/print")).unwrap(), TrustMode::Pinned(None), true)
+        .unwrap();
+    let e = c.status().unwrap_err();
+    assert!(matches!(&e, Error::Unsupported(m) if m.contains("other.example") && m.contains("not followed")), "{e:?}");
+    t.join().unwrap();
+}

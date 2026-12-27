@@ -322,7 +322,16 @@ pub fn send(
                     let payload = payload.clone();
                     move || -> Box<dyn std::io::Read + Send> { Box::new(ArcReader::new(payload.clone())) }
                 };
-                c.print_job(attrs, mime, &name, &source, Some(len), deadline)
+                let id = c.print_job(attrs, mime, &name, &source, Some(len), deadline)?;
+                // the job runs, but the printer did not take everything as asked
+                let notes = c.take_notes();
+                if !notes.is_empty() {
+                    ev(Event::Info(format!(
+                        "warning: the printer ignored or changed these options: {}",
+                        notes.join(", ")
+                    )));
+                }
+                Ok(id)
             })?;
             ev(Event::Sending { sent: total, total });
             job_id = (id > 0).then_some(id);

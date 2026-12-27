@@ -94,9 +94,38 @@ pub struct IppClient {
     allow_plain: bool,
     request_id: AtomicU32,
     version: std::sync::Mutex<(u8, u8)>,
+    /// What the printer said it did not take as asked (status 0x0001 and
+    /// 0x0002: ignored or substituted attributes), until [`IppClient::take_notes`].
+    notes: std::sync::Mutex<Vec<String>>,
 }
 
 pub const MAX_RESPONSE: usize = 1 << 20;
+
+/// Documents of at least this size are announced with `Expect: 100-continue`.
+const EXPECT_FROM: u64 = 1 << 20;
+
+/// The `unsupported-attributes` group of an answer as `name=value` strings.
+fn describe_unsupported(ans: &Message) -> Vec<String> {
+    let mut out = Vec::new();
+    for g in ans.groups_of(tag::UNSUPPORTED) {
+        for a in g.attrs.iter().take(20) {
+            let v = a.values.first().map(|v| match v {
+                Value::OutOfBand(_) => String::new(),
+                v => v
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_int().map(|i| i.to_string()))
+                    .unwrap_or_default(),
+            });
+            let name = axross_printer_core::text::sanitize(&a.name, 64);
+            out.push(match v.filter(|v| !v.is_empty()) {
+                Some(v) => format!("{name}={}", axross_printer_core::text::sanitize(&v, 64)),
+                None => name,
+            });
+        }
+    }
+    out
+}
 
 impl IppClient {
     pub fn new(uri: PrinterUri, trust: TrustMode, allow_plain: bool) -> Result<IppClient> {
@@ -120,6 +149,7 @@ impl IppClient {
             timeout: Duration::from_secs(15),
             allow_plain,
             request_id: AtomicU32::new(1),
+            notes: Default::default(),
             version: std::sync::Mutex::new((2, 0)),
         })
     }
@@ -174,6 +204,7 @@ impl IppClient {
         // again: every attempt asks the source for a fresh reader
         let uri = self.uri.clone();
         let mut retried_version = false;
+        let mut no_expect = false;
         loop {
             let head = codec::encode(msg)?;
             let mut headers = vec![
@@ -191,6 +222,9 @@ impl IppClient {
                 }
                 headers.push(("Authorization".into(), format!("Basic {}", base64(format!("{u}:{p}").as_bytes()))));
             }
+            // a big document: ask first (`Expect: 100-continue`), so that a 401,
+            // 413 or 426 arrives before the upload and not after it
+            let expect_continue = !no_expect && doc.as_ref().is_some_and(|(_, l)| l.is_some_and(|n| n >= EXPECT_FROM));
             let body = match &doc {
                 None => Body::Bytes(head),
                 Some((source, len)) => {
@@ -202,25 +236,31 @@ impl IppClient {
             conn.set_idle(Some(Duration::from_secs(60)));
             let host = host_header(&uri);
             let resp =
-                http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body }, MAX_RESPONSE)?;
+                http::exchange(&mut conn, Request { path: uri.path.clone(), host, headers, body, expect_continue }, MAX_RESPONSE)?;
             match resp.head.status {
                 200 => {}
+                // A redirect of a POST with a streamed document cannot be replayed
+                // safely, and following one would hand the document (and any
+                // password) to whatever the printer names: never followed. The
+                // location is shown so that the printer can be saved with it
+                // (docs/DESIGN.md 5.1).
                 301 | 302 | 307 | 308 => {
-                    let loc = resp.head.header("location").unwrap_or("");
-                    let next = PrinterUri::parse(loc).map_err(|_| Error::Protocol("bad redirect".into()))?;
-                    // same host only, never to a weaker scheme
-                    let stronger = !(uri.scheme == Scheme::Ipps && next.scheme == Scheme::Ipp);
-                    if next.host != uri.host || !stronger || (next.scheme == Scheme::Ipp && !self.allow_plain) {
-                        return Err(Error::Unsupported(format!("the printer redirects to {loc}: not followed")));
-                    }
-                    // the document stream was consumed by this attempt: it cannot be replayed
-                    return self.redirect_retry(msg, &next, deadline, resp.head.status);
+                    let loc = axross_printer_core::text::sanitize(resp.head.header("location").unwrap_or(""), 200);
+                    return Err(Error::Unsupported(format!(
+                        "the printer redirects to {loc} (HTTP {}): not followed. Save the printer with that address if it is the right one",
+                        resp.head.status
+                    )));
                 }
                 401 | 403 => {
                     return Err(Error::Rejected {
                         status: format!("http-{}", resp.head.status),
                         message: "authentication required (--user, --password-file)".into(),
                     });
+                }
+                // a firmware that does not know `Expect`: once more without it
+                417 if expect_continue => {
+                    no_expect = true;
+                    continue;
                 }
                 426 => {
                     return Err(Error::Unsupported("the printer requires an encrypted connection: use ipps://".into()));
@@ -230,6 +270,13 @@ impl IppClient {
                 }
             }
             let ans = codec::decode(&resp.body)?;
+            // the answer must belong to THIS request (RFC 8011 4.1.1)
+            if ans.request_id != msg.request_id {
+                return Err(Error::Protocol(format!(
+                    "the answer is for request {} but request {} was sent",
+                    ans.request_id, msg.request_id
+                )));
+            }
             if ans.code == 0x0503 && !retried_version && msg.version != (1, 1) {
                 // server-error-version-not-supported: speak 1.1
                 retried_version = true;
@@ -245,15 +292,20 @@ impl IppClient {
                     .unwrap_or_default();
                 return Err(Error::Rejected { status: codec::status_name(ans.code).to_string(), message });
             }
+            // successful-ok-ignored-or-substituted-attributes (0x0001) and
+            // ...-conflicting-attributes (0x0002): the job runs, but not as asked
+            if matches!(ans.code, 0x0001 | 0x0002) {
+                let notes = describe_unsupported(&ans);
+                self.notes.lock().unwrap_or_else(|e| e.into_inner()).extend(notes);
+            }
             return Ok(ans);
         }
     }
 
-    fn redirect_retry(&self, _msg: &mut Message, _uri: &PrinterUri, _d: Deadline, status: u16) -> Result<Message> {
-        // a redirect of a POST with a streamed document cannot be replayed safely
-        Err(Error::Unsupported(format!(
-            "the printer answered with a redirect (HTTP {status}); save the printer with its final address"
-        )))
+    /// The attributes the printer ignored or changed in the answers since the
+    /// last call (e.g. `copies=3`, `sides=two-sided-long-edge`).
+    pub fn take_notes(&self) -> Vec<String> {
+        std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn get_printer_attributes(&self, wanted: &[&str]) -> Result<Group> {

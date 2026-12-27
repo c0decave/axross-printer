@@ -160,7 +160,15 @@ pub struct Request {
     pub host: String,
     pub headers: Vec<(String, String)>,
     pub body: Body,
+    /// Send `Expect: 100-continue` and wait a moment for the printer's word
+    /// before the (large) body goes out: a 401, 413 or 426 then arrives
+    /// before the upload, not after it.
+    pub expect_continue: bool,
 }
+
+/// How long to wait for `100 Continue` (or an early final answer); a printer
+/// that says nothing gets the body after this (RFC 9110 10.1.1).
+pub const EXPECT_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 pub struct Response {
     pub head: Head,
@@ -174,6 +182,9 @@ fn write_head(conn: &mut Conn, req: &Request, len: Option<u64>) -> std::io::Resu
     );
     for (k, v) in &req.headers {
         h.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if req.expect_continue {
+        h.push_str("Expect: 100-continue\r\n");
     }
     match len {
         Some(n) => h.push_str(&format!("Content-Length: {n}\r\n")),
@@ -222,10 +233,45 @@ pub fn exchange(conn: &mut Conn, req: Request, max_body: usize) -> Result<Respon
         Body::Bytes(b) => Some(b.len() as u64),
         Body::Stream(_, l) => *l,
     };
-    let sent = write_head(conn, &req, len).and_then(|_| write_body(conn, req.body)).and_then(|_| conn.flush());
-    let mut send_err = sent.err();
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
+    let mut send_err = write_head(conn, &req, len).and_then(|_| conn.flush()).err();
+    let mut upload = send_err.is_none();
+    if upload && req.expect_continue {
+        // wait for `100 Continue`, or for a final answer that makes the
+        // upload pointless; silence is a go-ahead
+        conn.set_idle(Some(EXPECT_WAIT));
+        loop {
+            match parse_head(&buf)? {
+                Some((h, used)) if h.status == 100 => {
+                    buf.drain(..used);
+                    break;
+                }
+                Some(_) => {
+                    upload = false;
+                    break;
+                }
+                None => {}
+            }
+            match conn.read(&mut chunk) {
+                Ok(0) => {
+                    upload = false;
+                    break;
+                }
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => break,
+                Err(e) => {
+                    send_err = Some(e);
+                    upload = false;
+                    break;
+                }
+            }
+        }
+        conn.set_idle(Some(std::time::Duration::from_secs(60)));
+    }
+    if upload {
+        send_err = write_body(conn, req.body).and_then(|_| conn.flush()).err();
+    }
     let (head, used) = loop {
         match parse_head(&buf)? {
             Some((h, used)) if h.status == 100 => {

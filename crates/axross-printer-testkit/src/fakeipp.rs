@@ -48,6 +48,19 @@ pub struct State {
     pub auth_headers: Vec<String>,
     /// Answer the next request with this IPP status.
     pub fail_next: Option<u16>,
+    /// Answer the next job with 0x0001 (ignored or substituted attributes)
+    /// and these attributes in the unsupported-attributes group.
+    pub substitute_next: Option<Vec<Attribute>>,
+    /// Answer the next request with a wrong request id.
+    pub wrong_request_id_next: bool,
+    /// Requests that carried `Expect: 100-continue`.
+    pub expects: usize,
+    /// Body bytes the fake read (a 401 before the body leaves it at 0).
+    pub body_bytes: usize,
+    /// Ignore `Expect` and wait for the body, as old firmware does.
+    pub ignore_expect: bool,
+    /// Answer `Expect` with 417 Expectation Failed.
+    pub reject_expect: bool,
     /// Versions seen in requests.
     pub versions: Vec<(u8, u8)>,
     pub requests: usize,
@@ -286,6 +299,27 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
             g.auth_headers.push(a);
         }
     }
+    // `Expect: 100-continue`: the answer before the body (RFC 9110 10.1.1)
+    if hdr("expect").is_some_and(|v| v.eq_ignore_ascii_case("100-continue")) {
+        let (ignore, reject, auth) = {
+            let mut g = st.lock().unwrap();
+            g.expects += 1;
+            (g.ignore_expect, g.reject_expect, g.require_auth.clone())
+        };
+        if reject {
+            r.get_mut().write_all(b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            return Ok(());
+        }
+        if !ignore {
+            if let Some(want) = auth
+                && hdr("authorization").as_deref() != Some(want.as_str())
+            {
+                r.get_mut().write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"printer\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+                return Ok(());
+            }
+            r.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        }
+    }
     // body
     let mut body = Vec::new();
     if hdr("transfer-encoding").is_some_and(|v| v.contains("chunked")) {
@@ -308,6 +342,7 @@ fn handle(tcp: TcpStream, st: Arc<Mutex<State>>, tls: Option<Arc<rustls::ServerC
         body = vec![0u8; n];
         r.read_exact(&mut body)?;
     }
+    st.lock().unwrap().body_bytes += body.len();
     drop(r);
     if mode == Mode::Garbage {
         s.write_all(b"\x00\x01garbage that is not http\r\n\r\n")?;
@@ -386,6 +421,9 @@ fn respond(st: &Arc<Mutex<State>>, req: Message) -> Message {
     if s.only_v11 && req.version.0 >= 2 {
         return status_msg((1, 1), 0x0503, req.request_id);
     }
+    if std::mem::take(&mut s.wrong_request_id_next) {
+        return status_msg(req.version, 0, req.request_id.wrapping_add(7));
+    }
     if let Some(code) = s.fail_next.take() {
         return status_msg(req.version, code, req.request_id);
     }
@@ -427,6 +465,12 @@ fn respond(st: &Arc<Mutex<State>>, req: Message) -> Message {
                 attrs,
                 data: req.data.clone(),
             };
+            if let Some(attrs) = s.substitute_next.take() {
+                m.code = 0x0001;
+                let mut g = Group::new(tag::UNSUPPORTED);
+                g.attrs = attrs;
+                m.groups.push(g);
+            }
             m.groups.push(job_group(&job, false));
             s.jobs.push(job);
         }
