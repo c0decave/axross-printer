@@ -11,8 +11,8 @@
 #   * -c COMMAND is run for each job with the job FILE as its argument (not on
 #     stdin); -k keeps the job files in the spool directory (-d), named
 #     JOBID-NAME.EXT;
-#   * -r off: no DNS-SD (a runner has no Avahi); -n 127.0.0.1: the host name it
-#     puts in its printer URI;
+#   * -r off: no DNS-SD (a runner has no Avahi); -n localhost: the name it listens on
+#     and puts in its printer URI (an address as the name has no IPv6 twin and it ends);
 #   * -vvv: what it logs about each request.
 # When a step fails, the logs are turned into annotations (scripts/ci/annotate.py)
 # so the failure can be read from the check run without the job's log.
@@ -81,22 +81,38 @@ chmod +x "$WORK/save.sh"
 
 step "start ippeveprinter on 127.0.0.1:$PORT"
 ippeveprinter --version > "$LOGS/printer.log" 2>&1 || true
-ippeveprinter -p "$PORT" -n 127.0.0.1 -d "$SPOOL" -c "$WORK/save.sh" -k -r off -vvv \
-    -f application/pdf,image/pwg-raster,image/urf,image/jpeg "axross-test" >> "$LOGS/printer.log" 2>&1 &
-PID=$!
-i=0
-while [ "$i" -lt 40 ]; do
-    if ! kill -0 "$PID" 2>/dev/null; then
-        echo "ippeveprinter exited before it listened"
-        exit 1
-    fi
-    if "$PYTHON" -c "import socket; socket.create_connection(('127.0.0.1', $PORT), 1).close()" 2>/dev/null; then
+# ippeveprinter makes an IPv4 and an IPv6 listener for the host name it is given: with
+# -n 127.0.0.1 there is no IPv6 address for that name and it ends ("Unable to create
+# IPv6 listener"). -n localhost has both (::1 and 127.0.0.1); make sure the runner's
+# loopback has IPv6, and without -n as the second try.
+sudo -n sysctl -w net.ipv6.conf.lo.disable_ipv6=0 >> "$LOGS/printer.log" 2>&1 || true
+listening() {
+    "$PYTHON" -c "import socket; socket.create_connection(('127.0.0.1', $PORT), 1).close()" 2>/dev/null
+}
+PID=
+for NAMEARG in "-n localhost" ""; do
+    echo "== ippeveprinter ${NAMEARG:-without -n}" >> "$LOGS/printer.log"
+    # shellcheck disable=SC2086
+    ippeveprinter -p "$PORT" $NAMEARG -d "$SPOOL" -c "$WORK/save.sh" -k -r off -vvv \
+        -f application/pdf,image/pwg-raster,image/urf,image/jpeg "axross-test" >> "$LOGS/printer.log" 2>&1 &
+    PID=$!
+    i=0
+    while [ "$i" -lt 20 ]; do
+        kill -0 "$PID" 2>/dev/null || break
+        listening && break
+        i=$((i + 1))
+        sleep 0.5
+    done
+    if kill -0 "$PID" 2>/dev/null && listening; then
         break
     fi
-    i=$((i + 1))
-    sleep 0.5
+    kill "$PID" 2>/dev/null || true
+    PID=
 done
-"$PYTHON" -c "import socket; socket.create_connection(('127.0.0.1', $PORT), 1).close()"
+if [ -z "$PID" ]; then
+    echo "ippeveprinter did not start (see its log)"
+    exit 1
+fi
 
 step "what the printer reports (ipptool, for the log only)"
 ipptool -tv "ipp://127.0.0.1:$PORT/ipp/print" get-printer-attributes.test > "$LOGS/ipptool.log" 2>&1 || true
