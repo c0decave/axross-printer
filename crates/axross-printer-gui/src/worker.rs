@@ -219,7 +219,7 @@ fn with_as_is_default(store: &Store, spec: &axross_printer_engine::PrinterSpec, 
     let mut o = opts.clone();
     if !o.as_is {
         o.as_is_when_possible =
-            axross_printer_engine::plan::as_is_preferred(&store.load_settings().unwrap_or_default(), &spec.saved);
+            axross_printer_engine::plan::as_is_preferred(&store.load_settings_safe().settings, &spec.saved);
     }
     o
 }
@@ -469,7 +469,14 @@ fn handle(
                 }
             }
         }
-        Req::LoadSettings => send(Res::Settings(store.load_settings())),
+        Req::LoadSettings => {
+            // a damaged file: say so loudly, and go on with what stays in force (never silently relaxed)
+            let l = store.load_settings_safe();
+            if let Some(w) = l.warning {
+                send(Res::Settings(Err(Error::Local(w))));
+            }
+            send(Res::Settings(Ok(l.settings)));
+        }
         Req::SaveSettings(s) => {
             let r = store.update_settings(|x| *x = s.clone()).map(|_| s);
             send(Res::Settings(r));

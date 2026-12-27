@@ -55,6 +55,9 @@ fn store() -> Result<Store> {
 
 fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
     let mut ctx = Ctx::new(store);
+    if let Some(w) = &ctx.settings_warning {
+        eprintln!("warning: {w}");
+    }
     if let Some(t) = p.num("timeout")? {
         ctx.timeout = Duration::from_secs(t.clamp(1, 600));
     }
@@ -219,7 +222,7 @@ fn after_connect(spec: &PrinterSpec, ctx: &Ctx, store: &Store, p: &Parsed) {
             return;
         }
     };
-    let settings = store.load_settings().unwrap_or_default();
+    let settings = store.load_settings_safe().settings;
     let switched = match upgrade::auto_switch(&c, &spec.name, &adv, &settings) {
         Ok(r) => r,
         Err(e) => {
@@ -793,7 +796,7 @@ fn print(rest: &[String]) -> Result<i32> {
     // choice); --render turns it off for this run, --as-is forces it
     if !opts.as_is && !p.flag("render") {
         opts.as_is_when_possible =
-            axross_printer_engine::plan::as_is_preferred(&store.load_settings().unwrap_or_default(), &spec.saved);
+            axross_printer_engine::plan::as_is_preferred(&store.load_settings_safe().settings, &spec.saved);
     }
     let opts = opts;
     let save = p.get("save");

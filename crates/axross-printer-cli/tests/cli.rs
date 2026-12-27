@@ -218,6 +218,32 @@ fn strict_scan_refuses_printer_control_and_asks_for_dynamic_code() {
 }
 
 #[test]
+fn a_damaged_settings_file_never_relaxes_strict_scanning() {
+    let t = T::new("damaged-settings");
+    let evil = t.file("evil.ps", b"%!PS-Adobe-3.0\n(x) deletefile\n");
+    std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
+    let out_file = t.dir.join("o5");
+    for damaged in ["strict_scan = true\n= broken\n", "strict-scan = true\n", "strict_scan = \"yes\"\n"] {
+        std::fs::write(t.dir.join("cfg/settings.toml"), damaged).unwrap();
+        let o = t.run(&["print", &evil, "--offline", "ps", "--save", out_file.to_str().unwrap()]);
+        assert_eq!(code(&o), 6, "{damaged:?}: still strict: {}", err(&o));
+        assert!(err(&o).contains("warning: settings.toml is damaged and was ignored"), "{damaged:?}: {}", err(&o));
+    }
+    // the damaged texts were kept
+    let kept = std::fs::read_dir(t.dir.join("cfg"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("settings.toml.damaged-"))
+        .count();
+    assert_eq!(kept, 3);
+    // a file that does not mention strict: the defaults, loudly
+    std::fs::write(t.dir.join("cfg/settings.toml"), "scan_warnings = maybe\n").unwrap();
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", out_file.to_str().unwrap()]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("the defaults are used"), "{}", err(&o));
+}
+
+#[test]
 fn by_default_scan_findings_are_warnings_and_the_file_is_sent() {
     let t = T::new("warn");
     let evil = t.file("evil.ps", b"%!PS-Adobe-3.0\n(x) deletefile\n");

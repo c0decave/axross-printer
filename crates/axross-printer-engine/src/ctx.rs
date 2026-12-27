@@ -54,6 +54,8 @@ pub struct Ctx {
     /// Strict mode only (`--allow-printer-control`): passthrough files may
     /// carry PJL/PS control. No effect in the other modes.
     pub allow_printer_control: bool,
+    /// Set when `settings.toml` was damaged and was not used as it is: the program says so.
+    pub settings_warning: Option<String>,
     /// Strict mode only (`--allow-dynamic-ps`, or the GUI's confirmation):
     /// this job may carry PostScript that runs code the scanner cannot check.
     /// Named device operations stay refused. No effect in the other modes.
@@ -76,6 +78,8 @@ impl StoreHandle {
 
 impl Ctx {
     pub fn new(store: &Store) -> Ctx {
+        // a damaged settings file never relaxes anything: see Store::load_settings_safe
+        let loaded = store.load_settings_safe();
         Ctx {
             store: std::sync::Arc::new(StoreHandle(store.dir().to_path_buf())),
             cancel: CancelToken::new(),
@@ -85,8 +89,8 @@ impl Ctx {
             replace_pin: false,
             insecure_tls: false,
             auth: None,
-            // (a damaged settings file means the defaults, never a failure here)
-            scan: store.load_settings().map(|s| ScanPolicy::of(&s)).unwrap_or_default(),
+            scan: ScanPolicy::of(&loaded.settings),
+            settings_warning: loaded.warning,
             allow_printer_control: false,
             allow_dynamic_ps: false,
             snmp_community: "public".into(),

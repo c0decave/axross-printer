@@ -196,6 +196,8 @@ pub struct App {
     pub poll_every: Duration,
     pub dropped: Option<String>,
     pub settings: axross_printer_core::Settings,
+    /// settings.toml was damaged: what stays in force instead, until the user saves again.
+    pub settings_warning: Option<String>,
     pub show_settings: bool,
     pub files: crate::files::Files,
     pub tab: crate::files::Tab,
@@ -249,6 +251,7 @@ impl App {
             poll_every: Duration::from_secs(20),
             dropped: None,
             settings: Default::default(),
+            settings_warning: None,
             show_settings: false,
             files,
             tab: crate::files::Tab::Printer,
@@ -795,7 +798,14 @@ impl App {
                 }
                 Err(e) => self.say(false, format!("could not switch {printer}: {e}")),
             },
-            Res::Settings(Err(e)) => self.say(false, format!("settings: {e}")),
+            Res::Settings(Err(e)) => {
+                let t = e.to_string();
+                if t.contains("is damaged") {
+                    // loud and lasting (a toast alone would be gone in seconds)
+                    self.settings_warning = Some(t.clone());
+                }
+                self.say(false, format!("settings: {t}"));
+            }
         }
     }
 

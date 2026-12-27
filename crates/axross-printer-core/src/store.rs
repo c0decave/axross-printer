@@ -88,6 +88,7 @@ struct Pin {
 /// General settings (`settings.toml`), read by the CLI and the GUI alike.
 /// The CLI's flags override them for one run.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Warn about printer-control commands and PostScript that runs code the
     /// scanner cannot check, in documents that are sent as they are. On by
@@ -233,6 +234,16 @@ impl UiSettings {
         }
         self
     }
+}
+
+/// The settings as they were saved the last time: what stays in force if `settings.toml` is damaged.
+const LAST_GOOD: &str = "settings.last-good.toml";
+
+/// The settings a program runs with, and what to tell the user if the file was damaged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsLoad {
+    pub settings: Settings,
+    pub warning: Option<String>,
 }
 
 pub struct Store {
@@ -445,13 +456,87 @@ impl Store {
         toml::from_str(&t).map_err(|e| Error::Local(format!("settings.toml: {e}")))
     }
 
-    /// Read, change and write the general settings under the store's lock.
+    /// The general settings for a program that must go on: a damaged or mistyped file
+    /// never relaxes anything silently. The last settings that were saved
+    /// (`settings.last-good.toml`) stay in force; without them the defaults are used, and
+    /// strict scanning stays ON when the damaged file so much as mentions it. The damaged
+    /// file is copied to `settings.toml.damaged-TIME-N` first (it is never lost), and the
+    /// caller gets a warning to show, loudly.
+    pub fn load_settings_safe(&self) -> SettingsLoad {
+        match self.load_settings() {
+            Ok(s) => {
+                // the first good file becomes the "last known" one
+                if !self.dir.join(LAST_GOOD).exists()
+                    && let Ok(t) = toml::to_string(&s)
+                {
+                    let _ = self.write(LAST_GOOD, &t);
+                }
+                SettingsLoad { settings: s, warning: None }
+            }
+            Err(e) => {
+                let raw = self.read("settings.toml").unwrap_or_default();
+                let kept = self.keep_damaged("settings.toml", &raw);
+                let last = self
+                    .read(LAST_GOOD)
+                    .ok()
+                    .filter(|t| !t.trim().is_empty())
+                    .and_then(|t| toml::from_str::<Settings>(&t).ok());
+                let mut how = if last.is_some() {
+                    "the last settings that were saved stay in force".to_string()
+                } else {
+                    "the defaults are used".to_string()
+                };
+                let mut s = last.unwrap_or_default();
+                if !s.strict_scan && raw.to_ascii_lowercase().contains("strict") {
+                    s.strict_scan = true;
+                    how.push_str("; strict scanning stays ON (the damaged file mentions it)");
+                }
+                let kept = kept.map(|k| format!("; the damaged file was kept as {k}")).unwrap_or_default();
+                SettingsLoad {
+                    settings: s,
+                    warning: Some(format!("settings.toml is damaged and was ignored ({e}): {how}{kept}")),
+                }
+            }
+        }
+    }
+
+    /// Copy a damaged file next to itself (`NAME.damaged-SECONDS-N`) unless the same bytes are
+    /// kept already; at most 5 copies are made. Returns the file name that holds it.
+    fn keep_damaged(&self, file: &str, raw: &str) -> Option<String> {
+        if raw.is_empty() {
+            return None;
+        }
+        let prefix = format!("{file}.damaged-");
+        let mut n = 0;
+        if let Ok(rd) = std::fs::read_dir(&self.dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) {
+                    n += 1;
+                    if std::fs::read_to_string(e.path()).is_ok_and(|t| t == raw) {
+                        return Some(name);
+                    }
+                }
+            }
+        }
+        if n >= 5 {
+            return None;
+        }
+        let name = format!("{prefix}{}-{n}", now_secs());
+        self.write(&name, raw).ok().map(|()| name)
+    }
+
+    /// Read, change and write the general settings under the store's lock. A damaged file
+    /// is not replaced by plain defaults: the change starts from what
+    /// [`Store::load_settings_safe`] keeps in force, and the old file is kept.
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
         self.locked(|| {
-            let mut s = self.load_settings().unwrap_or_default();
+            let mut s = self.load_settings_safe().settings;
             f(&mut s);
             let t = toml::to_string(&s).map_err(|e| Error::Local(format!("settings.toml: {e}")))?;
-            self.write("settings.toml", &t)
+            self.write("settings.toml", &t)?;
+            let _ = self.write(LAST_GOOD, &t);
+            Ok(())
         })
     }
 
@@ -603,6 +688,54 @@ mod tests {
         s.update_settings(|x| x.strict_scan = true).unwrap();
         assert!(s.load_settings().unwrap().strict_scan, "a damaged file is replaced, not a blocker");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_damaged_settings_file_fails_closed_and_is_kept() {
+        let d = tmp("settings-damaged");
+        let s = Store::at(&d);
+        let strict = |s: &Store| s.load_settings_safe();
+        // strict on, then the file is damaged in every way a typo can: nothing relaxes
+        s.update_settings(|x| x.strict_scan = true).unwrap();
+        for bad in [
+            "strict_scan = true\n= broken",
+            "strict-scan = true\n",
+            "strict_scan = \"yes\"\n",
+            "strict_scan = true\nunknown_key = 1\n",
+        ] {
+            std::fs::write(d.join("settings.toml"), bad).unwrap();
+            let l = strict(&s);
+            assert!(l.settings.strict_scan, "{bad:?}: strict stays on");
+            let w = l.warning.expect("a loud warning");
+            assert!(w.contains("settings.toml is damaged") && w.contains("damaged-"), "{w}");
+        }
+        // the damaged texts are kept, not lost
+        let kept: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("settings.toml.damaged-"))
+            .collect();
+        assert_eq!(kept.len(), 4, "{kept:?}");
+        // saving something else from a damaged state starts from what stays in force, and keeps the old file
+        std::fs::write(d.join("settings.toml"), "strict_scan = tru\n").unwrap();
+        s.update_settings(|x| x.as_is = true).unwrap();
+        let now = s.load_settings().unwrap();
+        assert!(now.strict_scan && now.as_is, "{now:?}");
+        assert!(s.load_settings_safe().warning.is_none());
+        // no history at all and a damaged file that does not mention strict: the defaults, with the warning
+        let d2 = tmp("settings-damaged-2");
+        std::fs::create_dir_all(&d2).unwrap();
+        let s2 = Store::at(&d2);
+        std::fs::write(d2.join("settings.toml"), "scan_warnings = nope\n").unwrap();
+        let l = s2.load_settings_safe();
+        assert_eq!(l.settings, Settings::default());
+        let w = l.warning.unwrap();
+        assert!(w.contains("the defaults are used"), "{w}");
+        // a file that mentions strict but has no good copy: strict is the safe side
+        std::fs::write(d2.join("settings.toml"), "strict_scan = ?\n").unwrap();
+        assert!(s2.load_settings_safe().settings.strict_scan);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d2);
     }
 
     #[test]

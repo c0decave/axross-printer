@@ -615,6 +615,27 @@ fn warnings_off_in_the_settings_means_no_warning_at_all() {
 }
 
 #[test]
+fn a_damaged_settings_file_keeps_strict_on_and_says_so() {
+    let rig = Rig::new("scan-damaged");
+    let f = ps_printer(&rig);
+    rig.store().update_settings(|s| s.strict_scan = true).unwrap();
+    std::fs::write(rig.store().dir().join("settings.toml"), "strict_scan = true\n= broken\n").unwrap();
+    let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    // the window goes on with strict ON, and tells the user about the damaged file
+    assert!(pump(&mut h, 10, |a| a.settings.strict_scan));
+    assert!(
+        pump(&mut h, 10, |a| a.settings_warning.as_deref().is_some_and(|w| w.contains("settings.toml is damaged"))),
+        "no loud notice"
+    );
+    print_and_wait(&mut h, &evil);
+    let e = h.state().print.as_ref().unwrap().error.clone().unwrap();
+    assert!(e.contains("never sends"), "{e}");
+    assert!(f.jobs().is_empty());
+}
+
+#[test]
 fn strict_mode_from_the_settings_refuses_control_and_keeps_the_dialog_for_dynamic_code() {
     let rig = Rig::new("scan-strict");
     let f = ps_printer(&rig);

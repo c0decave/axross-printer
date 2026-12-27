@@ -169,6 +169,10 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .fixed_size(vec2(560.0, 0.0))
             .show(ctx, |ui| {
+                if let Some(w) = &self.settings_warning {
+                    ui.label(RichText::new(w.as_str()).color(p.bad));
+                    ui.add_space(6.0);
+                }
                 ui.label(RichText::new("DOCUMENTS SENT AS THEY ARE (PostScript, PCL, PDF)").small().color(p.muted).strong());
                 ui.add_space(4.0);
                 ui.add_enabled(
@@ -221,6 +225,8 @@ impl App {
             });
         if s != self.settings {
             self.settings = s.clone();
+            // saving replaces the damaged file: the warning is done
+            self.settings_warning = None;
             self.send(Req::SaveSettings(s));
         }
         if !open {
