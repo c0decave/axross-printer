@@ -238,3 +238,50 @@ fn a_streamed_render_has_one_deadline_a_page_deadline_and_a_page_cap() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(axross_printer_render::live_stragglers(), 0);
 }
+
+/// One page with a single `w` x `h` RGB Flate image whose data is a few KiB.
+fn pdf_with_image(w: i32, h: i32) -> Vec<u8> {
+    use pdf_writer::{Finish, Name, Pdf, Rect, Ref};
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(&vec![0u8; 3 * 64 * 64]).unwrap();
+    let data = z.finish().unwrap();
+    let mut b = Pdf::new();
+    let (cat, tree, page, content, img) = (Ref::new(1), Ref::new(2), Ref::new(3), Ref::new(4), Ref::new(5));
+    b.catalog(cat).pages(tree);
+    b.pages(tree).kids([page]).count(1);
+    let mut p = b.page(page);
+    p.parent(tree).media_box(Rect::new(0.0, 0.0, 200.0, 200.0)).contents(content);
+    p.resources().x_objects().pair(Name(b"Im"), img);
+    p.finish();
+    b.stream(content, b"q 200 0 0 200 0 0 cm /Im Do Q");
+    let mut im = b.image_xobject(img, &data);
+    im.filter(pdf_writer::Filter::FlateDecode);
+    im.width(w).height(h);
+    im.color_space().device_rgb();
+    im.bits_per_component(8);
+    im.finish();
+    b.finish()
+}
+
+#[test]
+fn a_pdf_with_a_huge_image_is_refused_before_anything_is_decoded() {
+    // 30000 x 30000 RGB would be 4 GiB of RGBA; the file is a few KiB
+    let pdf = pdf_with_image(30000, 30000);
+    assert!(pdf.len() < 10_000);
+    for b in [Budget::default(), Budget::preview(Duration::from_secs(8), CancelToken::new())] {
+        let t = Instant::now();
+        let e = open_bytes(pdf.clone(), (595, 842), &b).err().expect("refused");
+        assert!(matches!(&e, Error::Conversion(m) if m.contains("30000 x 30000")), "{e:?}");
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+    // the preview's budget is much smaller than a print job's: 8000 x 8000 passes one, not the other
+    let mid = pdf_with_image(8000, 8000);
+    assert!(open_bytes(mid.clone(), (595, 842), &Budget::default()).is_ok());
+    assert!(open_bytes(mid, (595, 842), &Budget::preview(Duration::from_secs(8), CancelToken::new())).is_err());
+    // an ordinary image page still opens and renders under the preview budget
+    let ok = pdf_with_image(64, 64);
+    let b = Budget::preview(Duration::from_secs(8), CancelToken::new());
+    let doc = open_bytes(ok, (595, 842), &b).unwrap();
+    assert_eq!(doc.pages.len(), 1);
+}

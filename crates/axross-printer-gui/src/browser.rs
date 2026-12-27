@@ -163,6 +163,8 @@ struct Shared {
     fs: Arc<dyn Fs>,
     store_dir: PathBuf,
     blocked: AtomicUsize,
+    /// The token of the preview that is rendering (a newer one cancels it).
+    preview: Mutex<Option<axross_printer_core::CancelToken>>,
     answers: Mutex<HashMap<u64, Sender<Option<Answer>>>>,
 }
 
@@ -191,7 +193,13 @@ const TOO_MANY: &str =
 pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> BrowserWorker {
     let (tx, req_rx) = channel::<BReq>();
     let (res_tx, rx) = channel::<BRes>();
-    let shared = Arc::new(Shared { fs, store_dir, blocked: AtomicUsize::new(0), answers: Mutex::new(HashMap::new()) });
+    let shared = Arc::new(Shared {
+        fs,
+        store_dir,
+        blocked: AtomicUsize::new(0),
+        preview: Mutex::new(None),
+        answers: Mutex::new(HashMap::new()),
+    });
     std::thread::Builder::new()
         .name("browser-dispatch".into())
         .spawn(move || {
@@ -298,7 +306,11 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             let Some(_slot) = Slot::take(sh) else {
                 return send(BRes::Preview { id, result: Err(TOO_MANY.into()) });
             };
-            send(BRes::Preview { id, result: preview(&path, &sh.store_dir) });
+            let token = axross_printer_core::CancelToken::new();
+            if let Some(old) = sh.preview.lock().unwrap_or_else(|e| e.into_inner()).replace(token.clone()) {
+                old.cancel();
+            }
+            send(BRes::Preview { id, result: preview(&path, &sh.store_dir, token) });
         }
         BReq::Classify { id, paths, recursive, printer } => {
             let Some(_slot) = Slot::take(sh) else {
@@ -340,7 +352,7 @@ pub const PREVIEW_MAX_FILE: u64 = 32 << 20;
 /// of a PDF or a picture through the same parsers and budgets as printing
 /// (a file over [`PREVIEW_MAX_FILE`], or anything that is not a plain file,
 /// gets no picture). Printer-language files are not rendered.
-fn preview(path: &Path, store_dir: &Path) -> Result<PreviewData, String> {
+fn preview(path: &Path, store_dir: &Path, cancel: axross_printer_core::CancelToken) -> Result<PreviewData, String> {
     use fsops::Kind;
     let md = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !md.is_file() {
@@ -375,6 +387,7 @@ fn preview(path: &Path, store_dir: &Path) -> Result<PreviewData, String> {
             let store = Store::at(store_dir);
             let mut ctx = axross_printer_engine::Ctx::new(&store);
             ctx.job_budget = Duration::from_secs(8);
+            ctx.cancel = cancel;
             ctx.max_pages = 1000;
             let opts = axross_printer_core::JobOptions::default();
             let (page, pages) =

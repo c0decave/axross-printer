@@ -446,6 +446,71 @@ fn dry_planning_and_preview() {
     assert!(page.data.as_chunks::<3>().0.iter().any(|c| c[2] > 180 && c[0] < 90));
 }
 
+/// A one-page PDF with a single `w` x `h` RGB image of 12 bytes of data (no xref table: readers rebuild it).
+fn pdf_with_declared_image(w: u32, h: u32) -> Vec<u8> {
+    format!(
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>\nendobj\n\
+4 0 obj\n<< /Length 30 >>\nstream\nq 200 0 0 200 0 0 cm /Im Do Q\nendstream\nendobj\n\
+5 0 obj\n<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n\
+abcdefghijkl\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn the_preview_checks_size_and_kind_before_reading_and_refuses_huge_images() {
+    let e = env("preview-guard");
+    let t = Instant::now();
+    // a 200 MiB file (sparse): refused from its size, never read
+    let big = e.dir.join("big.pdf");
+    std::fs::File::create(&big).unwrap().set_len(200 << 20).unwrap();
+    let err = run::preview(big.to_str().unwrap(), None, None, &JobOptions::default(), 0, 300, &e.ctx).unwrap_err();
+    assert!(err.to_string().contains("too large for a preview"), "{err}");
+    // a pipe named x.pdf is no file (and opening it would hang)
+    #[cfg(unix)]
+    {
+        let fifo = e.dir.join("x.pdf");
+        if std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()) {
+            let err =
+                run::preview(fifo.to_str().unwrap(), None, None, &JobOptions::default(), 0, 300, &e.ctx).unwrap_err();
+            assert!(err.to_string().contains("not a plain file"), "{err}");
+        }
+    }
+    // a declared 30000 x 30000 image: refused with its size, not decoded (that would be 4 GiB)
+    let hostile = e.file("huge.pdf", &pdf_with_declared_image(30000, 30000));
+    let err = run::preview(&hostile, None, None, &JobOptions::default(), 0, 300, &e.ctx).unwrap_err();
+    assert!(err.to_string().contains("30000 x 30000"), "{err}");
+    // the print path (conversion) refuses it the same way
+    let spec = {
+        let f = Fake9100::start();
+        e.save("raw", &f.uri(), |p| p.language = Some(Language::Pclxl));
+        std::mem::forget(f);
+        resolve(&e.store, "raw").unwrap()
+    };
+    let r = print_file(&spec, &hostile, &JobOptions::default(), &e.ctx, false, &mut no_events);
+    assert!(r.is_err_and(|x| x.to_string().contains("30000 x 30000")));
+    // a cancelled context stops a preview at once
+    let mut c = e.ctx.clone();
+    c.cancel = axross_printer_core::CancelToken::new();
+    c.cancel.cancel();
+    let ok = e.file("ok.pdf", &sample_pdf(1));
+    assert!(matches!(run::preview(&ok, None, None, &JobOptions::default(), 0, 300, &c), Err(Error::Cancelled)));
+    assert!(t.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn many_stuck_hostile_renders_do_not_stop_the_next_document() {
+    // (the pool itself is tested in the render crate; this is the engine seen from outside)
+    let e = env("preview-after");
+    let ok = e.file("ok.pdf", &sample_pdf(1));
+    for _ in 0..5 {
+        let hostile = e.file("h.pdf", &pdf_with_declared_image(30000, 30000));
+        assert!(run::preview(&hostile, None, None, &JobOptions::default(), 0, 300, &e.ctx).is_err());
+    }
+    assert!(run::preview(&ok, None, None, &JobOptions::default(), 0, 300, &e.ctx).is_ok());
+}
+
 #[test]
 fn status_polling_sends_pjl_only_when_the_profile_says_pjl() {
     let e = env("pjl-gate");

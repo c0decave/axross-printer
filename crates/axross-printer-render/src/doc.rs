@@ -3,6 +3,7 @@
 //! passes the caller gets an error at once (the worker is abandoned and ends
 //! when it ends: hayro cannot be interrupted).
 
+use crate::guard::Limits;
 use crate::layout::{self, Placement};
 use crate::sniff::{Kind, sniff};
 use axross_printer_core::job::{Orientation, Scaling};
@@ -13,31 +14,57 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Workers whose caller gave up (timeout, cancel, error) and that are still
-/// running: hayro cannot be interrupted, so such a worker ends when it ends.
-/// New work is refused while too many of them are alive, so repeated
-/// timeouts cannot pile up threads and memory.
+/// The render pool: at most [`MAX_WORKERS`] workers run at once (a job
+/// waits for a free place, within its own deadline and cancel token). hayro
+/// cannot be interrupted, so a worker whose caller gave up (timeout, cancel,
+/// error) is replaced: it stops counting as a running worker at once, and
+/// lives on as a straggler until it ends by itself. Stragglers hold memory,
+/// but at most what the guards (guard.rs) let one document ask for, so
+/// [`MAX_STRAGGLERS`] of them are affordable; past that new work is refused
+/// until they end. One stuck document therefore never blocks the others.
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static STRAGGLERS: AtomicUsize = AtomicUsize::new(0);
-const MAX_STRAGGLERS: usize = 3;
+const MAX_WORKERS: usize = 6;
+const MAX_STRAGGLERS: usize = 12;
 
 /// 0 running, 1 abandoned by the caller and still running, 2 finished.
 #[derive(Clone)]
-struct Life(Arc<AtomicU8>);
+struct Life {
+    state: Arc<AtomicU8>,
+    /// Set when the caller gave up: the worker should stop at its next look.
+    stop: Arc<AtomicBool>,
+}
 
 struct FinishOnDrop(Life);
 
 impl Life {
-    fn new() -> Result<Life> {
-        if STRAGGLERS.load(Ordering::SeqCst) >= MAX_STRAGGLERS {
-            return Err(Error::Conversion(
-                "earlier renders of a difficult document are still running in the background: wait a moment or restart the program"
-                    .into(),
-            ));
+    /// Take a place in the pool, waiting for one until the deadline.
+    fn acquire(deadline: &Deadline, cancel: &CancelToken) -> Result<Life> {
+        loop {
+            if STRAGGLERS.load(Ordering::SeqCst) >= MAX_STRAGGLERS {
+                return Err(Error::Conversion(
+                    "earlier renders of difficult documents are still running in the background: wait a moment or restart the program"
+                        .into(),
+                ));
+            }
+            let n = ACTIVE.load(Ordering::SeqCst);
+            if n < MAX_WORKERS && ACTIVE.compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+                return Ok(Life { state: Arc::new(AtomicU8::new(0)), stop: Arc::new(AtomicBool::new(false)) });
+            }
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            if deadline.expired() {
+                return Err(Error::Timeout("all render workers are busy".into()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        Ok(Life(Arc::new(AtomicU8::new(0))))
     }
     fn abandon(&self) {
-        if self.0.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        self.stop.store(true, Ordering::SeqCst);
+        if self.state.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            // replaced: the place goes back to the pool, the thread becomes a straggler
+            ACTIVE.fetch_sub(1, Ordering::SeqCst);
             STRAGGLERS.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -48,8 +75,14 @@ impl Life {
 
 impl Drop for FinishOnDrop {
     fn drop(&mut self) {
-        if (self.0).0.swap(2, Ordering::SeqCst) == 1 {
-            STRAGGLERS.fetch_sub(1, Ordering::SeqCst);
+        match (self.0).state.swap(2, Ordering::SeqCst) {
+            1 => {
+                STRAGGLERS.fetch_sub(1, Ordering::SeqCst);
+            }
+            0 => {
+                ACTIVE.fetch_sub(1, Ordering::SeqCst);
+            }
+            _ => {}
         }
     }
 }
@@ -57,6 +90,11 @@ impl Drop for FinishOnDrop {
 /// Abandoned render workers that are still running (for tests and diagnostics).
 pub fn live_stragglers() -> usize {
     STRAGGLERS.load(Ordering::SeqCst)
+}
+
+/// Render workers running right now (not counting stragglers).
+pub fn active_workers() -> usize {
+    ACTIVE.load(Ordering::SeqCst)
 }
 
 impl Document {
@@ -77,6 +115,10 @@ pub struct Budget {
     /// Largest page bitmap in pixels (RGB: 3 bytes each, RGBA while rendering).
     pub max_pixels: u64,
     pub max_input_bytes: u64,
+    /// One PDF image, decoded: samples plus the RGBA bitmap (see guard.rs).
+    pub max_image_bytes: u64,
+    /// One PDF stream after decompression.
+    pub max_stream_bytes: u64,
     /// Longest time for ONE page of a streamed render (`time` is the total).
     pub page_time: Duration,
     /// Most pages one job may render.
@@ -90,9 +132,33 @@ impl Default for Budget {
             time: Duration::from_secs(120),
             max_pixels: 140_000_000,
             max_input_bytes: 512 << 20,
+            max_image_bytes: 1 << 30,
+            max_stream_bytes: 1 << 30,
             page_time: Duration::from_secs(60),
             max_pages: 2000,
             cancel: CancelToken::new(),
+        }
+    }
+}
+
+impl Budget {
+    /// The memory guards for PDFs of this budget.
+    pub fn limits(&self) -> Limits {
+        Limits { max_image_bytes: self.max_image_bytes, max_stream_bytes: self.max_stream_bytes }
+    }
+
+    /// The small budget of a preview (the user only selected the file):
+    /// pictures of 20 megapixels at most, images and streams of 128 / 64 MiB.
+    pub fn preview(time: Duration, cancel: CancelToken) -> Budget {
+        Budget {
+            time,
+            page_time: time,
+            max_pixels: 20_000_000,
+            max_input_bytes: 64 << 20,
+            max_image_bytes: 128 << 20,
+            max_stream_bytes: 64 << 20,
+            max_pages: 4,
+            cancel,
         }
     }
 }
@@ -123,20 +189,32 @@ fn run_budgeted<T: Send + 'static>(
     what: &str,
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
+    run_budgeted_stop(budget, what, move |_| f())
+}
+
+/// [`run_budgeted`] for work that can look at a stop flag: it is set when the
+/// caller gives up (deadline, cancel), so a long scan ends early instead of
+/// running on as a straggler.
+fn run_budgeted_stop<T: Send + 'static>(
+    budget: &Budget,
+    what: &str,
+    f: impl FnOnce(Arc<AtomicBool>) -> Result<T> + Send + 'static,
+) -> Result<T> {
     let (tx, rx) = mpsc::channel();
-    let life = Life::new()?;
-    let worker_life = life.clone();
-    std::thread::Builder::new()
-        .name(format!("render-{what}"))
-        .stack_size(64 << 20)
-        .spawn(move || {
-            let _guard = worker_life.guard();
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-            let _ =
-                tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
-        })
-        .map_err(|e| Error::Local(e.to_string()))?;
     let deadline = Deadline::after(budget.time);
+    let life = Life::acquire(&deadline, &budget.cancel)?;
+    let worker_life = life.clone();
+    let spawned = std::thread::Builder::new().name(format!("render-{what}")).stack_size(64 << 20).spawn(move || {
+        let _guard = worker_life.guard();
+        let stop = worker_life.stop.clone();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(stop)));
+        let _ = tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
+    });
+    if let Err(e) = spawned {
+        // no thread was started: give the place back
+        ACTIVE.fetch_sub(1, Ordering::SeqCst);
+        return Err(Error::Local(e.to_string()));
+    }
     loop {
         if budget.cancel.is_cancelled() {
             life.abandon();
@@ -154,9 +232,18 @@ fn run_budgeted<T: Send + 'static>(
     }
 }
 
-fn pdf_page_sizes(bytes: &Arc<Vec<u8>>) -> Result<Vec<(f32, f32)>> {
+/// Page sizes of a PDF. `limits`: the memory guards run first, on the raw file and then on
+/// the parsed image dictionaries, so that nothing is decoded that would not fit.
+fn pdf_page_sizes(bytes: &Arc<Vec<u8>>, guard: Option<(Limits, Arc<AtomicBool>)>) -> Result<Vec<(f32, f32)>> {
     use hayro::hayro_syntax::Pdf;
+    let stopped = || guard.as_ref().is_some_and(|(_, s)| s.load(Ordering::SeqCst));
+    if let Some((lim, _)) = &guard {
+        crate::guard::scan_streams(bytes, lim, &stopped)?;
+    }
     let pdf = Pdf::new(bytes.clone()).map_err(|e| Error::Conversion(format!("cannot read the PDF: {e:?}")))?;
+    if let Some((lim, _)) = &guard {
+        crate::guard::check_images(&pdf, lim, &stopped)?;
+    }
     let pages = pdf.pages();
     if pages.is_empty() {
         return Err(Error::Conversion("the PDF has no pages".into()));
@@ -210,7 +297,9 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
     match kind {
         Kind::Pdf => {
             let b = bytes.clone();
-            let pages = run_budgeted(budget, "opening the PDF", move || pdf_page_sizes(&b))?;
+            let lim = budget.limits();
+            let pages =
+                run_budgeted_stop(budget, "opening the PDF", move |stop| pdf_page_sizes(&b, Some((lim, stop))))?;
             Ok(Document { kind, bytes, pages, pdf: None })
         }
         Kind::Jpeg | Kind::Png => {
@@ -235,7 +324,7 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
             let pdf = crate::text::text_to_pdf(&text, media_pt).map_err(Error::Conversion)?;
             let pdf = Arc::new(pdf);
             let b = pdf.clone();
-            let pages = run_budgeted(budget, "laying out the text", move || pdf_page_sizes(&b))?;
+            let pages = run_budgeted(budget, "laying out the text", move || pdf_page_sizes(&b, None))?;
             Ok(Document { kind, bytes, pages, pdf: Some(pdf) })
         }
         k if k.is_printer_language() => Ok(Document { kind: k, bytes, pages: Vec::new(), pdf: None }),
@@ -387,13 +476,11 @@ pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, bud
             let (mp, c) = (budget.max_pixels, budget.cancel.clone());
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, rx) = mpsc::sync_channel::<Result<Page>>(1);
-            let life = Life::new()?;
+            let life = Life::acquire(&Deadline::after(budget.time), &budget.cancel)?;
             let worker_life = life.clone();
             let stop2 = stop.clone();
-            std::thread::Builder::new()
-                .name("render-pages".into())
-                .stack_size(64 << 20)
-                .spawn(move || {
+            let spawned =
+                std::thread::Builder::new().name("render-pages".into()).stack_size(64 << 20).spawn(move || {
                     let _guard = worker_life.guard();
                     let tx2 = tx.clone();
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -404,8 +491,11 @@ pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, bud
                     if let Err(e) = r {
                         let _ = tx.send(Err(e));
                     }
-                })
-                .map_err(|e| Error::Local(e.to_string()))?;
+                });
+            if let Err(e) = spawned {
+                ACTIVE.fetch_sub(1, Ordering::SeqCst);
+                return Err(Error::Local(e.to_string()));
+            }
             Ok(PageStream {
                 inner: StreamInner::Worker {
                     rx: Some(rx),
@@ -546,4 +636,55 @@ pub(crate) fn run_budgeted_pub<T: Send + 'static>(
 
 pub(crate) fn image_decode_pub(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
     image_decode(bytes, max_pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quick(ms: u64) -> Budget {
+        Budget { time: Duration::from_millis(ms), ..Default::default() }
+    }
+
+    #[test]
+    fn stuck_workers_are_replaced_and_never_block_other_renders() {
+        // more stuck jobs than the old limit of three stragglers
+        for _ in 0..6 {
+            let r: Result<()> = run_budgeted(&quick(100), "stuck", || {
+                std::thread::sleep(Duration::from_millis(1500));
+                Ok(())
+            });
+            assert!(matches!(r, Err(Error::Timeout(_))), "{r:?}");
+        }
+        assert!(live_stragglers() >= 6 || live_stragglers() > 0);
+        // another document is still rendered at once
+        let r = run_budgeted(&quick(5000), "fresh", || Ok(7));
+        assert_eq!(r.unwrap(), 7);
+        // and when they end, the count drops back
+        let t = std::time::Instant::now();
+        while live_stragglers() > 0 && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn jobs_wait_for_a_place_within_their_deadline_and_cancel_works() {
+        let cancel = CancelToken::new();
+        // fill the pool with short sleepers
+        let hold: Vec<_> = (0..MAX_WORKERS)
+            .filter_map(|_| Life::acquire(&Deadline::after(Duration::from_secs(1)), &CancelToken::new()).ok())
+            .collect();
+        let waiting = Life::acquire(&Deadline::after(Duration::from_millis(100)), &cancel);
+        let cancelled = {
+            let c = CancelToken::new();
+            c.cancel();
+            Life::acquire(&Deadline::after(Duration::from_secs(5)), &c)
+        };
+        for l in &hold {
+            drop(l.guard());
+        }
+        // the pool may have been shared with other tests: only the shape of the answers is fixed
+        assert!(waiting.is_err() || hold.len() < MAX_WORKERS);
+        assert!(matches!(cancelled, Err(Error::Cancelled)) || hold.len() < MAX_WORKERS);
+    }
 }

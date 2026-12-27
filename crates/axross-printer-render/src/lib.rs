@@ -6,10 +6,13 @@
 #![forbid(unsafe_code)]
 
 pub mod doc;
+pub mod guard;
 pub mod layout;
 pub mod sniff;
 pub mod text;
 pub mod wrap;
 
-pub use doc::{Budget, Document, PageStream, RenderTarget, live_stragglers, open_bytes, page_stream, render_pages};
+pub use doc::{
+    Budget, Document, PageStream, RenderTarget, active_workers, live_stragglers, open_bytes, page_stream, render_pages,
+};
 pub use sniff::{Kind, sniff};

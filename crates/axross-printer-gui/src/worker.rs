@@ -200,6 +200,9 @@ pub struct Worker {
 
 type Cancels = Arc<Mutex<HashMap<u64, axross_printer_core::CancelToken>>>;
 
+/// The slot of the running preview in the cancel table (a job id is never this).
+const PREVIEW_KEY: u64 = u64::MAX;
+
 fn ctx_for(store: &Store, trust: &Trust, cancel: Option<axross_printer_core::CancelToken>) -> Ctx {
     let mut c = Ctx::new(store);
     c.timeout = Duration::from_secs(8);
@@ -351,7 +354,12 @@ fn handle(
             }
         }
         Req::Preview { id, path, printer, caps, opts, page } => {
-            let ctx = ctx_for(store, &Trust::default(), None);
+            // a newer preview replaces the one still rendering (it is told to stop at its next look)
+            let token = axross_printer_core::CancelToken::new();
+            if let Some(old) = cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(PREVIEW_KEY, token.clone()) {
+                old.cancel();
+            }
+            let ctx = ctx_for(store, &Trust::default(), Some(token));
             let spec = printer.as_deref().and_then(|p| resolve(store, p).ok());
             // (the preview shows our own rendering; a file sent as it is has no other picture)
             let opts = Box::new(JobOptions { as_is: false, ..*opts });

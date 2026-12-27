@@ -577,7 +577,21 @@ pub fn preview(
     max_px: u32,
     ctx: &Ctx,
 ) -> Result<(Page, u32)> {
-    let bytes = std::fs::read(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    // the size is looked at BEFORE anything is read: a preview never holds more than its cap,
+    // and a pipe or a device named x.pdf is no file to preview
+    let md = std::fs::metadata(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
+    if !md.is_file() {
+        return Err(Error::Conversion(format!("{path} is not a plain file")));
+    }
+    let b = Budget::preview(ctx.job_budget.min(Duration::from_secs(60)), ctx.cancel.clone());
+    if md.len() > b.max_input_bytes {
+        return Err(Error::Conversion(format!(
+            "{} is too large for a preview (more than {} MiB)",
+            axross_printer_core::text::sanitize(path, 80),
+            b.max_input_bytes >> 20
+        )));
+    }
+    let bytes = read_input(path, b.max_input_bytes)?;
     let media = match &opts.media {
         Some(m) => axross_printer_core::job::MediaSize::resolve(m)?,
         None => caps
@@ -590,12 +604,6 @@ pub fn preview(
             .unwrap_or_else(|| axross_printer_core::job::MediaSize::resolve("a4").expect("a4")),
     };
     let pt = ((media.w as f64 * 72.0 / 2540.0).round() as u32, (media.h as f64 * 72.0 / 2540.0).round() as u32);
-    let b = Budget {
-        time: Duration::from_secs(60),
-        cancel: ctx.cancel.clone(),
-        max_pixels: 20_000_000,
-        ..Default::default()
-    };
     let doc = open_bytes(bytes, pt, &b)?;
     if doc.pages.is_empty() {
         return Err(Error::Conversion("this is printer data: there is nothing to preview".into()));
