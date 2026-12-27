@@ -18,8 +18,13 @@ impl T {
         T { dir }
     }
     fn run(&self, args: &[&str]) -> Output {
+        // (no probe of other protocols reaches whatever listens on this machine's real ports)
+        self.run_ports(args, "ipps=1;ipp=1;raw=1;lpd=1;snmp=1")
+    }
+    fn run_ports(&self, args: &[&str], ports: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_axross-printer"))
             .args(args)
+            .env("AXROSS_PRINTER_PROBE_PORTS", ports)
             .env("AXROSS_PRINTER_CONFIG_DIR", self.dir.join("cfg"))
             .env("XDG_STATE_HOME", self.dir.join("state"))
             .env("HOME", &self.dir)
@@ -451,4 +456,205 @@ fn several_files_print_in_order_with_per_file_results_and_one_exit_code() {
     assert_eq!(code(&o), 1);
     let o = t.run(&["print", &a, "-P", "ipp://192.0.2.1/ipp/print", "--allow-plain-ipp", "--timeout", "2"]);
     assert_eq!(code(&o), 3, "{}", err(&o));
+}
+
+// ---- the check for better protocols after a successful connection
+
+const SERIAL: &str = "SER12345";
+const UUID: &str = "11111111-2222-3333-4444-555555555555";
+
+fn raw_with_serial() -> Fake9100 {
+    let r = Fake9100::start();
+    r.state.lock().unwrap().pjl[0].1 = format!("\"Axross Test LaserJet 9000\" SN:{SERIAL}");
+    r
+}
+
+fn ipps_same(pinned_in: Option<&T>) -> FakeIpp {
+    let f = FakeIpp::start(true);
+    f.set_identity(UUID, SERIAL);
+    if let Some(t) = pinned_in {
+        std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
+        std::fs::write(
+            t.dir.join("cfg/known_printers.toml"),
+            format!("[[pin]]\nhost = \"127.0.0.1:{}\"\nsha256 = \"{}\"\n", f.port, sha_hex(CERT1)),
+        )
+        .unwrap();
+    }
+    f
+}
+
+fn ports_of(ipps: &FakeIpp, raw: &Fake9100) -> String {
+    format!("ipps={};ipp=1;raw={};lpd=1;snmp=1", ipps.port, raw.port)
+}
+
+fn add_raw(t: &T, raw: &Fake9100, ports: &str) {
+    let o =
+        t.run_ports(&["add", "laser", &raw.uri(), "--language", "pclxl", "--pjl", "--no-snmp", "--no-check"], ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+#[test]
+fn after_a_job_an_info_line_names_the_better_protocol_and_the_job_is_not_delayed() {
+    let t = T::new("upg-info");
+    let raw = raw_with_serial();
+    let ipps = ipps_same(Some(&t));
+    let ports = ports_of(&ipps, &raw);
+    add_raw(&t, &raw, &ports);
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(raw.wait_jobs(1).len(), 1, "the job went to the printer it was saved with");
+    let e = err(&o);
+    assert!(e.contains("info: This printer also speaks IPPS (encrypted"), "{e}");
+    assert!(e.contains("axross-printer upgrade -P laser --to ipps"), "{e}");
+    // the info comes after the job's result
+    assert!(out(&o).contains("a.pdf:"), "{}", out(&o));
+    // the second run is answered from the store: no traffic to the IPPS port, same line
+    let n = ipps.requests();
+    let o = t.run_ports(&["print", &pdf, "-P", "laser", "--json"], &ports);
+    assert_eq!(ipps.requests(), n);
+    assert!(err(&o).contains("info: This printer also speaks IPPS"), "{}", err(&o));
+    // stdout stays machine-readable
+    serde_json::from_str::<serde_json::Value>(&out(&o)).expect("json only on stdout");
+    // status says it too; the flag silences it
+    let o = t.run_ports(&["status", "-P", "laser"], &ports);
+    assert!(err(&o).contains("info: This printer also speaks IPPS"), "{}", err(&o));
+    let o = t.run_ports(&["status", "-P", "laser", "--no-upgrade-check"], &ports);
+    assert!(!err(&o).contains("info:"), "{}", err(&o));
+    assert!(raw.jobs().len() >= 2 && ipps.jobs().is_empty(), "nothing was ever printed through the probe");
+}
+
+#[test]
+fn the_upgrade_command_checks_switches_keeps_the_fallback_and_goes_back() {
+    let t = T::new("upg-cmd");
+    let raw = raw_with_serial();
+    let ipps = ipps_same(Some(&t));
+    let ports = ports_of(&ipps, &raw);
+    add_raw(&t, &raw, &ports);
+    let o = t.run_ports(&["upgrade", "-P", "laser", "--check"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("This printer also speaks IPPS") && out(&o).contains(&ipps.uri()), "{}", out(&o));
+    assert!(t.run_ports(&["printers"], &ports).stdout.starts_with(b"laser"));
+    assert!(out(&t.run_ports(&["printers"], &ports)).contains("socket://"), "--check changes nothing");
+    let o = t.run_ports(&["upgrade", "-P", "laser", "--to", "ipps"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains(&ipps.uri()) && out(&o).contains("--revert"), "{}", out(&o));
+    let o = t.run_ports(&["printers", "--json"], &ports);
+    let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(v[0]["uri"], ipps.uri());
+    let cfg = std::fs::read_to_string(t.dir.join("cfg/printers.toml")).unwrap();
+    assert!(cfg.contains("[printer.fallback]") && cfg.contains(&raw.uri()), "{cfg}");
+    // the switched printer prints over IPPS
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(ipps.jobs().len(), 1);
+    // back
+    let o = t.run_ports(&["upgrade", "-P", "laser", "--revert"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let v: serde_json::Value = serde_json::from_str(&out(&t.run_ports(&["printers", "--json"], &ports))).unwrap();
+    assert_eq!(v[0]["uri"], raw.uri());
+    // bad usage
+    assert_eq!(code(&t.run_ports(&["upgrade", "-P", "laser", "--to", "carrier-pigeon"], &ports)), 2);
+    assert_eq!(code(&t.run_ports(&["upgrade", "-P", "socket://127.0.0.1:9"], &ports)), 2);
+}
+
+#[test]
+fn never_and_do_not_probe_send_no_traffic_and_say_nothing() {
+    let t = T::new("upg-never");
+    let raw = raw_with_serial();
+    let ipps = ipps_same(Some(&t));
+    let ports = ports_of(&ipps, &raw);
+    add_raw(&t, &raw, &ports);
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    assert_eq!(code(&t.run_ports(&["upgrade", "-P", "laser", "--no-probe"], &ports)), 0);
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(!err(&o).contains("info:"), "{}", err(&o));
+    assert_eq!(ipps.requests(), 0, "a printer marked do not probe gets no probe traffic");
+    // the explicit command refuses and says how to allow it
+    let o = t.run_ports(&["upgrade", "-P", "laser", "--check"], &ports);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("--probe"), "{}", err(&o));
+    assert_eq!(code(&t.run_ports(&["upgrade", "-P", "laser", "--probe"], &ports)), 0);
+    assert!(err(&t.run_ports(&["print", &pdf, "-P", "laser"], &ports)).contains("info: This printer also speaks IPPS"));
+    // never
+    assert_eq!(code(&t.run_ports(&["upgrade", "-P", "laser", "--never"], &ports)), 0);
+    let n = ipps.requests();
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert!(!err(&o).contains("info:"), "{}", err(&o));
+    assert_eq!(ipps.requests(), n);
+    // add --no-probe saves the printer that way
+    let o = t.run_ports(
+        &["add", "other", &raw.uri(), "--language", "pclxl", "--no-snmp", "--no-check", "--no-probe"],
+        &ports,
+    );
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(std::fs::read_to_string(t.dir.join("cfg/printers.toml")).unwrap().contains("no_probe = true"));
+}
+
+#[test]
+fn the_setting_switches_by_itself_only_when_on_and_a_new_certificate_is_never_pinned_silently() {
+    let t = T::new("upg-auto");
+    let raw = raw_with_serial();
+    let ipps = ipps_same(Some(&t));
+    let ports = ports_of(&ipps, &raw);
+    add_raw(&t, &raw, &ports);
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    // off (the default): only the info line
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert!(err(&o).contains("info: This printer also speaks IPPS"), "{}", err(&o));
+    assert!(out(&t.run_ports(&["printers"], &ports)).contains("socket://"));
+    // on, certificate pinned: switched, said so, fallback kept
+    std::fs::write(t.dir.join("cfg/settings.toml"), "auto_upgrade_ipps = true\n").unwrap();
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("info: laser now uses ipps://"), "{}", err(&o));
+    assert!(out(&t.run_ports(&["printers"], &ports)).contains("ipps://"));
+    // on, certificate NOT pinned (a second printer, no terminal to ask): never switched, never pinned
+    let t2 = T::new("upg-auto2");
+    let raw2 = raw_with_serial();
+    let ipps2 = ipps_same(None);
+    let ports2 = ports_of(&ipps2, &raw2);
+    add_raw(&t2, &raw2, &ports2);
+    std::fs::write(t2.dir.join("cfg/settings.toml"), "auto_upgrade_ipps = true\n").unwrap();
+    let pdf2 = t2.file("a.pdf", &sample_pdf(1));
+    let o = t2.run_ports(&["print", &pdf2, "-P", "laser"], &ports2);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&t2.run_ports(&["printers"], &ports2)).contains("socket://"));
+    assert!(!t2.dir.join("cfg/known_printers.toml").exists());
+}
+
+#[test]
+fn plain_ipp_is_only_mentioned_unless_the_user_allowed_it() {
+    let t = T::new("upg-plain");
+    let raw = raw_with_serial();
+    let plain = FakeIpp::start(false);
+    plain.set_identity(UUID, SERIAL);
+    let ports = format!("ipps=1;ipp={};raw={};lpd=1;snmp=1", plain.port, raw.port);
+    add_raw(&t, &raw, &ports);
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    let e = err(&t.run_ports(&["print", &pdf, "-P", "laser"], &ports));
+    assert!(e.contains("is available, unencrypted") && !e.contains("This printer also speaks"), "{e}");
+    let o = t.run_ports(&["upgrade", "-P", "laser", "--to", "ipp"], &ports);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("--allow-plain-ipp"), "{}", err(&o));
+}
+
+#[test]
+fn a_stalling_printer_port_delays_neither_the_job_nor_the_exit_for_long() {
+    let t = T::new("upg-stall");
+    let raw = raw_with_serial();
+    let ipps = ipps_same(Some(&t));
+    ipps.set_mode(axross_printer_testkit::fakeipp::Mode::Stall);
+    let ports = ports_of(&ipps, &raw);
+    add_raw(&t, &raw, &ports);
+    let pdf = t.file("a.pdf", &sample_pdf(1));
+    let t0 = Instant::now();
+    let o = t.run_ports(&["print", &pdf, "-P", "laser"], &ports);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("a.pdf:"), "{}", out(&o));
+    assert_eq!(raw.wait_jobs(1).len(), 1);
+    assert!(t0.elapsed() < Duration::from_secs(15), "{:?}", t0.elapsed());
+    assert!(!err(&o).contains("also speaks"), "{}", err(&o));
 }

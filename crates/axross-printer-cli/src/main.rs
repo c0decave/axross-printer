@@ -28,6 +28,16 @@ USAGE
   axross-printer history [--clear]
   axross-printer gui [--foreground]
 
+UPGRADE  After a successful connection the tool looks, within a few seconds and at most once a day, whether the SAME
+  printer (proven by UUID, serial number or MAC, never by the address alone) also speaks a better protocol, and says so
+  in an `info:` line on stderr. It never switches by itself unless settings.toml has auto_upgrade_ipps = true.
+  upgrade -P NAME          check now and switch to the suggestion (the old address is kept as a fallback)
+  upgrade ... --check      only say what was found      --to ipps|ipp|raw   choose the protocol
+  upgrade ... --revert     back to the earlier address  --never   no more suggestions, no more probing
+  upgrade ... --no-probe   send no traffic at all to look for other protocols (--probe allows it again)
+  --no-upgrade-check       skip the check in this run   (add ... --no-probe saves the printer that way)
+  Plain ipp:// is only mentioned (\"available, unencrypted\") unless the printer was saved with --allow-plain-ipp.
+
 PRINTER is a saved name or an address: ipps://host/ipp/print  socket://host[:9100]  lpd://host/queue  usb://Make/Model
 
 PRINT OPTIONS

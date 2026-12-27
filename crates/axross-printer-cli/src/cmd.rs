@@ -28,6 +28,7 @@ const CONN: &[(&str, char, bool)] = &[
     ("allow-dynamic-ps", ' ', false),
     ("no-scan-warnings", ' ', false),
     ("strict-scan", ' ', false),
+    ("no-upgrade-check", ' ', false),
 ];
 
 macro_rules! spec {
@@ -185,10 +186,192 @@ pub fn run(argv: &[String]) -> Result<i32> {
         "cancel" => cancel(rest),
         "identify" => identify(rest),
         "trust" => trust(rest),
+        "upgrade" => upgrade(rest),
         "history" => history(rest),
         "gui" => gui(rest),
         o => Err(Error::Usage(format!("unknown command {o:?}"))),
     }
+}
+
+/// A connection to a saved printer failed: the next successful one looks
+/// for other protocols again.
+fn failed(store: &Store, spec: &PrinterSpec, e: &Error) {
+    if matches!(e, Error::Unreachable(_) | Error::Timeout(_)) {
+        axross_printer_engine::upgrade::note_failure(store, &spec.name);
+    }
+}
+
+/// After a successful connection: does the same printer speak a better
+/// protocol? The answer is an `info:` line on stderr, never a switch (the
+/// opt-in setting aside). Cached for a day; a fresh probe is bounded to a
+/// few seconds and comes after the job's result is shown.
+fn after_connect(spec: &PrinterSpec, ctx: &Ctx, store: &Store, p: &Parsed) {
+    use axross_printer_engine::upgrade;
+    if p.flag("no-upgrade-check") || p.get("offline").is_some() {
+        return;
+    }
+    let mut c = ctx.clone();
+    c.cancel = CancelToken::new();
+    let adv = match upgrade::advise(spec, &c, &upgrade::UpgradeOpts::default()) {
+        Ok(a) => a,
+        Err(e) => {
+            log::debug!("the check for other protocols: {e}");
+            return;
+        }
+    };
+    let settings = store.load_settings().unwrap_or_default();
+    let switched = match upgrade::auto_switch(&c, &spec.name, &adv, &settings) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("info: could not switch {} automatically: {e}", spec.name);
+            None
+        }
+    };
+    if let Some(new) = switched {
+        eprintln!(
+            "info: {} now uses {} (the same printer; the earlier address is kept, `axross-printer upgrade -P {} --revert` goes back)",
+            spec.name, new.uri, spec.name
+        );
+        return;
+    }
+    // the setting is on and the certificate is new: the trust flow asks, on a terminal
+    if settings.auto_upgrade_ipps
+        && let Some(s) = &adv.suggestion
+        && s.needs_trust
+        && std::io::stdin().is_terminal()
+        && std::io::stderr().is_terminal()
+    {
+        let target = s.target.clone();
+        match with_trust(&c, |cc| upgrade::switch(cc, &spec.name, &target)) {
+            Ok(new) => {
+                eprintln!("info: {} now uses {} (the earlier address is kept)", spec.name, new.uri);
+                return;
+            }
+            Err(e) => eprintln!("info: not switched: {e}"),
+        }
+    }
+    for l in upgrade::info_lines(&spec.name, &adv) {
+        eprintln!("{l}");
+    }
+}
+
+fn upgrade(rest: &[String]) -> Result<i32> {
+    use axross_printer_engine::upgrade as up;
+    let p = parse(
+        rest,
+        &spec![
+            ("to", ' ', true),
+            ("check", ' ', false),
+            ("revert", ' ', false),
+            ("never", ' ', false),
+            ("no-probe", ' ', false),
+            ("probe", ' ', false),
+        ],
+    )?;
+    let store = store()?;
+    let ctx = make_ctx(&p, &store)?;
+    let spec = printer_arg(&p, &store, &ctx)?;
+    let name = spec.name.clone();
+    if store.find(&name)?.is_none() {
+        return Err(Error::Usage("upgrade works on a saved printer (`axross-printer add NAME ADDRESS`)".into()));
+    }
+    if p.flag("never") {
+        up::never(&store, &name)?;
+        println!("{name}: no more suggestions, and no more looking for other protocols");
+        return Ok(0);
+    }
+    if p.flag("no-probe") || p.flag("probe") {
+        up::set_no_probe(&store, &name, p.flag("no-probe"))?;
+        println!(
+            "{name}: {}",
+            if p.flag("no-probe") {
+                "no traffic to look for other protocols"
+            } else {
+                "may look for other protocols again"
+            }
+        );
+        return Ok(0);
+    }
+    if p.flag("revert") {
+        let b = up::revert(&store, &name)?;
+        println!("{name}: back to {}", b.uri);
+        return Ok(0);
+    }
+    let saved = store.find(&name)?.unwrap_or_default();
+    if saved.no_probe || saved.upgrade_never {
+        return Err(Error::Usage(format!(
+            "{name} is marked {}: `axross-printer upgrade -P {name} --probe` allows the check again",
+            if saved.no_probe { "do not probe" } else { "never (no suggestions)" }
+        )));
+    }
+    let mut opts = up::UpgradeOpts { force: true, ..Default::default() };
+    // what discovery knows (UUIDs of the DNS-SD records) helps to prove it is the same printer
+    if let Ok(list) = axross_printer_discover::browse(Duration::from_secs(2), &ctx.cancel, |_| {}) {
+        opts.hints = list;
+    }
+    if let Some(fp) = &ctx.trust_fingerprint {
+        let hp = spec.uri.host.clone();
+        // (the confirmation is for the IPPS endpoint the user names with --to)
+        opts.trust =
+            Some((format!("{hp}:{}", up::ProbePorts::from_env().ipps.first().copied().unwrap_or(631)), fp.clone()));
+    }
+    let adv = up::advise(&spec, &ctx, &opts)?;
+    let entry = store.load_alt(&name);
+    if p.flag("check") || (p.get("to").is_none() && adv.suggestion.is_none()) {
+        match &adv.suggestion {
+            Some(s) => println!(
+                "{} at {} (shown by {})",
+                s.headline(),
+                s.target,
+                if s.proof.is_empty() { "its answers" } else { &s.proof }
+            ),
+            None => println!("{name}: no better protocol found for this printer"),
+        }
+        for n in &adv.notes {
+            println!("  {n}");
+        }
+        if p.get("to").is_none() {
+            return Ok(0);
+        }
+    }
+    let want = match p.get("to") {
+        None => None,
+        Some("ipps") => Some(Scheme::Ipps),
+        Some("ipp") => Some(Scheme::Ipp),
+        Some("raw" | "socket") => Some(Scheme::Socket),
+        Some(x) => return Err(Error::Usage(format!("--to: ipps, ipp or raw, not {x:?}"))),
+    };
+    if p.flag("check") {
+        return Ok(0);
+    }
+    let target = match want {
+        None => adv.suggestion.as_ref().map(|s| s.target.clone()),
+        Some(w) => entry.as_ref().and_then(|e| {
+            e.endpoints
+                .iter()
+                .filter(|x| x.verdict != "different" && PrinterUri::parse(&x.uri).is_ok_and(|u| u.scheme == w))
+                .min_by_key(|x| (x.verdict != "same", PrinterUri::parse(&x.uri).map(|u| u.port).unwrap_or(0)))
+                .map(|x| x.uri.clone())
+        }),
+    };
+    let Some(target) = target else {
+        return Err(Error::Unsupported(match want {
+            Some(w) => format!("{name} does not answer as {} (or not as the same printer)", w.badge()),
+            None => "nothing to switch to".into(),
+        }));
+    };
+    if want == Some(Scheme::Ipp) && !saved.allow_plain_ipp && saved.parsed_uri().map(|u| u.scheme) != Ok(Scheme::Ipp) {
+        return Err(Error::Usage(
+            "plain ipp:// is unencrypted and an opt-in per printer: save the printer with --allow-plain-ipp first"
+                .into(),
+        ));
+    }
+    let new = with_trust(&ctx, |c| up::switch(c, &name, &target))?;
+    println!(
+        "{name}: now {}  (the earlier address is kept: `axross-printer upgrade -P {name} --revert` goes back)",
+        new.uri
+    );
+    Ok(0)
 }
 
 fn printers(rest: &[String]) -> Result<i32> {
@@ -382,11 +565,13 @@ fn add(rest: &[String]) -> Result<i32> {
         );
     }
     let spec = PrinterSpec { name: name.clone(), uri: uri.clone(), saved: saved.clone() };
+    let mut reached = false;
     // what the printer says it speaks
     if !p.flag("no-check") {
         let info = with_trust(&ctx, |c| axross_printer_engine::probe_printer(&spec, c));
         match info {
             Ok(info) => {
+                reached = true;
                 if !info.caps.make_model.is_empty() {
                     println!("{}", info.caps.make_model);
                 }
@@ -434,6 +619,9 @@ fn add(rest: &[String]) -> Result<i32> {
     }
     store.upsert(saved.clone())?;
     println!("saved {name}: {}{}", saved.uri, saved.language.map(|l| format!("  language {l}")).unwrap_or_default());
+    if reached && let Ok(s) = resolve(&store, name) {
+        after_connect(&s, &ctx, &store, &p);
+    }
     Ok(0)
 }
 
@@ -442,7 +630,8 @@ fn info(rest: &[String]) -> Result<i32> {
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let spec = printer_arg(&p, &store, &ctx)?;
-    let info = with_trust(&ctx, |c| axross_printer_engine::probe_printer(&spec, c))?;
+    let info = with_trust(&ctx, |c| axross_printer_engine::probe_printer(&spec, c))
+        .inspect_err(|e| failed(&store, &spec, e))?;
     if p.flag("json") {
         json_out(json!({
             "name": spec.name, "uri": spec.uri.to_string(),
@@ -466,6 +655,7 @@ fn info(rest: &[String]) -> Result<i32> {
     for n in &info.notes {
         println!("note     : {n}");
     }
+    after_connect(&spec, &ctx, &store, &p);
     Ok(0)
 }
 
@@ -474,12 +664,14 @@ fn status(rest: &[String]) -> Result<i32> {
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let spec = printer_arg(&p, &store, &ctx)?;
-    let st = with_trust(&ctx, |c| axross_printer_engine::printer_status(&spec, c))?;
+    let st = with_trust(&ctx, |c| axross_printer_engine::printer_status(&spec, c))
+        .inspect_err(|e| failed(&store, &spec, e))?;
     if p.flag("json") {
         json_out(serde_json::to_value(&st).unwrap_or_default());
     } else {
         out::print_status(&st);
     }
+    after_connect(&spec, &ctx, &store, &p);
     Ok(0)
 }
 
@@ -704,6 +896,7 @@ fn print(rest: &[String]) -> Result<i32> {
             }
             Err(e) => {
                 failed += 1;
+                self::failed(&store, &spec, &e);
                 if json && p.pos.len() > 1 {
                     json_out(json!({"file": file, "error": e.to_string(), "exit_code": e.exit_code()}));
                 } else {
@@ -727,6 +920,10 @@ fn print(rest: &[String]) -> Result<i32> {
             );
         }
         code = if failed > 0 { 1 } else { 0 };
+    }
+    if ok > 0 && !dry {
+        // (after the job is done and its result is shown: never before, never instead)
+        after_connect(&spec, &ctx, &store, &p);
     }
     Ok(code)
 }
