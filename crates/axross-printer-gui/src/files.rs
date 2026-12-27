@@ -221,6 +221,9 @@ impl Files {
         self.anchor = None;
         self.cursor = None;
         self.preview.want = None;
+        // (never show, or operate on, the rows of the folder just left)
+        self.list.clear();
+        self.view.clear();
         self.reload();
         let s = dir.to_string_lossy().into_owned();
         self.recent.retain(|r| *r != s);
@@ -613,7 +616,6 @@ impl App {
     /// Take what the browser's worker has answered (never blocks), and do the
     /// things that wait for a moment (the preview's debounce, the settings).
     pub fn files_poll(&mut self, ctx: &egui::Context) {
-        self.files.start();
         while let Ok(r) = self.files.w.rx.try_recv() {
             self.files_apply(r, ctx);
         }
@@ -738,8 +740,15 @@ impl App {
                     }
                 };
                 let f = &mut self.files;
-                f.bookmarks = u.bookmarks.clone();
-                f.recent = u.recent.clone();
+                // what the user did before the answer came stays, the saved rest follows
+                let merge = |mine: &[String], saved: &[String], max: usize| -> Vec<String> {
+                    let mut v: Vec<String> = mine.to_vec();
+                    v.extend(saved.iter().filter(|s| !mine.contains(s)).cloned());
+                    v.truncate(max);
+                    v
+                };
+                f.bookmarks = merge(&f.bookmarks, &u.bookmarks, UiSettings::MAX_BOOKMARKS);
+                f.recent = merge(&f.recent, &u.recent, UiSettings::MAX_RECENT);
                 f.printable_only = u.printable_only;
                 f.show_hidden = u.show_hidden;
                 f.sort = SortKey::parse(&u.sort);

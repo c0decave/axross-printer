@@ -404,6 +404,7 @@ impl App {
             }
         }
         self.queue_tick();
+        self.files_poll(ctx);
         // debounce of the print dialog
         if let Some(p) = self.print.as_mut()
             && p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250))

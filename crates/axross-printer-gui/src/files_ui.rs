@@ -56,7 +56,7 @@ impl App {
     pub fn files_view(&mut self, ui: &mut egui::Ui) {
         let p = *theme::of(ui);
         let ctx = ui.ctx().clone();
-        self.files_poll(&ctx);
+        self.files.start();
         self.files_keys(&ctx);
         self.nav_row(ui);
         self.filter_row(ui, &p);
@@ -805,7 +805,7 @@ impl App {
                     r.request_focus();
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(RichText::new("Rename").color(p.accent_ink).strong()).fill(p.accent)).clicked() || enter {
+                        if ui.add(egui::Button::new(RichText::new("Apply").color(p.accent_ink).strong()).fill(p.accent)).clicked() || enter {
                             d = D::Rename(path.clone(), text.clone());
                         }
                         if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {

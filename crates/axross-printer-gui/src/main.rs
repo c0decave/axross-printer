@@ -18,6 +18,8 @@ mod detach;
 mod browser;
 mod dialogs;
 mod files;
+#[cfg(test)]
+mod files_tests;
 mod files_ui;
 mod fsops;
 mod queue;

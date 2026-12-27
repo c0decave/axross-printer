@@ -358,7 +358,8 @@ pub fn search(
                 last_emit = Instant::now();
             }
         }
-        if !batch.is_empty() && last_emit.elapsed().as_millis() > 100 {
+        // what was found so far is shown before the next folder is opened (it may not answer)
+        if !batch.is_empty() {
             emit(std::mem::take(&mut batch), &st);
             last_emit = Instant::now();
         }

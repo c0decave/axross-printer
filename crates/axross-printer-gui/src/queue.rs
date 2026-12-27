@@ -122,6 +122,7 @@ impl App {
             return;
         };
         let id = self.id();
+        self.files.start();
         self.files.send(BReq::Classify { id, paths, recursive: false, printer });
     }
 

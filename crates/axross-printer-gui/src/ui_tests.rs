@@ -11,14 +11,14 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::time::{Duration, Instant};
 
-fn harness(app: App) -> Harness<'static, App> {
+pub(crate) fn harness(app: App) -> Harness<'static, App> {
     Harness::builder()
         .with_size(egui::vec2(1280.0, 820.0))
         .with_context_setup(|c| theme::apply(c, true))
         .build_ui_state(|ui, app: &mut App| app.draw(ui), app)
 }
 
-fn pump(h: &mut Harness<'static, App>, secs: u64, mut cond: impl FnMut(&App) -> bool) -> bool {
+pub(crate) fn pump(h: &mut Harness<'static, App>, secs: u64, mut cond: impl FnMut(&App) -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < end {
         h.step();
