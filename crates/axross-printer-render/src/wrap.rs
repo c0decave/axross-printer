@@ -19,7 +19,7 @@ pub fn image_to_pdf(
     budget: &Budget,
 ) -> Result<Vec<u8>> {
     if !matches!(doc.kind, Kind::Jpeg | Kind::Png) {
-        return Err(Error::Conversion("not an image".into()));
+        return Err(Error::Conversion(t!("err.render.not_image")));
     }
     let bytes = doc.bytes.clone();
     let mp = budget.max_pixels;

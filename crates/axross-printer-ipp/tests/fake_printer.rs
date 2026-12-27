@@ -254,6 +254,7 @@ fn tls_first_use_unknown_then_accept_then_pinned_then_changed() {
 
 #[test]
 fn pinned_certificate_replayed_without_its_key_is_a_handshake_failure_not_unknown() {
+    axross_printer_core::use_english_for_tests();
     // the server presents CERT1 (the pinned one) but signs with KEY2
     let f = FakeIpp::start_replaying(CERT1, KEY2);
     let fp = sha_hex(CERT1);
@@ -383,6 +384,7 @@ fn black_hole_address_returns_within_the_budget() {
 
 #[test]
 fn a_password_is_never_sent_without_a_checked_certificate() {
+    axross_printer_core::use_english_for_tests();
     let f = FakeIpp::start(true);
     let mut c = client(&f, TrustMode::Insecure);
     c.auth = Some(("user".into(), "secret".into()));
@@ -483,6 +485,7 @@ fn ignored_or_substituted_attributes_are_reported_not_swallowed() {
 
 #[test]
 fn a_redirect_is_never_followed_and_says_where_it_points() {
+    axross_printer_core::use_english_for_tests();
     use std::io::{Read, Write};
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();

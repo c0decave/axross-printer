@@ -18,16 +18,14 @@ pub struct Open {
 
 /// `192.168.1.0/24` to its hosts. At most /22 (1022 hosts); private ranges only.
 pub fn hosts(cidr: &str) -> Result<Vec<Ipv4Addr>> {
-    let (ip, bits) = cidr.split_once('/').ok_or_else(|| Error::Usage("a subnet like 192.168.1.0/24".into()))?;
-    let ip: Ipv4Addr = ip.parse().map_err(|_| Error::Usage("an IPv4 subnet like 192.168.1.0/24".into()))?;
-    let bits: u32 = bits.parse().map_err(|_| Error::Usage("bad prefix length".into()))?;
+    let (ip, bits) = cidr.split_once('/').ok_or_else(|| Error::Usage(t!("err.disc.subnet")))?;
+    let ip: Ipv4Addr = ip.parse().map_err(|_| Error::Usage(t!("err.disc.subnet4")))?;
+    let bits: u32 = bits.parse().map_err(|_| Error::Usage(t!("err.disc.prefix")))?;
     if !(22..=30).contains(&bits) {
-        return Err(Error::Usage("the probe covers /22 to /30".into()));
+        return Err(Error::Usage(t!("err.disc.range")));
     }
     if !(ip.is_private() || ip.is_link_local()) {
-        return Err(Error::Usage(
-            "the probe stays in private address space (10/8, 172.16/12, 192.168/16, 169.254/16)".into(),
-        ));
+        return Err(Error::Usage(t!("err.disc.private")));
     }
     let mask = u32::MAX << (32 - bits);
     let base = u32::from(ip) & mask;

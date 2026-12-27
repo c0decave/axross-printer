@@ -127,11 +127,9 @@ impl IppClient {
             Scheme::Ipps => {}
             Scheme::Ipp if allow_plain => {}
             Scheme::Ipp => {
-                return Err(Error::Usage(
-                    "plain ipp:// is not encrypted: it is used only for printers saved with the plain-ipp opt-in (add --allow-plain-ipp)".into(),
-                ));
+                return Err(Error::Usage(t!("err.ipp.plain_not_saved")));
             }
-            _ => return Err(Error::Usage(format!("{} is not an IPP address", uri))),
+            _ => return Err(Error::Usage(t!("err.ipp.not_ipp", uri = uri.to_string()))),
         }
         let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "anonymous".into());
         Ok(IppClient {
@@ -206,12 +204,10 @@ impl IppClient {
             ];
             if let Some((u, p)) = &self.auth {
                 if uri.scheme != Scheme::Ipps {
-                    return Err(Error::Usage("a password is never sent over plain ipp://".into()));
+                    return Err(Error::Usage(t!("err.ipp.plain_password")));
                 }
                 if self.trust == TrustMode::Insecure {
-                    return Err(Error::Usage(
-                        "a password is never sent over a connection whose certificate is not checked (--insecure-tls): pin the printer's certificate first".into(),
-                    ));
+                    return Err(Error::Usage(t!("err.ipp.password_insecure")));
                 }
                 headers.push(("Authorization".into(), format!("Basic {}", base64(format!("{u}:{p}").as_bytes()))));
             }
@@ -242,15 +238,16 @@ impl IppClient {
                 // (docs/DESIGN.md 5.1).
                 301 | 302 | 307 | 308 => {
                     let loc = axross_printer_core::text::sanitize(resp.head.header("location").unwrap_or(""), 200);
-                    return Err(Error::Unsupported(format!(
-                        "the printer redirects to {loc} (HTTP {}): not followed. Save the printer with that address if it is the right one",
-                        resp.head.status
+                    return Err(Error::Unsupported(t!(
+                        "err.ipp.redirect",
+                        loc = loc.as_str(),
+                        status = resp.head.status
                     )));
                 }
                 401 | 403 => {
                     return Err(Error::Rejected {
                         status: format!("http-{}", resp.head.status),
-                        message: "authentication required (--user, --password-file)".into(),
+                        message: t!("err.rejected.auth"),
                     });
                 }
                 // a firmware that does not know `Expect`: once more without it
@@ -259,7 +256,7 @@ impl IppClient {
                     continue;
                 }
                 426 => {
-                    return Err(Error::Unsupported("the printer requires an encrypted connection: use ipps://".into()));
+                    return Err(Error::Unsupported(t!("err.ipp.need_encryption")));
                 }
                 s => {
                     return Err(Error::Rejected { status: format!("http-{s}"), message: resp.head.reason });
@@ -268,10 +265,7 @@ impl IppClient {
             let ans = codec::decode(&resp.body)?;
             // the answer must belong to THIS request (RFC 8011 4.1.1)
             if ans.request_id != msg.request_id {
-                return Err(Error::Protocol(format!(
-                    "the answer is for request {} but request {} was sent",
-                    ans.request_id, msg.request_id
-                )));
+                return Err(Error::Protocol(t!("err.ipp.request_id", got = ans.request_id, sent = msg.request_id)));
             }
             if ans.code == 0x0503 && !retried_version && msg.version != (1, 1) {
                 // server-error-version-not-supported: speak 1.1
@@ -316,7 +310,7 @@ impl IppClient {
         a.groups
             .into_iter()
             .find(|g| g.tag == tag::PRINTER)
-            .ok_or_else(|| Error::Protocol("no printer attributes in the answer".into()))
+            .ok_or_else(|| Error::Protocol(t!("err.ipp.no_printer_attrs")))
     }
 
     pub fn capabilities(&self) -> Result<(Capabilities, PrinterStatus)> {
@@ -409,7 +403,7 @@ impl IppClient {
         let mut m = self.base_request(op::GET_JOB_ATTRIBUTES, &self.uri);
         m.groups[0].attrs.push(Attribute::new("job-id", Value::Integer(id as i32)));
         let a = self.send(m, None)?;
-        a.group(tag::JOB).map(parse_job).ok_or_else(|| Error::Protocol("no job attributes in the answer".into()))
+        a.group(tag::JOB).map(parse_job).ok_or_else(|| Error::Protocol(t!("err.ipp.no_job_attrs")))
     }
 
     pub fn cancel_job(&self, id: u32) -> Result<()> {

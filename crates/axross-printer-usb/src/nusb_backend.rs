@@ -99,24 +99,14 @@ fn device_id(d: &nusb::DeviceInfo, interface: u8) -> Option<DeviceId> {
 pub fn open_writer(vid: u16, pid: u16, bus: &str, addr: u8, interface: u8) -> Result<Box<dyn Write>> {
     let info = nusb::list_devices()
         .wait()
-        .map_err(|e| Error::Unreachable(format!("USB: {e}")))?
+        .map_err(|e| Error::Unreachable(e.to_string()))?
         .find(|d| d.vendor_id() == vid && d.product_id() == pid && d.bus_id() == bus && d.device_address() == addr)
-        .ok_or_else(|| Error::Unreachable("the USB printer is gone".into()))?;
-    let dev = info
-        .open()
-        .wait()
-        .map_err(|e| Error::Unreachable(format!("cannot open the USB printer: {e} (permissions? see docs/USB.md)")))?;
-    let intf = dev
-        .detach_and_claim_interface(interface)
-        .wait()
-        .map_err(|e| {
-            let hint = if cfg!(target_os = "macos") {
-                " (macOS: the system print service may hold the printer: remove it from System Settings > Printers & Scanners, or close the program that uses it)"
-            } else {
-                " (another program or driver may hold the printer)"
-            };
-            Error::Unreachable(format!("cannot claim the printer interface: {e}{hint}"))
-        })?;
+        .ok_or_else(|| Error::Unreachable(t!("err.usb.gone")))?;
+    let dev = info.open().wait().map_err(|e| Error::Unreachable(t!("err.usb.open", detail = e.to_string())))?;
+    let intf = dev.detach_and_claim_interface(interface).wait().map_err(|e| {
+        let hint = if cfg!(target_os = "macos") { t!("err.usb.claim_mac") } else { t!("err.usb.claim_other") };
+        Error::Unreachable(t!("err.usb.claim", detail = e.to_string(), hint = format!(" {hint}")))
+    })?;
     let ep = intf
         .descriptor()
         .and_then(|d| {
@@ -127,8 +117,9 @@ pub fn open_writer(vid: u16, pid: u16, bus: &str, addr: u8, interface: u8) -> Re
                 })
                 .map(|e| e.address())
         })
-        .ok_or_else(|| Error::Unreachable("the printer interface has no bulk OUT endpoint".into()))?;
-    let ep = intf.endpoint::<Bulk, Out>(ep).map_err(|e| Error::Unreachable(format!("bulk endpoint: {e}")))?;
+        .ok_or_else(|| Error::Unreachable(t!("err.usb.no_bulk")))?;
+    let ep =
+        intf.endpoint::<Bulk, Out>(ep).map_err(|e| Error::Unreachable(t!("err.usb.bulk", detail = e.to_string())))?;
     let w = ep.writer(64 * 1024).with_write_timeout(Duration::from_secs(30));
     Ok(Box::new(FinishOnFlush { w: Some(w), _intf: intf, _dev: dev }))
 }

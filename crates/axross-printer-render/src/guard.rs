@@ -42,7 +42,7 @@ fn mib(n: u64) -> u64 {
 }
 
 fn too_big(what: String) -> Error {
-    Error::Conversion(format!("{what}: not rendered (use a printer that takes PDF itself, or a smaller file)"))
+    Error::Conversion(t!("err.render.not_rendered", what = what))
 }
 
 fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -177,10 +177,12 @@ fn inline_images(acc: &mut Vec<u8>, last: bool, lim: &Limits) -> Result<()> {
         if let Some((w, h, comps, bpc)) = parse_inline_header(&head[..stop_at]) {
             let bytes = image_cost(w, h, comps, bpc);
             if bytes > u128::from(lim.max_image_bytes) {
-                return Err(too_big(format!(
-                    "the PDF holds an inline image of {w} x {h} pixels (about {} MiB when decoded, the limit is {} MiB)",
-                    mib(bytes.min(u128::from(u64::MAX)) as u64),
-                    mib(lim.max_image_bytes)
+                return Err(too_big(t!(
+                    "err.render.inline_image",
+                    w = w,
+                    h = h,
+                    mib = mib(bytes.min(u128::from(u64::MAX)) as u64),
+                    limit = mib(lim.max_image_bytes)
                 )));
             }
         }
@@ -279,10 +281,7 @@ pub fn scan_streams(pdf: &[u8], lim: &Limits, stop: &dyn Fn() -> bool) -> Result
             };
             let n = inflate_count(input, lim.max_stream_bytes, lim, stop)?;
             if n > lim.max_stream_bytes {
-                return Err(too_big(format!(
-                    "the PDF holds a compressed stream that expands to more than {} MiB",
-                    mib(lim.max_stream_bytes)
-                )));
+                return Err(too_big(t!("err.render.stream_expands", limit = mib(lim.max_stream_bytes))));
             }
             total += n;
         } else if pos(b"LZWDecode").is_some() || pos(b"RunLengthDecode").is_some() {
@@ -290,10 +289,7 @@ pub fn scan_streams(pdf: &[u8], lim: &Limits, stop: &dyn Fn() -> bool) -> Result
             let ratio = if pos(b"LZWDecode").is_some() { 2800u64 } else { 64 };
             let n = (data.len() as u64).saturating_mul(ratio);
             if n > lim.max_stream_bytes {
-                return Err(too_big(format!(
-                    "the PDF holds a compressed stream that can expand to more than {} MiB",
-                    mib(lim.max_stream_bytes)
-                )));
+                return Err(too_big(t!("err.render.stream_may_expand", limit = mib(lim.max_stream_bytes))));
             }
             total += n;
         } else if pos(b"/Filter").is_none() && data.len() > 8 {
@@ -303,10 +299,7 @@ pub fn scan_streams(pdf: &[u8], lim: &Limits, stop: &dyn Fn() -> bool) -> Result
             total += data.len() as u64;
         }
         if total > budget_total {
-            return Err(too_big(format!(
-                "the PDF's streams add up to more than {} MiB when decompressed",
-                mib(budget_total)
-            )));
+            return Err(too_big(t!("err.render.streams_total", limit = mib(budget_total))));
         }
     }
     Ok(())
@@ -332,10 +325,12 @@ pub fn check_images(pdf: &hayro::hayro_syntax::Pdf, lim: &Limits, stop: &dyn Fn(
         let comps = if mask { 1 } else { components(&d.get::<Object>(b"ColorSpace")) };
         let cost = image_cost(w, h, comps, bpc);
         if cost > u128::from(lim.max_image_bytes) {
-            return Err(too_big(format!(
-                "the PDF holds an image of {w} x {h} pixels (about {} MiB when decoded, the limit is {} MiB)",
-                mib(cost.min(u128::from(u64::MAX)) as u64),
-                mib(lim.max_image_bytes)
+            return Err(too_big(t!(
+                "err.render.image",
+                w = w,
+                h = h,
+                mib = mib(cost.min(u128::from(u64::MAX)) as u64),
+                limit = mib(lim.max_image_bytes)
             )));
         }
     }
@@ -395,6 +390,7 @@ mod tests {
 
     #[test]
     fn a_flate_bomb_is_counted_not_inflated() {
+        axross_printer_core::use_english_for_tests();
         let z = deflate(100 << 20);
         assert!(z.len() < 1 << 20, "{}", z.len());
         let pdf = pdf_with_stream("/Filter /FlateDecode /Length 1", &z);
@@ -437,6 +433,7 @@ mod tests {
 
     #[test]
     fn an_inline_image_with_huge_dimensions_is_refused() {
+        axross_printer_core::use_english_for_tests();
         let content = b"q 100 0 0 100 0 0 cm\nBI /W 30000 /H 30000 /CS /RGB /BPC 8 /F /Fl ID \x00\x01 EI Q\n";
         let z = {
             let mut e = ZlibEncoder::new(Vec::new(), Compression::fast());
@@ -455,6 +452,7 @@ mod tests {
 
     #[test]
     fn a_huge_image_dictionary_is_refused_before_any_decoding() {
+        axross_printer_core::use_english_for_tests();
         // a real, parsable PDF with a 30000 x 30000 RGB image whose data is tiny
         let mut b = pdf_writer::Pdf::new();
         let (cat, tree, page, content, img) = (

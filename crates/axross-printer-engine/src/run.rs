@@ -57,12 +57,8 @@ pub struct ScanWarning {
 impl ScanWarning {
     /// One line for a terminal or a log.
     pub fn line(&self) -> String {
-        let what = if self.control {
-            "this file contains commands that control the printer itself"
-        } else {
-            "the printer will run PostScript from this file that cannot be checked in advance"
-        };
-        let more = if self.more > 0 { format!("; and {} more", self.more) } else { String::new() };
+        let what = if self.control { t!("run.scan.control") } else { t!("run.scan.dynamic") };
+        let more = if self.more > 0 { format!("; {}", t!("err.refusal.more", n = self.more)) } else { String::new() };
         format!("{what} ({}{more})", self.reasons.join("; "))
     }
 }
@@ -155,10 +151,7 @@ fn encode_raster(
     let total_pages = doc.pages.len();
     let sel: Vec<usize> = opts.ranges.pages(total_pages as u32).into_iter().map(|p| p as usize - 1).collect();
     if sel.is_empty() {
-        return Err(Error::Usage(format!(
-            "the page range {} selects no page of this {}-page document",
-            opts.ranges, total_pages
-        )));
+        return Err(Error::Usage(t!("run.range_empty", range = opts.ranges.to_string(), pages = total_pages)));
     }
     let (w, h) = plan.media.pixels(plan.dpi);
     let target =
@@ -213,16 +206,13 @@ fn encode_raster(
         Language::Pclxl => axross_printer_raster::pclxl::write_pclxl(out, &job, pages),
         Language::Pcl => axross_printer_raster::pcl5::write_pcl5(out, &job, pages),
         Language::PostScript => axross_printer_raster::ps::write_ps(out, &job, total, pages),
-        other => return Err(Error::Conversion(format!("{other} is not a raster language"))),
+        other => return Err(Error::Conversion(t!("run.not_raster", lang = other.to_string()))),
     };
     if let Some(e) = err {
         return Err(e);
     }
     if cap.hit {
-        return Err(Error::Conversion(format!(
-            "the encoded job is larger than {} MiB: lower the resolution, print fewer pages, or use a printer that takes PDF",
-            ctx.max_output >> 20
-        )));
+        return Err(Error::Conversion(t!("run.too_big", mib = ctx.max_output >> 20)));
     }
     res.map_err(Error::Conversion)?;
     Ok((cap.buf, total as u32))
@@ -249,7 +239,7 @@ fn read_input(path: &str, max: u64) -> Result<Vec<u8>> {
     std::io::Read::read_to_end(&mut std::io::Read::take(file, max + 1), &mut bytes)
         .map_err(|e| Error::Local(format!("{path}: {e}")))?;
     if bytes.len() as u64 > max {
-        return Err(Error::Conversion(format!("{path} is larger than {} MiB", max >> 20)));
+        return Err(Error::Conversion(t!("run.input_too_big", path = path, mib = max >> 20)));
     }
     Ok(bytes)
 }
@@ -280,12 +270,12 @@ pub fn prepare_bytes(
         }
         let mut plan = probe;
         if opts.pjl_wrap && !spec.is_ipp() && axross_printer_render::sniff::skip_pjl(&bytes).len() != bytes.len() {
-            plan.warnings.push("the file has its own PJL: it is not wrapped again".into());
+            plan.warnings.push(t!("run.own_pjl"));
         }
         ev(Event::Mode { as_is: true });
         ev(Event::Info(plan.describe()));
         for w in &plan.warnings {
-            ev(Event::Info(format!("warning: {w}")));
+            ev(Event::Info(format!("{}: {w}", t!("run.warning"))));
         }
         return Ok(Prepared { plan, payload: Arc::new(bytes), pages: 0, name: name.to_string() });
     }
@@ -305,7 +295,7 @@ pub fn prepare_bytes(
     if scan_wanted(ctx) && probe_plan.mode == Mode::Passthrough {
         check_passthrough(&bytes, ctx, ev)?;
     }
-    ev(Event::Info("reading the document".into()));
+    ev(Event::Info(t!("run.reading")));
     // the document keeps the one copy of the input; the payload shares it
     let doc = open_bytes(bytes, probe_plan.media_pt, &b)?;
     // pages of the document, for the plan and the reports
@@ -315,13 +305,11 @@ pub fn prepare_bytes(
     let (payload, pages) = match plan.mode {
         Mode::Passthrough => (doc.bytes.clone(), if plan.language == Language::Pdf { total } else { 1 }),
         Mode::WrapPdf => match doc.kind {
-            Kind::Text => {
-                (doc.as_pdf().cloned().ok_or_else(|| Error::Conversion("no PDF for the text".into()))?, total)
-            }
+            Kind::Text => (doc.as_pdf().cloned().ok_or_else(|| Error::Conversion(t!("run.no_pdf_text")))?, total),
             _ => (Arc::new(wrap::image_to_pdf(&doc, plan.media_pt, opts.scaling, opts.orientation, &b)?), 1),
         },
         // (handled above, before anything is read or rendered)
-        Mode::AsIs => return Err(Error::Local("internal error: an as-is plan reached the renderer".into())),
+        Mode::AsIs => return Err(Error::Local(t!("run.internal_asis"))),
         Mode::Raster => {
             let (v, n) = encode_raster(&doc, &plan, spec, caps, opts, ctx, ev)?;
             (Arc::new(v), n)
@@ -347,7 +335,10 @@ fn check_passthrough(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Resu
     use axross_printer_core::error::{Refusal, RefusalKind};
     let f = scan::scan(bytes);
     let describe = |v: &[&scan::Finding]| -> (Vec<String>, usize) {
-        (v.iter().take(5).map(|x| format!("{} at byte {}", x.what, x.offset)).collect(), v.len().saturating_sub(5))
+        (
+            v.iter().take(5).map(|x| t!("run.finding", what = x.what.as_str(), offset = x.offset)).collect(),
+            v.len().saturating_sub(5),
+        )
     };
     let hard: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Hard).collect();
     let dynamic: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Dynamic).collect();
@@ -421,8 +412,9 @@ pub fn send(
                 let notes = c.take_notes();
                 if !notes.is_empty() {
                     ev(Event::Info(format!(
-                        "warning: the printer ignored or changed these options: {}",
-                        notes.join(", ")
+                        "{}: {}",
+                        t!("run.warning"),
+                        t!("run.printer_changed", options = notes.join(", "))
                     )));
                 }
                 Ok(id)
@@ -592,14 +584,14 @@ pub fn preview(
     // and a pipe or a device named x.pdf is no file to preview
     let md = std::fs::metadata(path).map_err(|e| Error::Local(format!("{path}: {e}")))?;
     if !md.is_file() {
-        return Err(Error::Conversion(format!("{path} is not a plain file")));
+        return Err(Error::Conversion(t!("run.not_plain", path = path)));
     }
     let b = Budget::preview(ctx.job_budget.min(Duration::from_secs(60)), ctx.cancel.clone());
     if md.len() > b.max_input_bytes {
-        return Err(Error::Conversion(format!(
-            "{} is too large for a preview (more than {} MiB)",
-            axross_printer_core::text::sanitize(path, 80),
-            b.max_input_bytes >> 20
+        return Err(Error::Conversion(t!(
+            "run.preview_big",
+            path = axross_printer_core::text::sanitize(path, 80),
+            mib = b.max_input_bytes >> 20
         )));
     }
     let bytes = read_input(path, b.max_input_bytes)?;
@@ -617,7 +609,7 @@ pub fn preview(
     let pt = ((media.w as f64 * 72.0 / 2540.0).round() as u32, (media.h as f64 * 72.0 / 2540.0).round() as u32);
     let doc = open_bytes(bytes, pt, &b)?;
     if doc.pages.is_empty() {
-        return Err(Error::Conversion("this is printer data: there is nothing to preview".into()));
+        return Err(Error::Conversion(t!("run.preview_none")));
     }
     let total = doc.pages.len() as u32;
     let idx = (page.min(total.saturating_sub(1))) as usize;
@@ -682,6 +674,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_endless_input_is_cut_off_at_the_limit() {
+        axross_printer_core::use_english_for_tests();
         let t = std::time::Instant::now();
         let e = read_input("/dev/zero", 1 << 20).unwrap_err();
         assert!(matches!(&e, Error::Conversion(m) if m.contains("larger than 1 MiB")), "{e:?}");

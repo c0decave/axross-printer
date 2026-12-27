@@ -22,29 +22,29 @@ pub enum Value {
     Other(u8),
 }
 
-fn bad(m: &str) -> Error {
-    Error::Protocol(format!("SNMP: {m}"))
+fn bad(m: impl AsRef<str>) -> Error {
+    Error::Protocol(t!("err.snmp.detail", detail = m.as_ref()))
 }
 
 /// One TLV: tag, value, rest.
 pub fn tlv(b: &[u8]) -> Result<(u8, &[u8], &[u8])> {
-    let tag = *b.first().ok_or_else(|| bad("truncated"))?;
-    let l0 = *b.get(1).ok_or_else(|| bad("truncated"))? as usize;
+    let tag = *b.first().ok_or_else(|| bad(t!("err.snmp.truncated")))?;
+    let l0 = *b.get(1).ok_or_else(|| bad(t!("err.snmp.truncated")))? as usize;
     let (len, off) = if l0 < 0x80 {
         (l0, 2)
     } else {
         let n = l0 & 0x7f;
         if n == 0 || n > 3 {
-            return Err(bad("bad length"));
+            return Err(bad(t!("err.snmp.bad_length")));
         }
         let mut v = 0usize;
         for i in 0..n {
-            v = (v << 8) | *b.get(2 + i).ok_or_else(|| bad("truncated"))? as usize;
+            v = (v << 8) | *b.get(2 + i).ok_or_else(|| bad(t!("err.snmp.truncated")))? as usize;
         }
         (v, 2 + n)
     };
-    let end = off.checked_add(len).ok_or_else(|| bad("bad length"))?;
-    let body = b.get(off..end).ok_or_else(|| bad("length beyond the packet"))?;
+    let end = off.checked_add(len).ok_or_else(|| bad(t!("err.snmp.bad_length")))?;
+    let body = b.get(off..end).ok_or_else(|| bad(t!("err.snmp.beyond")))?;
     Ok((tag, body, &b[end..]))
 }
 

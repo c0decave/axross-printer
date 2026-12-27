@@ -38,13 +38,13 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
             // tolerate bare LF line ends of sloppy firmware
             match buf.windows(2).position(|w| w == b"\n\n") {
                 Some(i) => i + 2,
-                None if buf.len() > MAX_HEAD => return Err(Error::Protocol("HTTP head too long".into())),
+                None if buf.len() > MAX_HEAD => return Err(Error::Protocol(t!("err.http.head_long"))),
                 None => return Ok(None),
             }
         }
     };
     if end > MAX_HEAD {
-        return Err(Error::Protocol("HTTP head too long".into()));
+        return Err(Error::Protocol(t!("err.http.head_long")));
     }
     let text = String::from_utf8_lossy(&buf[..end]);
     let mut lines = text.split('\n').map(|l| l.trim_end_matches('\r'));
@@ -52,16 +52,16 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     let mut parts = status_line.splitn(3, ' ');
     let proto = parts.next().unwrap_or("");
     if !proto.starts_with("HTTP/1.") {
-        return Err(Error::Protocol(format!(
-            "not an HTTP answer: {:?}",
-            axross_printer_core::text::sanitize(status_line, 40)
+        return Err(Error::Protocol(t!(
+            "err.http.not_http",
+            line = axross_printer_core::text::sanitize(status_line, 40)
         )));
     }
     let status: u16 = parts
         .next()
         .and_then(|s| s.parse().ok())
         .filter(|s| (100..600).contains(s))
-        .ok_or_else(|| Error::Protocol("bad HTTP status".into()))?;
+        .ok_or_else(|| Error::Protocol(t!("err.http.status")))?;
     let reason = axross_printer_core::text::sanitize(parts.next().unwrap_or(""), 80);
     let mut headers = Vec::new();
     for l in lines {
@@ -69,7 +69,7 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
             break;
         }
         if headers.len() >= MAX_HEADERS {
-            return Err(Error::Protocol("too many HTTP headers".into()));
+            return Err(Error::Protocol(t!("err.http.headers")));
         }
         if let Some((k, v)) = l.split_once(':') {
             headers.push((k.trim().to_string(), v.trim().to_string()));
@@ -84,7 +84,7 @@ fn read_line_limited<R: BufRead>(r: &mut R, max: usize) -> Result<String> {
         let (done, used) = {
             let buf = r.fill_buf().map_err(Error::from)?;
             if buf.is_empty() {
-                return Err(Error::Protocol("HTTP body ended inside a chunk header".into()));
+                return Err(Error::Protocol(t!("err.http.chunk_head")));
             }
             match buf.iter().position(|&b| b == b'\n') {
                 Some(i) => {
@@ -99,7 +99,7 @@ fn read_line_limited<R: BufRead>(r: &mut R, max: usize) -> Result<String> {
         };
         r.consume(used);
         if line.len() > max {
-            return Err(Error::Protocol("HTTP chunk line too long".into()));
+            return Err(Error::Protocol(t!("err.http.chunk_line")));
         }
         if done {
             break;
@@ -114,7 +114,7 @@ pub fn read_chunked<R: BufRead>(r: &mut R, max: usize) -> Result<Vec<u8>> {
     loop {
         let line = read_line_limited(r, 128)?;
         let size_str = line.split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_str, 16).map_err(|_| Error::Protocol("bad chunk size".into()))?;
+        let size = usize::from_str_radix(size_str, 16).map_err(|_| Error::Protocol(t!("err.http.chunk_size")))?;
         if size == 0 {
             // trailers
             for _ in 0..100 {
@@ -125,7 +125,7 @@ pub fn read_chunked<R: BufRead>(r: &mut R, max: usize) -> Result<Vec<u8>> {
             return Ok(out);
         }
         if out.len().saturating_add(size) > max {
-            return Err(Error::Protocol("HTTP body larger than the limit".into()));
+            return Err(Error::Protocol(t!("err.http.body_limit")));
         }
         let start = out.len();
         out.resize(start + size, 0);
@@ -204,7 +204,7 @@ fn write_body(conn: &mut Conn, body: Body) -> std::io::Result<()> {
                 let want = buf.len().min(left as usize);
                 let got = r.read(&mut buf[..want])?;
                 if got == 0 {
-                    return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the document ended early"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, t!("err.http.doc_ended")));
                 }
                 conn.write_all(&buf[..got])?;
                 left -= got as u64;
@@ -286,14 +286,14 @@ pub fn exchange(conn: &mut Conn, req: Request, max_body: usize) -> Result<Respon
             Err(e) => {
                 // a failed send is the better explanation
                 let e = send_err.take().unwrap_or(e);
-                return Err(crate::net::map_io(e, "the printer"));
+                return Err(crate::net::map_io(e, t!("err.io.printer")));
             }
         };
         if n == 0 {
             if let Some(e) = send_err.take() {
-                return Err(crate::net::map_io(e, "sending the document"));
+                return Err(crate::net::map_io(e, t!("err.io.sending_doc")));
             }
-            return Err(Error::Unreachable("the printer closed the connection without an answer".into()));
+            return Err(Error::Unreachable(t!("err.http.closed")));
         }
         buf.extend_from_slice(&chunk[..n]);
     };
@@ -304,7 +304,7 @@ pub fn exchange(conn: &mut Conn, req: Request, max_body: usize) -> Result<Respon
         read_chunked(&mut reader, max_body)?
     } else if let Some(n) = head.content_length() {
         if n > max_body as u64 {
-            return Err(Error::Protocol("HTTP body larger than the limit".into()));
+            return Err(Error::Protocol(t!("err.http.body_limit")));
         }
         let mut b = vec![0u8; n as usize];
         reader.read_exact(&mut b).map_err(Error::from)?;
@@ -313,7 +313,7 @@ pub fn exchange(conn: &mut Conn, req: Request, max_body: usize) -> Result<Respon
         let mut b = Vec::new();
         (&mut reader).take(max_body as u64 + 1).read_to_end(&mut b).map_err(Error::from)?;
         if b.len() > max_body {
-            return Err(Error::Protocol("HTTP body larger than the limit".into()));
+            return Err(Error::Protocol(t!("err.http.body_limit")));
         }
         b
     };

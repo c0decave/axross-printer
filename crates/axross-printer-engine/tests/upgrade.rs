@@ -93,6 +93,7 @@ fn advise(e: &Env, name: &str, o: &UpgradeOpts) -> upgrade::Advice {
 
 #[test]
 fn ipps_next_to_9100_is_suggested_with_the_reasons_and_the_proof() {
+    axross_printer_core::use_english_for_tests();
     let e = env("ipps9100");
     let raw = raw_with_serial(SERIAL);
     let ipps = FakeIpp::start(true);
@@ -122,6 +123,7 @@ fn ipps_next_to_9100_is_suggested_with_the_reasons_and_the_proof() {
 
 #[test]
 fn only_9100_next_to_lpd_is_proven_by_the_dns_sd_uuid_and_not_without_a_proof() {
+    axross_printer_core::use_english_for_tests();
     let e = env("lpd9100");
     let lpd = FakeLpd::start();
     let raw = Fake9100::start();
@@ -188,6 +190,7 @@ fn a_matching_uuid_with_a_different_serial_is_a_veto() {
 
 #[test]
 fn plain_ipp_is_suggested_only_when_the_printer_uses_something_worse_and_it_is_allowed() {
+    axross_printer_core::use_english_for_tests();
     let e = env("plain");
     let raw = raw_with_serial(SERIAL);
     let plain = FakeIpp::start(false);
@@ -310,6 +313,7 @@ fn the_switch_keeps_the_old_profile_as_fallback_and_can_go_back() {
 
 #[test]
 fn the_switch_checks_the_identity_again() {
+    axross_printer_core::use_english_for_tests();
     let e = env("recheck");
     let raw = raw_with_serial(SERIAL);
     let ipps = FakeIpp::start(true);
@@ -478,6 +482,7 @@ fn the_auto_upgrade_setting_switches_only_when_on_and_only_with_a_pinned_certifi
 
 #[test]
 fn a_usb_printer_that_is_also_on_the_network_is_shown_never_pushed() {
+    axross_printer_core::use_english_for_tests();
     let e = env("usb");
     let ipps = FakeIpp::start(true);
     ipps.set_identity(UUID, SERIAL);
@@ -547,6 +552,7 @@ fn a_usb_probe_never_contacts_printers_marked_do_not_probe_or_never() {
 
 #[test]
 fn a_matching_serial_alone_never_moves_a_usb_printer_to_another_host() {
+    axross_printer_core::use_english_for_tests();
     let e = env("usb-switch");
     let ipps = FakeIpp::start(true);
     ipps.set_identity(UUID, SERIAL);
@@ -582,6 +588,7 @@ fn a_matching_serial_alone_never_moves_a_usb_printer_to_another_host() {
 
 #[test]
 fn a_network_printer_is_never_switched_to_another_host() {
+    axross_printer_core::use_english_for_tests();
     let e = env("net-switch");
     let a = FakeIpp::start(true);
     a.set_identity(UUID, SERIAL);
@@ -619,6 +626,7 @@ fn a_word_that_only_contains_sn_is_no_serial_number() {
 
 #[test]
 fn an_identity_copied_from_the_plain_listener_does_not_stand_in_for_the_tls_endpoint() {
+    axross_printer_core::use_english_for_tests();
     let e = env("copied-identity");
     let raw = Fake9100::start();
     // an IPPS endpoint that says nothing about who it is

@@ -122,9 +122,7 @@ pub fn resolve(store: &Store, arg: &str) -> Result<PrinterSpec> {
         let saved = SavedPrinter { name: arg.to_string(), uri: uri.to_string(), ..Default::default() };
         return Ok(PrinterSpec { name: arg.to_string(), uri, saved });
     }
-    Err(Error::Usage(format!(
-        "no saved printer {arg:?} and not an address (see `axross-printer printers`, `discover`)"
-    )))
+    Err(Error::Usage(t!("engine.err.unknown_printer", arg = arg)))
 }
 
 impl PrinterSpec {

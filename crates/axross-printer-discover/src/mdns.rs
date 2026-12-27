@@ -206,7 +206,8 @@ pub fn merge(found: Vec<Found>) -> Vec<Discovered> {
 /// grows. Returns the final list. Fails with a readable error when the
 /// sockets cannot be opened (no multicast).
 pub fn browse(wait: Duration, cancel: &CancelToken, mut on_each: impl FnMut(&[Discovered])) -> Result<Vec<Discovered>> {
-    let daemon = mdns_sd::ServiceDaemon::new().map_err(|e| Error::Unreachable(format!("mDNS: {e}")))?;
+    let daemon =
+        mdns_sd::ServiceDaemon::new().map_err(|e| Error::Unreachable(t!("err.mdns", detail = e.to_string())))?;
     let mut receivers = Vec::new();
     for s in SERVICES {
         match daemon.browse(s) {

@@ -67,26 +67,26 @@ pub struct Response {
 pub fn parse_response(b: &[u8]) -> Result<Response> {
     let (t, msg, _) = tlv(b)?;
     if t != ber::SEQUENCE {
-        return Err(Error::Protocol("SNMP: not a message".into()));
+        return Err(Error::Protocol(t!("err.snmp.not_message")));
     }
     let (t, ver, rest) = tlv(msg)?;
     if t != ber::INTEGER || ver.len() != 1 || ver[0] > 1 {
-        return Err(Error::Protocol("SNMP: unsupported version".into()));
+        return Err(Error::Protocol(t!("err.snmp.version")));
     }
     let (t, _community, rest) = tlv(rest)?;
     if t != ber::OCTETS {
-        return Err(Error::Protocol("SNMP: no community".into()));
+        return Err(Error::Protocol(t!("err.snmp.no_community")));
     }
     let (t, pdu, _) = tlv(rest)?;
     if t != RESPONSE {
-        return Err(Error::Protocol("SNMP: not a response".into()));
+        return Err(Error::Protocol(t!("err.snmp.not_response")));
     }
     let (_, id, rest) = tlv(pdu)?;
     let (_, es, rest) = tlv(rest)?;
     let (_, _ei, rest) = tlv(rest)?;
     let (t, mut vbs, _) = tlv(rest)?;
     if t != ber::SEQUENCE {
-        return Err(Error::Protocol("SNMP: no variable bindings".into()));
+        return Err(Error::Protocol(t!("err.snmp.no_bindings")));
     }
     let as_int = |b: &[u8]| match ber::decode_value(ber::INTEGER, b) {
         Value::Int(v) => v,
@@ -95,13 +95,13 @@ pub fn parse_response(b: &[u8]) -> Result<Response> {
     let mut binds = Vec::new();
     while !vbs.is_empty() {
         if binds.len() >= MAX_VARBINDS {
-            return Err(Error::Protocol("SNMP: too many bindings".into()));
+            return Err(Error::Protocol(t!("err.snmp.many_bindings")));
         }
         let (_, vb, r) = tlv(vbs)?;
         vbs = r;
         let (ot, oid, r2) = tlv(vb)?;
         if ot != ber::OID {
-            return Err(Error::Protocol("SNMP: bad binding".into()));
+            return Err(Error::Protocol(t!("err.snmp.bad_binding")));
         }
         let (vt, val, _) = tlv(r2)?;
         binds.push((ber::decode_oid(oid)?, ber::decode_value(vt, val)));
@@ -122,7 +122,7 @@ impl Snmp {
             .to_socket_addrs()
             .map_err(Error::from)?
             .next()
-            .ok_or_else(|| Error::Unreachable("no address".into()))?;
+            .ok_or_else(|| Error::Unreachable(t!("err.lpd.no_address")))?;
         let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let sock = UdpSocket::bind(bind).map_err(Error::from)?;
         sock.connect(addr).map_err(Error::from)?;
@@ -159,7 +159,7 @@ impl Snmp {
                 }
             }
             if deadline.expired() {
-                return Err(Error::Timeout("the printer does not answer SNMP".into()));
+                return Err(Error::Timeout(t!("err.snmp.no_answer")));
             }
         }
     }

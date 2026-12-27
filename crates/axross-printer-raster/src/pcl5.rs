@@ -59,7 +59,7 @@ pub fn logical_page_offset(dpi: u32) -> u32 {
 
 pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
     if job.dpi_x != job.dpi_y || ![75, 100, 150, 200, 300, 600, 1200].contains(&job.dpi_x) {
-        return Err("PCL 5 raster needs 75, 100, 150, 200, 300, 600 or 1200 dpi".into());
+        return Err(t!("err.raster.pcl5_dpi"));
     }
     let io = |e: std::io::Error| e.to_string();
     let mut o = Vec::new();
@@ -80,7 +80,7 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<I
         let p = &p?;
         count += 1;
         if p.format != PixelFormat::Mono1 {
-            return Err("PCL 5 raster takes 1-bit pages (dither first)".into());
+            return Err(t!("err.raster.pcl5_1bit"));
         }
         o.clear();
         let off = logical_page_offset(job.dpi_x);
@@ -109,7 +109,7 @@ pub fn write_pcl5<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<I
         w.write_all(b"\x1b*rC\x0c").map_err(io)?;
     }
     if count == 0 {
-        return Err("no pages".into());
+        return Err(t!("err.raster.no_pages"));
     }
     w.write_all(b"\x1bE").map_err(io)
 }

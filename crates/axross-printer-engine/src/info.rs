@@ -170,7 +170,7 @@ fn printer_info_for(spec: &PrinterSpec, ctx: &Ctx, probe: bool) -> Result<Printe
                 add_lang(&mut info.languages, *l, "usb-1284");
             }
             info.status.sources.push("usb".into());
-            info.notes.push("USB printers report no status over the bus here".into());
+            info.notes.push(t!("info.usb_no_status"));
         }
         Scheme::Socket | Scheme::Lpd => {
             side_channel_status(spec, ctx, &mut info, probe)?;
@@ -187,13 +187,13 @@ pub fn printer_status(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterStatus> {
         Scheme::Ipp | Scheme::Ipps => spec.with_ipp(ctx, |c| c.status()),
         Scheme::Usb => {
             axross_printer_usb::find(&spec.uri)?;
-            Ok(PrinterStatus { sources: vec!["usb".into()], message: "connected".into(), ..Default::default() })
+            Ok(PrinterStatus { sources: vec!["usb".into()], message: t!("info.connected"), ..Default::default() })
         }
         _ => {
             let mut i = PrinterInfo::default();
             side_channel_status(spec, ctx, &mut i, false)?;
             if i.status.sources.is_empty() {
-                i.status.message = "reachable; this printer reports no status".into();
+                i.status.message = t!("info.reachable");
             }
             Ok(i.status)
         }
@@ -202,9 +202,7 @@ pub fn printer_status(spec: &PrinterSpec, ctx: &Ctx) -> Result<PrinterStatus> {
 
 pub fn jobs(spec: &PrinterSpec, ctx: &Ctx, all: bool) -> Result<Vec<JobInfo>> {
     if !spec.is_ipp() {
-        return Err(Error::Unsupported(
-            "only IPP printers have a job list (raw, LPD and USB printers give none back)".into(),
-        ));
+        return Err(Error::Unsupported(t!("info.err.jobs")));
     }
     spec.with_ipp(ctx, |c| {
         let mut v = c.get_jobs(false, !all)?;
@@ -217,14 +215,14 @@ pub fn jobs(spec: &PrinterSpec, ctx: &Ctx, all: bool) -> Result<Vec<JobInfo>> {
 
 pub fn cancel_job(spec: &PrinterSpec, ctx: &Ctx, id: u32) -> Result<()> {
     if !spec.is_ipp() {
-        return Err(Error::Unsupported("only IPP jobs can be cancelled".into()));
+        return Err(Error::Unsupported(t!("info.err.cancel")));
     }
     spec.with_ipp(ctx, |c| c.cancel_job(id))
 }
 
 pub fn identify(spec: &PrinterSpec, ctx: &Ctx) -> Result<()> {
     if !spec.is_ipp() {
-        return Err(Error::Unsupported("Identify-Printer is an IPP operation".into()));
+        return Err(Error::Unsupported(t!("info.err.identify")));
     }
     spec.with_ipp(ctx, |c| c.identify())
 }

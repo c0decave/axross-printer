@@ -22,7 +22,7 @@ fn latin1(c: char) -> u8 {
 /// Lay the text out into pages of lines.
 pub fn layout(text: &str, media_pt: (u32, u32)) -> Result<Vec<Vec<Vec<u8>>>, String> {
     if text.len() > MAX_BYTES {
-        return Err(format!("text longer than {} MiB", MAX_BYTES >> 20));
+        return Err(t!("err.text.long", mib = MAX_BYTES >> 20));
     }
     let margin = 54.0;
     let cols = (((media_pt.0 as f32 - 2.0 * margin) / 6.0).floor() as usize).clamp(20, 400);
@@ -31,7 +31,7 @@ pub fn layout(text: &str, media_pt: (u32, u32)) -> Result<Vec<Vec<Vec<u8>>>, Str
     let push_line = |pages: &mut Vec<Vec<Vec<u8>>>, line: Vec<u8>| -> Result<(), String> {
         if pages.last().is_some_and(|p| p.len() >= rows) {
             if pages.len() >= MAX_PAGES {
-                return Err(format!("more than {MAX_PAGES} pages of text"));
+                return Err(t!("err.text.pages", pages = MAX_PAGES));
             }
             pages.push(Vec::new());
         }
@@ -44,7 +44,7 @@ pub fn layout(text: &str, media_pt: (u32, u32)) -> Result<Vec<Vec<Vec<u8>>>, Str
         for (i, part) in raw.split('\x0c').enumerate() {
             if i > 0 {
                 if pages.len() >= MAX_PAGES {
-                    return Err(format!("more than {MAX_PAGES} pages of text"));
+                    return Err(t!("err.text.pages", pages = MAX_PAGES));
                 }
                 pages.push(Vec::new());
             }

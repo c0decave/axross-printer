@@ -209,6 +209,7 @@ fn raw_9100_pclxl_with_a_profile() {
 
 #[test]
 fn lpd_and_the_never_guess_rule() {
+    axross_printer_core::use_english_for_tests();
     let e = env("lpd");
     let f = FakeLpd::start();
     e.save("lpdprn", &f.uri("raw"), |p| {
@@ -232,6 +233,7 @@ fn lpd_and_the_never_guess_rule() {
 
 #[test]
 fn strict_mode_refuses_printer_control_in_a_passthrough_file() {
+    axross_printer_core::use_english_for_tests();
     let e = env("scan");
     let f = Fake9100::start();
     e.save("psprn", &f.uri(), |p| {
@@ -531,6 +533,7 @@ abcdefghijkl\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
 
 #[test]
 fn the_preview_checks_size_and_kind_before_reading_and_refuses_huge_images() {
+    axross_printer_core::use_english_for_tests();
     let e = env("preview-guard");
     let t = Instant::now();
     // a 200 MiB file (sparse): refused from its size, never read
@@ -620,6 +623,7 @@ fn raw_xl(e: &Env, name: &str) -> axross_printer_engine::PrinterSpec {
 
 #[test]
 fn a_job_has_one_budget_for_pages_time_and_output() {
+    axross_printer_core::use_english_for_tests();
     let e = env("budgets");
     let spec = raw_xl(&e, "xl");
     let path = e.file("many.pdf", &sample_pdf(30));
@@ -678,6 +682,7 @@ fn strict_mode_refuses_a_pdf_with_printer_control_in_passthrough_too() {
 
 #[test]
 fn strict_mode_asks_for_dynamic_postscript_per_job() {
+    axross_printer_core::use_english_for_tests();
     let e = env("dynamic");
     let f = Fake9100::start();
     e.save("ps", &f.uri(), |p| {
@@ -736,6 +741,7 @@ fn strict_mode_refuses_the_review_bypasses_end_to_end() {
 
 #[test]
 fn options_the_printer_ignored_are_a_warning_in_the_job_events() {
+    axross_printer_core::use_english_for_tests();
     use axross_printer_ipp::codec::{Attribute, Value};
     let e = env("ignored");
     let f = FakeIpp::start(false);
@@ -772,6 +778,7 @@ fn ps_printer(e: &Env) -> (Fake9100, axross_printer_engine::PrinterSpec) {
 
 #[test]
 fn by_default_the_scanner_only_warns_and_the_file_is_sent() {
+    axross_printer_core::use_english_for_tests();
     let e = env("warn-default");
     assert_eq!(e.ctx.scan, axross_printer_engine::ScanPolicy::Warn, "the default");
     let (f, spec) = ps_printer(&e);
@@ -939,6 +946,7 @@ fn as_is_puts_the_files_own_bytes_on_the_wire_for_ipp_raw_and_lpd() {
 
 #[test]
 fn as_is_announces_the_sniffed_format_and_warns_about_an_unlisted_one_but_sends() {
+    axross_printer_core::use_english_for_tests();
     let e = env("asis-format");
     let f = FakeIpp::start(false);
     e.save("laser", &f.uri(), |_| {});
@@ -985,6 +993,7 @@ fn as_is_announces_the_sniffed_format_and_warns_about_an_unlisted_one_but_sends(
 
 #[test]
 fn as_is_ignores_what_needs_rendering_with_a_warning() {
+    axross_printer_core::use_english_for_tests();
     use axross_printer_core::{Orientation, Scaling};
     let e = env("asis-ignored");
     let pdf = sample_pdf(2);
@@ -1032,6 +1041,7 @@ fn as_is_ignores_what_needs_rendering_with_a_warning() {
 
 #[test]
 fn pjl_wrap_adds_only_the_envelope_and_carries_copies_duplex_and_paper() {
+    axross_printer_core::use_english_for_tests();
     let e = env("asis-pjl");
     let ps = b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n".to_vec();
     let path = e.file("job.ps", &ps);

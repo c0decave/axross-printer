@@ -42,10 +42,7 @@ impl Life {
     fn acquire(deadline: &Deadline, cancel: &CancelToken) -> Result<Life> {
         loop {
             if STRAGGLERS.load(Ordering::SeqCst) >= MAX_STRAGGLERS {
-                return Err(Error::Conversion(
-                    "earlier renders of difficult documents are still running in the background: wait a moment or restart the program"
-                        .into(),
-                ));
+                return Err(Error::Conversion(t!("err.render.stragglers")));
             }
             let n = ACTIVE.load(Ordering::SeqCst);
             if n < MAX_WORKERS && ACTIVE.compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -55,7 +52,7 @@ impl Life {
                 return Err(Error::Cancelled);
             }
             if deadline.expired() {
-                return Err(Error::Timeout("all render workers are busy".into()));
+                return Err(Error::Timeout(t!("err.render.busy")));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -182,6 +179,18 @@ pub struct RenderTarget {
     pub orientation: Orientation,
 }
 
+/// The words of a budgeted step for a user (`what` also names the thread, so it stays English).
+fn what_text(what: &str) -> String {
+    match what {
+        "opening the PDF" => t!("render.what.pdf_open"),
+        "preparing the image" => t!("render.what.prepare_image"),
+        "reading the image header" => t!("render.what.image_header"),
+        "laying out the text" => t!("render.what.text_layout"),
+        "decoding the image" => t!("render.what.image_decode"),
+        other => other.to_string(),
+    }
+}
+
 /// Run `f` on a worker thread and wait for it, at most until the deadline,
 /// checking the cancel token every 50 ms.
 fn run_budgeted<T: Send + 'static>(
@@ -208,7 +217,7 @@ fn run_budgeted_stop<T: Send + 'static>(
         let _guard = worker_life.guard();
         let stop = worker_life.stop.clone();
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(stop)));
-        let _ = tx.send(r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into()))));
+        let _ = tx.send(r.unwrap_or_else(|_| Err(Error::Conversion(t!("err.render.crashed")))));
     });
     if let Err(e) = spawned {
         // no thread was started: give the place back
@@ -222,12 +231,16 @@ fn run_budgeted_stop<T: Send + 'static>(
         }
         if deadline.expired() {
             life.abandon();
-            return Err(Error::Timeout(format!("{what} took longer than {} s", budget.time.as_secs())));
+            return Err(Error::Timeout(t!(
+                "err.render.took_longer",
+                what = what_text(what),
+                secs = budget.time.as_secs()
+            )));
         }
         match rx.recv_timeout(deadline.slice(Duration::from_millis(50))) {
             Ok(r) => return r,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Conversion("the renderer stopped".into())),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Conversion(t!("err.render.stopped"))),
         }
     }
 }
@@ -240,16 +253,17 @@ fn pdf_page_sizes(bytes: &Arc<Vec<u8>>, guard: Option<(Limits, Arc<AtomicBool>)>
     if let Some((lim, _)) = &guard {
         crate::guard::scan_streams(bytes, lim, &stopped)?;
     }
-    let pdf = Pdf::new(bytes.clone()).map_err(|e| Error::Conversion(format!("cannot read the PDF: {e:?}")))?;
+    let pdf =
+        Pdf::new(bytes.clone()).map_err(|e| Error::Conversion(t!("err.render.pdf_read", detail = format!("{e:?}"))))?;
     if let Some((lim, _)) = &guard {
         crate::guard::check_images(&pdf, lim, &stopped)?;
     }
     let pages = pdf.pages();
     if pages.is_empty() {
-        return Err(Error::Conversion("the PDF has no pages".into()));
+        return Err(Error::Conversion(t!("err.render.pdf_empty")));
     }
     if pages.len() > 20_000 {
-        return Err(Error::Conversion("the PDF has too many pages".into()));
+        return Err(Error::Conversion(t!("err.render.pdf_pages")));
     }
     Ok(pages.iter().map(|p| p.render_dimensions()).collect())
 }
@@ -264,14 +278,15 @@ fn image_decode(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
         .with_guessed_format()
         .map_err(|e| Error::Conversion(e.to_string()))?;
     reader.limits(limits);
-    let mut dec = reader.into_decoder().map_err(|e| Error::Conversion(format!("cannot read the image: {e}")))?;
+    let mut dec =
+        reader.into_decoder().map_err(|e| Error::Conversion(t!("err.render.img_read", detail = e.to_string())))?;
     let orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let (w, h) = dec.dimensions();
     if (w as u64) * (h as u64) > max_pixels {
-        return Err(Error::Conversion("the image is too large".into()));
+        return Err(Error::Conversion(t!("err.render.img_big")));
     }
     let mut img = image::DynamicImage::from_decoder(dec)
-        .map_err(|e| Error::Conversion(format!("cannot decode the image: {e}")))?;
+        .map_err(|e| Error::Conversion(t!("err.render.img_decode", detail = e.to_string())))?;
     img.apply_orientation(orient);
     // alpha over white
     if img.color().has_alpha() {
@@ -290,7 +305,7 @@ fn image_decode(bytes: &[u8], max_pixels: u64) -> Result<image::RgbImage> {
 /// `media_pt` is used to lay out plain text.
 pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Result<Document> {
     if bytes.len() as u64 > budget.max_input_bytes {
-        return Err(Error::Conversion("the file is too large".into()));
+        return Err(Error::Conversion(t!("err.render.file_big")));
     }
     let kind = sniff(&bytes);
     let bytes = Arc::new(bytes);
@@ -310,10 +325,11 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
                 let img = image::ImageReader::new(std::io::Cursor::new(&b[..]))
                     .with_guessed_format()
                     .map_err(|e| Error::Conversion(e.to_string()))?;
-                let (w, h) =
-                    img.into_dimensions().map_err(|e| Error::Conversion(format!("cannot read the image: {e}")))?;
+                let (w, h) = img
+                    .into_dimensions()
+                    .map_err(|e| Error::Conversion(t!("err.render.img_read", detail = e.to_string())))?;
                 if (w as u64) * (h as u64) > max {
-                    return Err(Error::Conversion("the image is too large".into()));
+                    return Err(Error::Conversion(t!("err.render.img_big")));
                 }
                 Ok((w, h))
             })?;
@@ -328,9 +344,7 @@ pub fn open_bytes(bytes: Vec<u8>, media_pt: (u32, u32), budget: &Budget) -> Resu
             Ok(Document { kind, bytes, pages, pdf: Some(pdf) })
         }
         k if k.is_printer_language() => Ok(Document { kind: k, bytes, pages: Vec::new(), pdf: None }),
-        _ => Err(Error::Conversion(
-            "this file type is not supported (PDF, JPEG, PNG, plain text, or ready printer data)".into(),
-        )),
+        _ => Err(Error::Conversion(t!("err.render.unsupported"))),
     }
 }
 
@@ -369,10 +383,7 @@ fn composite(src: &[u8], sw: u32, sh: u32, rgba: bool, pl: &Placement, target: &
 
 fn check_target(t: &RenderTarget, budget: &Budget) -> Result<()> {
     if t.width_px == 0 || t.height_px == 0 || (t.width_px as u64) * (t.height_px as u64) > budget.max_pixels {
-        return Err(Error::Conversion(format!(
-            "a {}x{} pixel page is too large for the memory budget: use a lower resolution",
-            t.width_px, t.height_px
-        )));
+        return Err(Error::Conversion(t!("err.render.page_memory", w = t.width_px, h = t.height_px)));
     }
     Ok(())
 }
@@ -391,7 +402,7 @@ fn render_pdf_pages(
     use hayro::vello_cpu::color::palette::css::WHITE;
     use hayro::{PixmapSettings, RenderCache, RenderSettings};
     // the document is parsed ONCE for all pages of the job
-    let pdf = Pdf::new(bytes).map_err(|e| Error::Conversion(format!("cannot read the PDF: {e:?}")))?;
+    let pdf = Pdf::new(bytes).map_err(|e| Error::Conversion(t!("err.render.pdf_read", detail = format!("{e:?}"))))?;
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let settings = InterpreterSettings::default();
@@ -402,13 +413,13 @@ fn render_pdf_pages(
         if stop.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let page = pages.get(i).ok_or_else(|| Error::Conversion(format!("page {} does not exist", i + 1)))?;
+        let page = pages.get(i).ok_or_else(|| Error::Conversion(t!("err.render.no_page", n = i + 1)))?;
         let nat = page.render_dimensions();
         let pl = layout::place(nat, (t.width_px, t.height_px), t.dpi, t.scaling, t.orientation);
         // hayro renders the unrotated page at `scale`
         let (rw, rh) = if pl.rotate { (pl.h, pl.w) } else { (pl.w, pl.h) };
         if (rw as u64) * (rh as u64) > max_pixels || rw > 65_000 || rh > 65_000 {
-            return Err(Error::Conversion("the page is too large at this resolution".into()));
+            return Err(Error::Conversion(t!("err.render.page_big")));
         }
         let pix = hayro::render(
             page,
@@ -462,11 +473,7 @@ enum StreamInner {
 pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, budget: &Budget) -> Result<PageStream> {
     check_target(target, budget)?;
     if indexes.len() > budget.max_pages {
-        return Err(Error::Conversion(format!(
-            "{} pages selected, more than the limit of {} pages for one job: use a page range",
-            indexes.len(),
-            budget.max_pages
-        )));
+        return Err(Error::Conversion(t!("err.render.too_many_pages", n = indexes.len(), limit = budget.max_pages)));
     }
     let t = *target;
     match doc.kind {
@@ -486,8 +493,7 @@ pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, bud
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         render_pdf_pages(bytes, idx, t, mp, c, &stop2, &mut |p| tx2.send(Ok(p)).is_ok())
                     }));
-                    let r =
-                        r.unwrap_or_else(|_| Err(Error::Conversion("the renderer crashed on this document".into())));
+                    let r = r.unwrap_or_else(|_| Err(Error::Conversion(t!("err.render.crashed"))));
                     if let Err(e) = r {
                         let _ = tx.send(Err(e));
                     }
@@ -513,7 +519,7 @@ pub fn page_stream(doc: &Document, indexes: &[usize], target: &RenderTarget, bud
         Kind::Jpeg | Kind::Png => {
             Ok(PageStream { inner: StreamInner::Ready(render_pages_once(doc, t, budget)?.into()) })
         }
-        _ => Err(Error::Conversion("ready printer data is not rendered".into())),
+        _ => Err(Error::Conversion(t!("err.render.printer_data"))),
     }
 }
 
@@ -549,10 +555,10 @@ impl Iterator for PageStream {
                 break Err(Error::Cancelled);
             }
             if total.expired() {
-                break Err(Error::Timeout(format!("rendering the job took longer than {total_secs} s")));
+                break Err(Error::Timeout(t!("err.render.job_took", secs = *total_secs)));
             }
             if page_end.expired() {
-                break Err(Error::Timeout(format!("one page took longer than {} s to render", page_time.as_secs())));
+                break Err(Error::Timeout(t!("err.render.page_took", secs = page_time.as_secs())));
             }
             let wait = total.slice(page_end.slice(Duration::from_millis(50)));
             let r = rx.as_ref()?;
@@ -560,7 +566,7 @@ impl Iterator for PageStream {
                 Ok(p) => break p,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break Err(Error::Conversion("the renderer stopped".into()));
+                    break Err(Error::Conversion(t!("err.render.stopped")));
                 }
             }
         };
@@ -607,7 +613,7 @@ fn render_pages_once(doc: &Document, t: RenderTarget, budget: &Budget) -> Result
                 // resample to the placed size (box filter down, nearest up)
                 let (rw, rh) = if pl.rotate { (pl.h, pl.w) } else { (pl.w, pl.h) };
                 if (rw as u64) * (rh as u64) > mp {
-                    return Err(Error::Conversion("the page is too large at this resolution".into()));
+                    return Err(Error::Conversion(t!("err.render.page_big")));
                 }
                 let resized =
                     image::imageops::resize(&img, rw.max(1), rh.max(1), image::imageops::FilterType::Triangle);
@@ -621,7 +627,7 @@ fn render_pages_once(doc: &Document, t: RenderTarget, budget: &Budget) -> Result
                 Ok(vec![composite(&raw, rw.max(1), rh.max(1), false, &pl, &t)])
             })
         }
-        _ => Err(Error::Conversion("ready printer data is not rendered".into())),
+        _ => Err(Error::Conversion(t!("err.render.printer_data"))),
     }
 }
 

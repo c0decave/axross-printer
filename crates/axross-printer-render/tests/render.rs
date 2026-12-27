@@ -227,6 +227,7 @@ fn stream_when_free(
 
 #[test]
 fn a_streamed_render_has_one_deadline_a_page_deadline_and_a_page_cap() {
+    axross_printer_core::use_english_for_tests();
     use axross_printer_render::page_stream;
     let doc = open_bytes(sample_pdf(12), (595, 842), &Budget::default()).unwrap();
     let idx: Vec<usize> = (0..12).collect();
@@ -283,6 +284,7 @@ fn pdf_with_image(w: i32, h: i32) -> Vec<u8> {
 
 #[test]
 fn a_pdf_with_a_huge_image_is_refused_before_anything_is_decoded() {
+    axross_printer_core::use_english_for_tests();
     // 30000 x 30000 RGB would be 4 GiB of RGBA; the file is a few KiB
     let pdf = pdf_with_image(30000, 30000);
     assert!(pdf.len() < 10_000);

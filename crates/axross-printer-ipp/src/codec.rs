@@ -167,7 +167,7 @@ impl Message {
 // ---------------------------------------------------------------- encoding
 
 fn put_u16(out: &mut Vec<u8>, v: usize) -> Result<()> {
-    let v = u16::try_from(v).map_err(|_| Error::Protocol("IPP value longer than 65535 bytes".into()))?;
+    let v = u16::try_from(v).map_err(|_| Error::Protocol(t!("err.ipp.value_long")))?;
     out.extend_from_slice(&v.to_be_bytes());
     Ok(())
 }
@@ -253,7 +253,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn need(&self, n: usize) -> Result<()> {
-        if self.b.len() - self.pos < n { Err(Error::Protocol("IPP message truncated".into())) } else { Ok(()) }
+        if self.b.len() - self.pos < n { Err(Error::Protocol(t!("err.ipp.truncated"))) } else { Ok(()) }
     }
     fn u8(&mut self) -> Result<u8> {
         self.need(1)?;
@@ -268,7 +268,7 @@ impl<'a> Reader<'a> {
     }
     fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         if n > self.lim.max_value_len {
-            return Err(Error::Protocol("IPP value too long".into()));
+            return Err(Error::Protocol(t!("err.ipp.value_too_long")));
         }
         self.need(n)?;
         self.pos += n;
@@ -324,7 +324,7 @@ fn decode_value(t: u8, v: &[u8], r: &mut Reader, depth: usize) -> Result<Value> 
 
 fn decode_collection(r: &mut Reader, depth: usize) -> Result<Vec<(String, Vec<Value>)>> {
     if depth > r.lim.max_depth {
-        return Err(Error::Protocol("IPP collection nested too deep".into()));
+        return Err(Error::Protocol(t!("err.ipp.nested")));
     }
     let mut members: Vec<(String, Vec<Value>)> = Vec::new();
     let mut count = 0usize;
@@ -341,13 +341,13 @@ fn decode_collection(r: &mut Reader, depth: usize) -> Result<Vec<(String, Vec<Va
                 count += 1;
                 r.attrs += 1;
                 if count > r.lim.max_values * 4 || r.attrs > r.lim.max_attributes * 4 {
-                    return Err(Error::Protocol("IPP collection has too many members".into()));
+                    return Err(Error::Protocol(t!("err.ipp.members")));
                 }
                 let v = decode_value(t, val, r, depth)?;
                 match members.last_mut() {
                     Some((_, vs)) if name.is_empty() => {
                         if vs.len() >= r.lim.max_values {
-                            return Err(Error::Protocol("IPP member has too many values".into()));
+                            return Err(Error::Protocol(t!("err.ipp.member_values")));
                         }
                         vs.push(v)
                     }
@@ -368,7 +368,7 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
     r.need(8)?;
     let version = (b[0], b[1]);
     if version.0 == 0 || version.0 > 2 {
-        return Err(Error::Protocol(format!("IPP version {}.{} not understood", version.0, version.1)));
+        return Err(Error::Protocol(t!("err.ipp.version", major = version.0, minor = version.1)));
     }
     let code = u16::from_be_bytes([b[2], b[3]]);
     let request_id = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
@@ -382,7 +382,7 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
         }
         if t < 0x10 {
             if groups.len() >= 64 {
-                return Err(Error::Protocol("too many IPP groups".into()));
+                return Err(Error::Protocol(t!("err.ipp.groups")));
             }
             groups.push(Group::new(t));
             continue;
@@ -397,7 +397,7 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
         let val = r.bytes(vl)?;
         r.attrs += 1;
         if r.attrs > lim.max_attributes {
-            return Err(Error::Protocol("too many IPP attributes".into()));
+            return Err(Error::Protocol(t!("err.ipp.attributes")));
         }
         let v = decode_value(t, val, &mut r, 0)?;
         let g = groups.last_mut().expect("group exists");
@@ -410,11 +410,11 @@ pub fn decode_with(b: &[u8], lim: Limits) -> Result<Message> {
             match g.attrs.last_mut() {
                 Some(a) => {
                     if a.values.len() >= lim.max_values {
-                        return Err(Error::Protocol("IPP attribute has too many values".into()));
+                        return Err(Error::Protocol(t!("err.ipp.attr_values")));
                     }
                     a.values.push(v)
                 }
-                None => return Err(Error::Protocol("IPP value without an attribute name".into())),
+                None => return Err(Error::Protocol(t!("err.ipp.no_name"))),
             }
         } else {
             // a printer repeating an attribute name: the first one wins

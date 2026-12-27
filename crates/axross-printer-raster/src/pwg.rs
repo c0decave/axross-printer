@@ -230,10 +230,10 @@ impl PwgHeader {
 
 fn check_job(job: &JobSpec, total: usize) -> Result<()> {
     if total == 0 {
-        return Err("no pages".into());
+        return Err(t!("err.raster.no_pages"));
     }
     if job.dpi_x == 0 || job.dpi_y == 0 {
-        return Err("resolution is zero".into());
+        return Err(t!("err.raster.zero_res"));
     }
     Ok(())
 }
@@ -244,7 +244,7 @@ fn check_page(p: &Page) -> Result<()> {
         || (p.width as usize).saturating_mul(p.height as usize) > MAX_PIXELS
         || p.data.len() != p.stride() * p.height as usize
     {
-        return Err("a page has bad dimensions".into());
+        return Err(t!("err.raster.page_dims"));
     }
     Ok(())
 }
@@ -305,7 +305,7 @@ pub fn read_pwg(b: &[u8], max_bytes: usize) -> Result<Vec<Decoded>> {
         pos += used;
         out.push(Decoded { header: h, rows });
         if out.len() > 100_000 {
-            return Err("too many pages".into());
+            return Err(t!("err.raster.too_many_pages"));
         }
     }
     Ok(out)
@@ -341,7 +341,7 @@ pub fn urf_page_header(job: &JobSpec, page: &Page) -> Result<[u8; 32]> {
     let (bpp, cs) = match page.format {
         PixelFormat::Gray8 => (8u8, 0u8), // CUPS_CSPACE_SW is written as 0
         PixelFormat::Rgb8 => (24, 1),     // CUPS_CSPACE_SRGB
-        PixelFormat::Mono1 => return Err("URF has no 1-bit mode here: convert to gray first".into()),
+        PixelFormat::Mono1 => return Err(t!("err.raster.urf_1bit")),
     };
     let mut h = [0u8; 32];
     h[0] = bpp;
@@ -368,7 +368,7 @@ pub fn write_urf<W: Write>(
 ) -> Result<()> {
     check_job(job, total)?;
     if job.dpi_x != job.dpi_y {
-        return Err("URF needs square resolution".into());
+        return Err(t!("err.raster.square", format = "URF"));
     }
     let io = |e: std::io::Error| e.to_string();
     w.write_all(URF_MAGIC).map_err(io)?;
@@ -427,7 +427,7 @@ pub fn read_urf(b: &[u8], max_bytes: usize) -> Result<(u32, Vec<UrfPage>)> {
             rows,
         });
         if pages.len() > 100_000 {
-            return Err("too many pages".into());
+            return Err(t!("err.raster.too_many_pages"));
         }
     }
     Ok((count, pages))

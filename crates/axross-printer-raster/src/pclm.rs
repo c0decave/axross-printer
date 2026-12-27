@@ -109,7 +109,7 @@ pub fn write_pclm<W: Write>(
     opts: &PclmOptions,
 ) -> Result<()> {
     if job.dpi_x != job.dpi_y || job.dpi_x == 0 {
-        return Err("PCLm needs a square resolution".into());
+        return Err(t!("err.raster.square", format = "PCLm"));
     }
     let strip_h = opts.strip_height.clamp(1, 512);
     let mut pdf = Pdf::new();
@@ -128,7 +128,7 @@ pub fn write_pclm<W: Write>(
         let gray = match page.format {
             PixelFormat::Rgb8 => false,
             PixelFormat::Gray8 => true,
-            PixelFormat::Mono1 => return Err("PCLm needs gray or colour pixels".into()),
+            PixelFormat::Mono1 => return Err(t!("err.raster.pclm_pixels")),
         };
         let comps = if gray { 1usize } else { 3 };
         let page_ref = alloc();
@@ -192,7 +192,7 @@ pub fn write_pclm<W: Write>(
         page_refs.push(page_ref);
     }
     if page_refs.is_empty() {
-        return Err("no pages".into());
+        return Err(t!("err.raster.no_pages"));
     }
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree).kids(page_refs.iter().copied()).count(page_refs.len() as i32);

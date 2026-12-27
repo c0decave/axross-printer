@@ -12,6 +12,9 @@
 //! deadline and a cancel token ([`send`]).
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod deviceid;
 pub mod lp;
 pub mod nusb_backend;
@@ -113,7 +116,7 @@ pub fn list() -> Vec<UsbPrinter> {
 /// Which saved/entered USB address is which printer now.
 pub fn find(uri: &PrinterUri) -> Result<UsbPrinter> {
     if uri.scheme != Scheme::Usb {
-        return Err(Error::Usage("not a usb:// address".into()));
+        return Err(Error::Usage(t!("err.usb.not_usb")));
     }
     select(&list(), uri)
 }
@@ -146,19 +149,19 @@ pub fn select(all: &[UsbPrinter], uri: &PrinterUri) -> Result<UsbPrinter> {
         // printer of the same name somewhere else may be another printer (a
         // second identical one while the first is unplugged): say so, never print.
         if at.is_empty() && uri.serial.is_none() && cands.len() == 1 {
-            let now = if !cands[0].port.is_empty() { cands[0].port.clone() } else { "another port".into() };
-            return Err(Error::Unreachable(format!(
-                "no USB printer {} {} is at {dev} any more; one printer of that name is connected at {now}, but without a serial number the program cannot know it is the same one. Save the printer again (axross-printer add) if it is",
-                uri.host, uri.path
+            let now = if !cands[0].port.is_empty() { cands[0].port.clone() } else { t!("err.usb.another_port") };
+            return Err(Error::Unreachable(t!(
+                "err.usb.moved",
+                make = uri.host.as_str(),
+                model = uri.path.as_str(),
+                dev = dev.to_string(),
+                now = now
             )));
         }
     }
     match cands.len() {
         1 => Ok(cands[0].clone()),
-        0 => Err(Error::Unreachable(format!(
-            "no USB printer {} {} is connected (or no permission: see docs/USB.md)",
-            uri.host, uri.path
-        ))),
+        0 => Err(Error::Unreachable(t!("err.usb.none", make = uri.host.as_str(), model = uri.path.as_str()))),
         n => {
             let list: Vec<String> = cands
                 .iter()
@@ -168,19 +171,25 @@ pub fn select(all: &[UsbPrinter], uri: &PrinterUri) -> Result<UsbPrinter> {
                     } else if let Backend::DevicePath(d) = &p.backend {
                         d.clone()
                     } else {
-                        "unknown port".into()
+                        t!("usb.unknown_port")
                     };
-                    format!("{} (serial {})", at, if p.serial.is_empty() { "none" } else { &p.serial })
+                    t!(
+                        "usb.at_serial",
+                        at = at,
+                        serial = if p.serial.is_empty() { t!("usb.no_serial") } else { p.serial.clone() }
+                    )
                 })
                 .collect();
-            Err(Error::Usage(format!(
-                "{n} USB printers match {} {}: {}. Say which one with ?path=<port> in the address (usb://{}/{}?path={})",
-                uri.host,
-                uri.path,
-                list.join("; "),
-                uri.host,
-                uri.path.replace(' ', "%20"),
-                cands.iter().find_map(|p| (!p.port.is_empty()).then(|| p.port.clone())).unwrap_or_else(|| "1-2".into())
+            Err(Error::Usage(t!(
+                "err.usb.ambiguous",
+                n = n,
+                make = uri.host.as_str(),
+                model = uri.path.replace(' ', "%20"),
+                list = list.join("; "),
+                port = cands
+                    .iter()
+                    .find_map(|p| (!p.port.is_empty()).then(|| p.port.clone()))
+                    .unwrap_or_else(|| "1-2".into())
             )))
         }
     }
@@ -211,10 +220,11 @@ pub fn write_budgeted(
                         if stop.load(Ordering::SeqCst) {
                             return Err(Error::Cancelled);
                         }
-                        w.write_all(chunk).map_err(|e| Error::Unreachable(format!("USB write: {e}")))?;
+                        w.write_all(chunk)
+                            .map_err(|e| Error::Unreachable(t!("err.usb.write", detail = e.to_string())))?;
                         written.fetch_add(chunk.len() as u64, Ordering::SeqCst);
                     }
-                    w.flush().map_err(|e| Error::Unreachable(format!("USB write: {e}")))?;
+                    w.flush().map_err(|e| Error::Unreachable(t!("err.usb.write", detail = e.to_string())))?;
                     Ok(())
                 })();
                 done.store(true, Ordering::SeqCst);
@@ -238,7 +248,7 @@ pub fn write_budgeted(
         }
         if deadline.expired() || last_change.elapsed() > Duration::from_secs(90) {
             stop.store(true, Ordering::SeqCst);
-            return Err(Error::Timeout("the USB printer does not take data".into()));
+            return Err(Error::Timeout(t!("err.usb.no_data")));
         }
         match rx.recv_timeout(deadline.slice(Duration::from_millis(50))) {
             Ok(r) => {
@@ -247,7 +257,7 @@ pub fn write_budgeted(
                 return Ok(data.len() as u64);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(_) => return Err(Error::Unreachable("the USB writer stopped".into())),
+            Err(_) => return Err(Error::Unreachable(t!("err.usb.writer_stopped"))),
         }
     }
 }
@@ -265,9 +275,7 @@ pub fn send(
         move || match backend {
             Backend::DevicePath(p) => {
                 let f = std::fs::OpenOptions::new().write(true).open(&p).map_err(|e| {
-                    Error::Unreachable(format!(
-                        "{p}: {e} (is the printer on, and may you write to it? see docs/USB.md)"
-                    ))
+                    Error::Unreachable(t!("err.usb.device_path", path = p.as_str(), detail = e.to_string()))
                 })?;
                 Ok(Box::new(f) as Box<dyn Write>)
             }
@@ -392,6 +400,7 @@ mod tests {
 
     #[test]
     fn two_identical_printers_without_a_serial_are_an_ambiguity_not_a_guess() {
+        axross_printer_core::use_english_for_tests();
         let all = vec![fake("P1102", "", "1-2", None), fake("P1102", "", "1-4.1", None)];
         let u = PrinterUri::parse("usb://HP/P1102").unwrap();
         let e = select(&all, &u).unwrap_err();

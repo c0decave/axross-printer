@@ -2,6 +2,9 @@
 //! read-only status queries, and LPD (RFC 1179).
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod lpd;
 pub mod pjl;
 pub mod socket9100;

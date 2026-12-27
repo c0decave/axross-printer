@@ -16,7 +16,7 @@ pub fn check_value(v: &str) -> Result<&str> {
         || v.len() > 80
         || v.chars().any(|c| c.is_control() || matches!(c, '"' | '@' | '\u{1b}' | '%' | '\\') || !c.is_ascii())
     {
-        return Err(Error::Usage(format!("not allowed in a PJL value: {v:?}")));
+        return Err(Error::Usage(t!("err.pjl.value", v = v)));
     }
     Ok(v)
 }
@@ -72,7 +72,7 @@ impl PjlJob {
         if let Some(l) = self.language {
             match l.pjl_language() {
                 Some(name) => h.extend_from_slice(format!("@PJL ENTER LANGUAGE={name}\r\n").as_bytes()),
-                None => return Err(Error::Usage(format!("{l} cannot be entered with PJL"))),
+                None => return Err(Error::Usage(t!("err.pjl.enter", lang = l.to_string()))),
             }
         }
         Ok(h)

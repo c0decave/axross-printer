@@ -3,6 +3,9 @@
 //! opt-in subnet probe.
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod ber;
 pub mod mdns;
 pub mod probe;

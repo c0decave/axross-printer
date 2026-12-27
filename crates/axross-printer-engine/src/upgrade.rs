@@ -353,10 +353,10 @@ fn ask_ipp(ep: &mut Endpoint, ctx: &Ctx, opts: &UpgradeOpts) {
         Err(Error::Trust(axross_printer_core::error::TrustError::Unknown(c))) => {
             ep.needs_trust = true;
             ep.cert = c.sha256.clone();
-            ep.note = "its certificate is not pinned yet".into();
+            ep.note = t!("upgrade.note.unpinned");
         }
         Err(Error::Trust(axross_printer_core::error::TrustError::Changed { .. })) => {
-            ep.note = "its certificate differs from the pinned one".into();
+            ep.note = t!("upgrade.note.differs");
         }
         Err(Error::Cancelled) => {}
         Err(e) => ep.note = axross_printer_core::text::sanitize(&e.to_string(), 100),
@@ -693,7 +693,7 @@ impl Suggestion {
         match self.scheme {
             Scheme::Ipps => "IPPS",
             Scheme::Ipp => "IPP",
-            Scheme::Socket => "raw 9100 with PJL",
+            Scheme::Socket => "raw 9100 + PJL",
             Scheme::Lpd => "LPD",
             Scheme::Usb => "USB",
         }
@@ -701,7 +701,7 @@ impl Suggestion {
 
     /// "This printer also speaks IPPS (encrypted, supply levels, duplex detection)"
     pub fn headline(&self) -> String {
-        format!("This printer also speaks {} ({})", self.protocol(), self.reasons.join(", "))
+        t!("upgrade.headline", protocol = self.protocol(), reasons = self.reasons.join(", "))
     }
 }
 
@@ -733,14 +733,14 @@ pub fn advice(entry: &AltEntry, saved: &SavedPrinter, now: u64) -> Advice {
             "same" => {}
             "unproven" => {
                 if !usb && rank(s) > rank(cur) {
-                    adv.notes.push(format!("{} answers too, but could not be shown to be this printer", e.uri));
+                    adv.notes.push(t!("upgrade.note.unproven", uri = e.uri.as_str()));
                 }
                 continue;
             }
             _ => continue,
         }
         if usb {
-            adv.notes.push(format!("this USB printer is also on the network as {} (same {})", e.uri, e.proof));
+            adv.notes.push(t!("upgrade.note.usb_on_network", uri = e.uri.as_str(), proof = e.proof.as_str()));
             continue;
         }
         if rank(s) <= rank(cur) {
@@ -755,7 +755,7 @@ pub fn advice(entry: &AltEntry, saved: &SavedPrinter, now: u64) -> Advice {
             _ => false,
         };
         if s == Scheme::Ipp && !eligible {
-            adv.notes.push(format!("{} is available, unencrypted", e.uri));
+            adv.notes.push(t!("upgrade.note.unencrypted", uri = e.uri.as_str()));
             continue;
         }
         if !eligible || snoozed || saved.upgrade_never {
@@ -770,27 +770,27 @@ pub fn advice(entry: &AltEntry, saved: &SavedPrinter, now: u64) -> Advice {
         let has = |f: &str| e.features.iter().any(|x| x == f);
         match s {
             Scheme::Ipps => {
-                reasons.push("encrypted".into());
+                reasons.push(t!("upgrade.reason.encrypted"));
                 let cur_ipp = matches!(cur, Scheme::Ipp | Scheme::Ipps);
                 if !cur_ipp {
                     if has("status") {
-                        reasons.push("full status".into());
+                        reasons.push(t!("upgrade.reason.status"));
                     }
                     if has("supplies") {
-                        reasons.push("supply levels".into());
+                        reasons.push(t!("upgrade.reason.supplies"));
                     }
                     if e.features.iter().any(|x| x.starts_with("formats:")) {
-                        reasons.push("format negotiation".into());
+                        reasons.push(t!("upgrade.reason.formats"));
                     }
                     if has("duplex") {
-                        reasons.push("duplex detection".into());
+                        reasons.push(t!("upgrade.reason.duplex"));
                     }
                 }
             }
             Scheme::Socket => {
-                reasons.push("a direct data port instead of a spooler protocol".into());
+                reasons.push(t!("upgrade.reason.direct"));
                 if has("pjl") {
-                    reasons.push("PJL status".into());
+                    reasons.push(t!("upgrade.reason.pjl"));
                 }
             }
             _ => {}
@@ -874,7 +874,7 @@ pub fn never(store: &Store, name: &str) -> Result<()> {
 }
 
 fn set_flags(store: &Store, name: &str, f: impl FnOnce(&mut SavedPrinter)) -> Result<()> {
-    let mut p = store.find(name)?.ok_or_else(|| Error::Usage(format!("no saved printer {name:?}")))?;
+    let mut p = store.find(name)?.ok_or_else(|| Error::Usage(t!("upgrade.err.no_printer", name = name)))?;
     f(&mut p);
     store.upsert(p)
 }
@@ -921,18 +921,13 @@ pub fn switch(ctx: &Ctx, name: &str, target: &str) -> Result<SavedPrinter> {
 /// host the profile did not name.
 pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Result<SavedPrinter> {
     let store = ctx.store();
-    let old = store.find(name)?.ok_or_else(|| Error::Usage(format!("no saved printer {name:?}")))?;
-    let entry = store.load_alt(name).ok_or_else(|| {
-        Error::Usage(
-            "nothing is known about other protocols of this printer yet: run `axross-printer upgrade -P NAME --check`"
-                .into(),
-        )
-    })?;
+    let old = store.find(name)?.ok_or_else(|| Error::Usage(t!("upgrade.err.no_printer", name = name)))?;
+    let entry = store.load_alt(name).ok_or_else(|| Error::Usage(t!("upgrade.err.nothing_known")))?;
     let ep = entry
         .endpoints
         .iter()
         .find(|e| e.uri == target)
-        .ok_or_else(|| Error::Usage(format!("{target} is not among the endpoints found for {name:?}")))?;
+        .ok_or_else(|| Error::Usage(t!("upgrade.err.not_endpoint", target = target, name = name)))?;
     if ep.verdict == "different" {
         return Err(not_same());
     }
@@ -941,16 +936,19 @@ pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Resul
     let other_host = cur.scheme == Scheme::Usb || host_key(&cur.host) != host_key(&turi.host);
     if other_host {
         if cur.scheme != Scheme::Usb {
-            return Err(Error::Local(format!(
-                "{target} is on another host than {name:?} ({}): a printer is not moved to another host. Save it again with `axross-printer add` if it really moved",
-                cur.host
+            return Err(Error::Local(t!(
+                "upgrade.err.other_host",
+                target = target,
+                name = name,
+                host = cur.host.as_str()
             )));
         }
         if !so.confirm_other_host {
-            return Err(Error::Local(format!(
-                "warning: {target} is another host than this USB printer. The identity is weakly proven (serial number {}, which is printed on the label and public); the printer is not switched. Check that {} is your printer, then repeat with --confirm-other-host",
-                if entry.serial.is_empty() { "unknown" } else { entry.serial.as_str() },
-                turi.host
+            return Err(Error::Local(t!(
+                "upgrade.err.usb_other_host",
+                target = target,
+                serial = if entry.serial.is_empty() { t!("upgrade.unknown") } else { entry.serial.clone() },
+                host = turi.host.as_str()
             )));
         }
     }
@@ -984,9 +982,7 @@ pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Resul
             Verdict::Unknown
                 if ep.verdict == "same" && !other_host && !(turi.scheme == Scheme::Ipps && ep.needs_trust) => {}
             Verdict::Unknown => {
-                return Err(Error::Local(
-                    "this endpoint could not be shown to be the same printer: nothing was changed".into(),
-                ));
+                return Err(Error::Local(t!("upgrade.err.unproven")));
             }
         }
         if other_host {
@@ -994,18 +990,13 @@ pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Resul
             let pinned_uuid =
                 turi.scheme == Scheme::Ipps && pin.is_none() && !base.uuid.is_empty() && base.uuid == seen.uuid;
             if agreeing_kinds(&base, &seen) < 2 && !pinned_uuid {
-                return Err(Error::Local(format!(
-                    "the identity of {} is only weakly proven (one identifier, a serial number, is not enough to move a printer to another host): nothing was changed",
-                    turi.host
-                )));
+                return Err(Error::Local(t!("upgrade.err.weak", host = turi.host.as_str())));
             }
         }
         to_pin = pin;
     } else if ep.verdict != "same" || other_host {
         // (raw 9100 and LPD say nothing that could prove a host; only the same host is accepted)
-        return Err(Error::Local(
-            "this endpoint could not be shown to be the same printer: nothing was changed".into(),
-        ));
+        return Err(Error::Local(t!("upgrade.err.unproven")));
     }
     if let Some(fp) = to_pin {
         store.set_pin(&turi.authority(), &fp)?;
@@ -1032,19 +1023,16 @@ pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Resul
 }
 
 fn not_same() -> Error {
-    Error::Local(
-        "that endpoint answers with another printer's identity (a different UUID or serial number): nothing was changed"
-            .into(),
-    )
+    Error::Local(t!("upgrade.err.not_same"))
 }
 
 /// Back to the profile the printer had before the last switch (the two swap,
 /// so it can be switched forward again). The switch is not suggested again
 /// for a week.
 pub fn revert(store: &Store, name: &str) -> Result<SavedPrinter> {
-    let cur = store.find(name)?.ok_or_else(|| Error::Usage(format!("no saved printer {name:?}")))?;
+    let cur = store.find(name)?.ok_or_else(|| Error::Usage(t!("upgrade.err.no_printer", name = name)))?;
     let Some(fb) = cur.fallback.clone() else {
-        return Err(Error::Usage("this printer has no earlier address to go back to".into()));
+        return Err(Error::Usage(t!("upgrade.err.no_earlier")));
     };
     let mut back = *fb;
     let mut forward = cur.clone();
@@ -1078,13 +1066,16 @@ pub fn info_lines(name: &str, adv: &Advice) -> Vec<String> {
             _ => "",
         };
         v.push(format!(
-            "info: {} at {} (same printer, shown by {}). Switch with: axross-printer upgrade -P {} --to {}{}",
-            s.headline(),
-            s.target,
-            if s.proof.is_empty() { "its answers" } else { &s.proof },
-            shell_word(name),
-            to,
-            if s.needs_trust { " (its certificate has to be confirmed first)" } else { "" }
+            "info: {}",
+            t!(
+                "upgrade.info",
+                headline = s.headline(),
+                target = s.target.as_str(),
+                proof = if s.proof.is_empty() { t!("upgrade.its_answers") } else { s.proof.clone() },
+                name = shell_word(name),
+                to = to,
+                trust = if s.needs_trust { format!(" {}", t!("upgrade.needs_trust")) } else { String::new() }
+            )
         ));
     }
     for n in &adv.notes {

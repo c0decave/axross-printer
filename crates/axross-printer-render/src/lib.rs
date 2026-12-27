@@ -5,6 +5,9 @@
 //! generated PDF.
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod doc;
 pub mod guard;
 pub mod layout;

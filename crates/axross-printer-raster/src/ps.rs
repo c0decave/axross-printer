@@ -108,7 +108,7 @@ pub fn write_ps<W: Write>(
     pages: impl IntoIterator<Item = Result<Page>>,
 ) -> Result<()> {
     if total == 0 {
-        return Err("no pages".into());
+        return Err(t!("err.raster.no_pages"));
     }
     let io = |e: std::io::Error| e.to_string();
     let mut head = String::new();
@@ -203,7 +203,7 @@ pub fn read_ps(b: &[u8], max_bytes: usize) -> Result<Vec<PsPage>> {
         pages.push(PsPage { width, height, bits, rgb, data });
         rest = &rest[end..];
         if pages.len() > 10_000 {
-            return Err("too many pages".into());
+            return Err(t!("err.raster.too_many_pages"));
         }
     }
     Ok(pages)

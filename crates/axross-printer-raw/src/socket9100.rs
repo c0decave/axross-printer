@@ -29,7 +29,7 @@ pub fn send_raw(
         if n == 0 {
             break;
         }
-        s.write_all(&buf[..n]).map_err(|e| net::map_io(e, "sending to the printer"))?;
+        s.write_all(&buf[..n]).map_err(|e| net::map_io(e, t!("err.io.sending")))?;
         total += n as u64;
         progress(total);
     }
@@ -55,7 +55,7 @@ pub fn pjl_query(uri: &PrinterUri, q: Query, wait: Duration, cancel: &CancelToke
     let deadline = Deadline::after(wait + Duration::from_secs(2));
     let sock = net::connect(&uri.host, uri.port, deadline, cancel)?;
     let mut s = TimedStream::new(sock, Deadline::after(wait), cancel.clone());
-    s.write_all(&q.request()).map_err(|e| net::map_io(e, "querying the printer"))?;
+    s.write_all(&q.request()).map_err(|e| net::map_io(e, t!("err.io.querying")))?;
     let mut got = Vec::new();
     let mut buf = [0u8; 1024];
     loop {

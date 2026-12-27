@@ -4,6 +4,9 @@
 //! run it on a worker thread and hold a [`Ctx`] with a cancel token.
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod ctx;
 pub mod history;
 pub mod info;

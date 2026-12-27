@@ -191,7 +191,7 @@ pub fn scan(data: &[u8]) -> Vec<Finding> {
         starts.push((p + UEL.len(), p));
         i = p + UEL.len();
         if starts.len() > 100_000 {
-            out.add(p, "more than 100000 UEL (printer reset) sequences");
+            out.add(p, t!("scan.uel_many"));
             break;
         }
     }
@@ -259,10 +259,10 @@ fn pjl_refusal(stmt: &[u8]) -> Option<String> {
         return None; // a bare "@PJL" line is a no-op
     }
     if verb.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '_')) {
-        return Some(format!("PJL statement with an odd command word ({})", verb.chars().take(20).collect::<String>()));
+        return Some(t!("scan.pjl_odd", word = verb.chars().take(20).collect::<String>()));
     }
     if !PJL_ALLOWED.contains(&verb.as_str()) && verb != "SET" {
-        return Some(format!("PJL statement @PJL {verb} is not on the allow-list"));
+        return Some(t!("scan.pjl_not_allowed", verb = verb.as_str()));
     }
     match verb.as_str() {
         "SET" => {
@@ -275,15 +275,15 @@ fn pjl_refusal(stmt: &[u8]) -> Option<String> {
                     .map(|w| w.split('=').next().unwrap_or("").to_ascii_uppercase())
                     .unwrap_or_default();
                 if !LPARM_ALLOWED.contains(&name.as_str()) {
-                    return Some(format!("PJL @PJL SET LPARM:{lang_param} {name} is not on the allow-list"));
+                    return Some(t!("scan.pjl_lparm", lang = lang_param, name = name.as_str()));
                 }
             } else if !SET_ALLOWED.contains(&var.as_str()) {
-                return Some(format!("PJL @PJL SET {var} is not on the allow-list"));
+                return Some(t!("scan.pjl_set", var = var.as_str()));
             }
         }
         "ENTER" => {
             if !rest.to_ascii_uppercase().starts_with("LANGUAGE") {
-                return Some("PJL ENTER without LANGUAGE".into());
+                return Some(t!("scan.pjl_enter"));
             }
         }
         "JOB" => {
@@ -291,7 +291,7 @@ fn pjl_refusal(stmt: &[u8]) -> Option<String> {
             let up = rest.to_ascii_uppercase();
             let ok = up.is_empty() || ["NAME", "START", "END", "DISPLAY"].iter().any(|k| up.starts_with(k));
             if !ok {
-                return Some("PJL JOB with an unknown parameter".into());
+                return Some(t!("scan.pjl_job"));
             }
         }
         _ => {}
@@ -434,7 +434,7 @@ fn scan_segment(seg: &[u8], base: usize, out: &mut Out) {
             Lang::Other => hidden_ps(body, b0, false, out),
             Lang::Pdf => scan_pdf(body, b0, out),
             Lang::Unknown => {
-                out.dynamic(b0, "a page language the scanner does not know (scanned as PostScript, the strictest way)");
+                out.dynamic(b0, t!("scan.lang_unknown"));
                 scan_ps(body, b0, true, out);
                 scan_pcl(body, b0, out);
             }
@@ -467,7 +467,7 @@ fn hidden_ps(body: &[u8], base: usize, strict: bool, out: &mut Out) {
     while let Some(p) = find(body, b"%!", i) {
         i = p + 2;
         if ps_marker_at(body, p) {
-            out.dynamic(base + p, "a PostScript program inside data of another language");
+            out.dynamic(base + p, t!("scan.ps_in_other"));
             scan_ps(&body[p..], base + p, strict, out);
             return;
         }
@@ -491,7 +491,7 @@ fn scan_pdf(body: &[u8], base: usize, out: &mut Out) {
             j += 1;
         }
         if body.get(j) == Some(&b'/') && pdf_name(body, j + 1).0 == b"PS" {
-            out.dynamic(base + p, "PDF PostScript XObject (/Subtype /PS): raw PostScript for the printer to run");
+            out.dynamic(base + p, t!("scan.pdf_ps_xobject"));
             break;
         }
     }
@@ -499,7 +499,7 @@ fn scan_pdf(body: &[u8], base: usize, out: &mut Out) {
     while let Some(p) = find(body, b"%!", i) {
         i = p + 2;
         if ps_marker_at(body, p) {
-            out.dynamic(base + p, "a PostScript program inside a PDF");
+            out.dynamic(base + p, t!("scan.ps_in_pdf"));
             let end = find(body, b"endstream", p).unwrap_or(body.len());
             scan_ps(&body[p..end], base + p, true, out);
             return;
@@ -595,13 +595,9 @@ fn scan_pcl(b: &[u8], base: usize, out: &mut Out) {
 
 fn pcl_state_change(p: u8, g: u8, term: u8, val: i64) -> Option<String> {
     match (p, g, term) {
-        (b'*', b'c', b'F') if matches!(val, 0 | 2 | 3 | 5) => {
-            Some(format!("PCL escape ESC*c{val}F deletes or makes permanent fonts"))
-        }
-        (b'&', b'f', b'X') if matches!(val, 6 | 8 | 10) => {
-            Some(format!("PCL escape ESC&f{val}X deletes or makes permanent macros"))
-        }
-        (b'&', b'b', b'W') => Some("PCL escape ESC&b#W (printer configuration)".into()),
+        (b'*', b'c', b'F') if matches!(val, 0 | 2 | 3 | 5) => Some(t!("scan.pcl_fonts", val = val)),
+        (b'&', b'f', b'X') if matches!(val, 6 | 8 | 10) => Some(t!("scan.pcl_macros", val = val)),
+        (b'&', b'b', b'W') => Some(t!("scan.pcl_config")),
         _ => None,
     }
 }
@@ -738,10 +734,7 @@ impl<'a> PsScan<'a> {
                     let (end, val, closed) = scan_string(d, i);
                     i = end;
                     if !closed {
-                        out.dynamic(
-                            self.base + start,
-                            "unterminated PostScript string (the scanner cannot follow the rest)",
-                        );
+                        out.dynamic(self.base + start, t!("scan.ps_string_open"));
                         return;
                     }
                     self.token(Tok::Str(val), start, out);
@@ -757,7 +750,7 @@ impl<'a> PsScan<'a> {
                         self.token(Tok::Hex, start, out);
                     }
                     None => {
-                        out.dynamic(self.base + start, "unterminated ASCII85 string");
+                        out.dynamic(self.base + start, t!("scan.a85_open"));
                         return;
                     }
                 },
@@ -767,7 +760,7 @@ impl<'a> PsScan<'a> {
                         self.token(Tok::Hex, start, out);
                     }
                     None => {
-                        out.dynamic(self.base + start, "unterminated hex string");
+                        out.dynamic(self.base + start, t!("scan.hex_open"));
                         return;
                     }
                 },
@@ -816,10 +809,7 @@ impl<'a> PsScan<'a> {
     fn binary_token(&mut self, w: &[u8], at: usize, out: &mut Out) {
         if !self.bin_tok && w.iter().any(|b| (0x80..=0x9f).contains(b)) {
             self.bin_tok = true;
-            out.dynamic(
-                self.base + at,
-                "PostScript binary token (bytes 0x80 to 0x9f): any operator name can be hidden in two bytes",
-            );
+            out.dynamic(self.base + at, t!("scan.ps_bin_token"));
         }
     }
 
@@ -840,7 +830,7 @@ impl<'a> PsScan<'a> {
     fn skip_eexec(&mut self, from: usize, out: &mut Out) -> usize {
         self.eexec_count += 1;
         if self.eexec_count > 64 {
-            out.dynamic(self.base + from, "more than 64 embedded font programs");
+            out.dynamic(self.base + from, t!("scan.fonts_many"));
             return from;
         }
         let d = self.d;
@@ -919,19 +909,13 @@ impl<'a> PsScan<'a> {
                 }
                 let w = &blk[w0..i];
                 if w.len() >= 8 && PS_HARD.iter().any(|h| h.as_bytes() == w) {
-                    out.add(
-                        self.base + s + w0,
-                        format!("PostScript word {} hidden in an encoded data block", String::from_utf8_lossy(w)),
-                    );
+                    out.add(self.base + s + w0, t!("scan.hidden_word", word = String::from_utf8_lossy(w).into_owned()));
                 }
             } else {
                 if blk[i] == b'%'
                     && let Some(dev) = device_at(&blk[i..])
                 {
-                    out.add(
-                        self.base + s + i,
-                        format!("PostScript device name %{dev} hidden in an encoded data block"),
-                    );
+                    out.add(self.base + s + i, t!("scan.hidden_device", dev = dev.to_string()));
                 }
                 i += 1;
             }
@@ -985,12 +969,12 @@ impl<'a> PsScan<'a> {
             // the named operations are found wherever the bytes are read
             (Tok::Word(_), 1) if self.idioms => self.cf = 0,
             (_, 1) => {
-                self.dynf(at, out, "currentfile is read directly (the scanner cannot follow where the data ends)");
+                self.dynf(at, out, t!("scan.currentfile"));
                 self.cf = 0;
             }
             (Tok::Word(w), 2) if *w == b"filter" => self.cf = 0,
             (_, 2) => {
-                self.dynf(at, out, "currentfile filter chain is not '/ASCII85Decode filter'");
+                self.dynf(at, out, t!("scan.currentfile_chain"));
                 self.cf = 0;
             }
             _ => {}
@@ -1000,9 +984,9 @@ impl<'a> PsScan<'a> {
             Tok::Lit(n) => {
                 let name = String::from_utf8_lossy(n).into_owned();
                 if name.to_ascii_lowercase().contains("password") {
-                    out.add(self.base + at, format!("PostScript name /{name}"));
+                    out.add(self.base + at, t!("scan.name_password", name = name.as_str()));
                 } else if PS_DYNAMIC_NAMES.contains(&name.as_str()) {
-                    self.dynf(at, out, format!("PostScript name /{name} (can be used to fetch and run an operator)"));
+                    self.dynf(at, out, t!("scan.name_dynamic", name = name.as_str()));
                 }
                 if is_dict_source(n) {
                     self.last_dict_src = Some(self.ctr);
@@ -1014,7 +998,7 @@ impl<'a> PsScan<'a> {
             Tok::Str(s) if is_device(s) => {
                 out.add(
                     self.base + at,
-                    format!("PostScript file device name ({})", String::from_utf8_lossy(&s[..s.len().min(24)])),
+                    t!("scan.file_device", name = String::from_utf8_lossy(&s[..s.len().min(24)]).into_owned()),
                 );
             }
             Tok::Open(b'{') => {
@@ -1066,7 +1050,7 @@ impl<'a> PsScan<'a> {
                     || (self.idioms && self.prev_word(1, b"version"));
                 self.cvx_ok = ok;
                 if !ok {
-                    self.dynf(at, out, "PostScript cvx (makes computed data executable)");
+                    self.dynf(at, out, t!("scan.cvx"));
                 }
             }
             b"exec" => {
@@ -1074,26 +1058,22 @@ impl<'a> PsScan<'a> {
                     || (self.prev_word(1, b"get") && self.get_ok)
                     || (self.prev_word(1, b"cvx") && self.cvx_ok);
                 if !ok {
-                    self.dynf(
-                        at,
-                        out,
-                        "PostScript exec on something other than a procedure (an object computed at run time)",
-                    );
+                    self.dynf(at, out, t!("scan.exec"));
                 }
             }
             b"stopped" if !(after_proc || (self.idioms && self.prev_word(1, b"load"))) => {
-                self.dynf(at, out, "PostScript stopped on a computed object (runs any object)");
+                self.dynf(at, out, t!("scan.stopped"));
             }
             b"eexec" => {
                 if self.idioms && self.in_font {
                     self.eexec_pending = true;
                 } else {
-                    self.dynf(at, out, "PostScript eexec outside a font resource (decrypts and runs data)");
+                    self.dynf(at, out, t!("scan.eexec"));
                 }
             }
             b"quit" => {
                 if !(self.idioms && self.depth > 0) {
-                    self.dynf(at, out, "PostScript quit (stops the interpreter; what follows is read by the printer's language detection)");
+                    self.dynf(at, out, t!("scan.quit"));
                 }
             }
             b"runlibfile" => {
@@ -1105,26 +1085,15 @@ impl<'a> PsScan<'a> {
                 // (the one computed form that real drivers use: a resource name turned into a file
                 // name, `... SB cvs runlibfile`, as in the Ghostscript and Vim CID font setups)
                 if !(self.idioms && (plain_name || self.prev_word(1, b"cvs"))) {
-                    self.dynf(at, out, "PostScript runlibfile (runs a file stored on the printer)");
+                    self.dynf(at, out, t!("scan.runlibfile"));
                 }
             }
             b"token" | b"run" | b"dictstack" | b"execuserobject" | b"internaldict" => {
-                self.dynf(
-                    at,
-                    out,
-                    format!(
-                        "PostScript {} (parses or runs data, or reads the dictionary stack)",
-                        String::from_utf8_lossy(w)
-                    ),
-                );
+                self.dynf(at, out, t!("scan.word_parse", word = String::from_utf8_lossy(w).into_owned()));
             }
             b"forall" => {
                 if (after_proc && self.closed_dict) || self.dict_recent(3) {
-                    self.dynf(
-                        at,
-                        out,
-                        "PostScript forall over a dictionary (walks systemdict: every operator is reachable)",
-                    );
+                    self.dynf(at, out, t!("scan.forall"));
                 }
             }
             b"get" => {
@@ -1135,7 +1104,7 @@ impl<'a> PsScan<'a> {
                     && self.prev_word(3, b"copy");
                 self.get_ok = lit_key || idiom;
                 if !self.get_ok && self.dict_recent(6) {
-                    self.dynf(at, out, "an entry of systemdict or statusdict fetched by a computed name");
+                    self.dynf(at, out, t!("scan.dict_get"));
                 }
             }
             b"load" | b"where" => {
@@ -1144,11 +1113,7 @@ impl<'a> PsScan<'a> {
                     || self.prev_word(1, b"cvn")
                     || self.prev_word(1, b"getinterval");
                 if computed {
-                    self.dynf(
-                        at,
-                        out,
-                        format!("PostScript {} of a name built from a string", String::from_utf8_lossy(w)),
-                    );
+                    self.dynf(at, out, t!("scan.load_name", word = String::from_utf8_lossy(w).into_owned()));
                 }
             }
             b"put" | b"putinterval" => {
@@ -1158,10 +1123,10 @@ impl<'a> PsScan<'a> {
                     self.dynf(
                         at,
                         out,
-                        format!(
-                            "PostScript {} into the procedure {} (code patched at run time)",
-                            String::from_utf8_lossy(w),
-                            String::from_utf8_lossy(c)
+                        t!(
+                            "scan.put_proc",
+                            word = String::from_utf8_lossy(w).into_owned(),
+                            proc = String::from_utf8_lossy(c).into_owned()
                         ),
                     );
                 }
@@ -1200,11 +1165,11 @@ impl<'a> PsScan<'a> {
         match mode {
             Some(m) if m == b"r" || std => {
                 if m != b"r" && !std {
-                    out.add(self.base + at, "PostScript file in write mode");
+                    out.add(self.base + at, t!("scan.file_write_mode"));
                 }
             }
-            Some(_) => out.add(self.base + at, "PostScript file opened for writing"),
-            None => self.dynf(at, out, "PostScript file with a mode that is not a literal string"),
+            Some(_) => out.add(self.base + at, t!("scan.file_writing")),
+            None => self.dynf(at, out, t!("scan.file_mode_computed")),
         }
     }
 
@@ -1215,16 +1180,12 @@ impl<'a> PsScan<'a> {
         // `systemdict begin` / `serverdict begin` open the dictionary for
         // writing (operators can be redefined)
         if dname != "statusdict" && w == "begin" {
-            self.dynf(at, out, format!("PostScript write to {dname} ({w}): operators can be redefined"));
+            self.dynf(at, out, t!("scan.write_redefine", dict = dname.as_str(), word = w.as_str()));
         } else if matches!(w.as_str(), "put" | "def" | "store" | "undef") {
             let key_ok = dname == "statusdict"
                 && matches!(self.prev(2), Some(Tok::Lit(k)) if STATUSDICT_KEYS.iter().any(|a| a.as_bytes() == *k));
             if !key_ok {
-                self.dynf(
-                    at,
-                    out,
-                    format!("PostScript write to {dname} ({w}) with a key that is not a known driver setting"),
-                );
+                self.dynf(at, out, t!("scan.write_key", dict = dname.as_str(), word = w.as_str()));
             }
         }
     }
@@ -1255,21 +1216,18 @@ impl<'a> PsScan<'a> {
                 // `setsystemparams` and friends inside a string or comment
                 let w = &d[s..i];
                 if w.len() >= 3 && w.len() <= 20 && PS_HARD.iter().any(|h| h.as_bytes() == w) {
-                    out.add(
-                        self.base + s,
-                        format!("PostScript word {} (found in text or binary data)", String::from_utf8_lossy(w)),
-                    );
+                    out.add(self.base + s, t!("scan.word_found", word = String::from_utf8_lossy(w).into_owned()));
                 }
                 continue;
             }
             if c == b'%'
                 && let Some(dev) = device_at(&d[i..])
             {
-                out.add(self.base + i, format!("PostScript device name %{dev}"));
+                out.add(self.base + i, t!("scan.device_name", dev = dev.to_string()));
             }
             if !binary_seen && c < 0x20 && !is_ps_ws(c) {
                 binary_seen = true;
-                out.dynamic(self.base + i, "binary data inside PostScript (the scanner cannot follow where it ends)");
+                out.dynamic(self.base + i, t!("scan.bin_in_ps"));
             }
             i += 1;
         }
@@ -1337,21 +1295,18 @@ fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
             let w = &p[s..i];
             let bounded = (s == 0 || sep(p[s - 1])) && (i == p.len() || sep(p[i]));
             if w.len() >= 7 && PS_HARD.iter().any(|h| h.as_bytes() == w) {
-                out.add(at, format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)));
+                out.add(at, t!("scan.font_word", word = String::from_utf8_lossy(w).into_owned()));
             } else if bounded
                 && [&b"cvx"[..], b"cvn", b"token", b"dictstack", b"runlibfile", b"execuserobject"].contains(&w)
             {
-                out.dynamic(
-                    at,
-                    format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)),
-                );
+                out.dynamic(at, t!("scan.font_word", word = String::from_utf8_lossy(w).into_owned()));
             }
             continue;
         }
         if p[i] == b'%'
             && let Some(dev) = device_at(&p[i..])
         {
-            out.add(at, format!("PostScript device name %{dev} inside an embedded font program"));
+            out.add(at, t!("scan.font_device", dev = dev.to_string()));
         }
         i += 1;
     }
@@ -1718,6 +1673,7 @@ mod tests {
 
     #[test]
     fn an_unknown_language_gets_the_strictest_scan() {
+        axross_printer_core::use_english_for_tests();
         // no DSC idiom is accepted, and the segment itself is reported
         let d = b"\x1b%-12345X@PJL ENTER LANGUAGE=ZZZ9\r\n%!PS-Adobe-3.0\n/g {version cvx exec} def\n";
         let f = scan(d);

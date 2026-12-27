@@ -9,6 +9,9 @@
 //! public format descriptions and checked with the decoders in this crate.
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod convert;
 pub mod packbits;
 pub mod pcl5;

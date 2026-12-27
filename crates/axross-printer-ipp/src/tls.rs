@@ -54,11 +54,7 @@ impl ServerCertVerifier for Verifier {
             TrustMode::Pinned(None) => false,
             TrustMode::Insecure => true,
         };
-        if ok {
-            Ok(ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::General("certificate not trusted".into()))
-        }
+        if ok { Ok(ServerCertVerified::assertion()) } else { Err(rustls::Error::General(t!("err.tls.not_trusted"))) }
     }
 
     fn verify_tls12_signature(
@@ -105,7 +101,7 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
         .with_no_client_auth();
     let name = ServerName::try_from(host.to_string())
         .or_else(|_| ServerName::try_from("printer.invalid".to_string()))
-        .map_err(|_| Error::Usage(format!("bad host name {host:?}")))?;
+        .map_err(|_| Error::Usage(t!("err.tls.bad_host", host = host)))?;
     let mut conn = ClientConnection::new(Arc::new(config), name).map_err(|e| Error::Local(format!("TLS: {e}")))?;
     let mut sock = sock;
     while conn.is_handshaking() {
@@ -123,12 +119,16 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
                 };
                 if matches {
                     if matches!(mode, TrustMode::Insecure) {
-                        return Err(Error::Unreachable(format!("TLS handshake with {hostport} failed: {e}")));
+                        return Err(Error::Unreachable(t!(
+                            "err.tls.handshake",
+                            hostport = hostport,
+                            detail = e.to_string()
+                        )));
                     }
-                    return Err(Error::Unreachable(format!(
-                        "the printer's certificate matches ({}), but the TLS handshake failed: {} (a server that replays the certificate without holding its private key fails like this)",
-                        &info.sha256[..16.min(info.sha256.len())],
-                        handshake_reason(&e)
+                    return Err(Error::Unreachable(t!(
+                        "err.tls.handshake_ok_cert",
+                        fp = &info.sha256[..16.min(info.sha256.len())],
+                        detail = handshake_reason(&e)
                     )));
                 }
                 match &mode {
@@ -142,11 +142,13 @@ pub fn connect(sock: TimedStream, host: &str, hostport: &str, mode: TrustMode) -
                 }
             }
             if e.kind() == std::io::ErrorKind::InvalidData || e.kind() == std::io::ErrorKind::Other {
-                return Err(Error::Unreachable(format!(
-                    "TLS handshake with {hostport} failed: {e} (an old printer may speak only TLS 1.0/1.1 or have a 1024-bit key; ipps needs TLS 1.2+)"
+                return Err(Error::Unreachable(t!(
+                    "err.tls.handshake_old",
+                    hostport = hostport,
+                    detail = e.to_string()
                 )));
             }
-            return Err(map_io(e, &format!("TLS handshake with {hostport}")));
+            return Err(map_io(e, t!("err.tls.handshake_what", hostport = hostport)));
         }
     }
     Ok(StreamOwned::new(conn, sock))

@@ -26,13 +26,13 @@ pub fn control_file(host: &str, user: &str, job: &str, data_name: &str) -> Strin
     format!("H{host}\nP{user}\nJ{job}\nN{job}\nl{data_name}\nU{data_name}\n")
 }
 
-fn ack(s: &mut TimedStream, what: &str) -> Result<()> {
+fn ack(s: &mut TimedStream, what: String) -> Result<()> {
     let mut b = [0u8; 1];
-    s.read_exact(&mut b).map_err(|e| net::map_io(e, &format!("waiting for the printer's answer to {what}")))?;
+    s.read_exact(&mut b).map_err(|e| net::map_io(e, t!("err.lpd.waiting", what = what.as_str())))?;
     if b[0] != 0 {
         return Err(Error::Rejected {
             status: format!("lpd-nack-{}", b[0]),
-            message: format!("the printer refused {what} (wrong queue name?)"),
+            message: t!("err.lpd.refused", what = what.as_str()),
         });
     }
     Ok(())
@@ -40,15 +40,18 @@ fn ack(s: &mut TimedStream, what: &str) -> Result<()> {
 
 fn connect_privileged(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken) -> Result<TcpStream> {
     let addrs = net::resolve(&uri.host, uri.port, deadline, cancel)?;
-    let addr: SocketAddr =
-        *addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).ok_or_else(|| Error::Unreachable("no address".into()))?;
+    let addr: SocketAddr = *addrs
+        .iter()
+        .find(|a| a.is_ipv4())
+        .or(addrs.first())
+        .ok_or_else(|| Error::Unreachable(t!("err.lpd.no_address")))?;
     let mut denied = false;
     for port in (721..=731).rev() {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
         if deadline.expired() {
-            return Err(Error::Timeout("connecting from a reserved source port".into()));
+            return Err(Error::Timeout(t!("err.lpd.reserved_timeout")));
         }
         let domain = if addr.is_ipv4() { socket2::Domain::IPV4 } else { socket2::Domain::IPV6 };
         let sock = socket2::Socket::new(domain, socket2::Type::STREAM, None).map_err(Error::from)?;
@@ -67,11 +70,9 @@ fn connect_privileged(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken
         }
     }
     if denied {
-        Err(Error::Unreachable(
-            "the printer wants a source port 721-731 (RFC 1179), which needs root or CAP_NET_BIND_SERVICE here".into(),
-        ))
+        Err(Error::Unreachable(t!("err.lpd.need_root")))
     } else {
-        Err(Error::Unreachable("no source port 721-731 was free".into()))
+        Err(Error::Unreachable(t!("err.lpd.no_port")))
     }
 }
 
@@ -131,9 +132,7 @@ pub fn valid_queue(q: &str) -> bool {
 
 fn check_queue(uri: &PrinterUri) -> Result<()> {
     if !valid_queue(&uri.path) {
-        return Err(Error::Usage(
-            "an LPD queue name is needed: lpd://host/queue (letters, digits and . _ - only)".into(),
-        ));
+        return Err(Error::Usage(t!("err.lpd.queue_needed")));
     }
     Ok(())
 }
@@ -159,22 +158,22 @@ fn attempt(
     let host = host_label();
     let num = (std::process::id() % 1000) as u32;
     let (cf, df) = (format!("cfA{num:03}{host}"), format!("dfA{num:03}{host}"));
-    let io = |e: std::io::Error| net::map_io(e, "sending to the printer");
+    let io = |e: std::io::Error| net::map_io(e, t!("err.io.sending"));
     s.write_all(format!("\x02{}\n", uri.path).as_bytes()).map_err(io)?;
-    ack(&mut s, "the queue")?;
+    ack(&mut s, t!("lpd.what.queue"))?;
     *phase = Phase::Control;
     let ctl = control_file(&host, &clean(user, 31), &clean(job_name, 99), &df);
     s.write_all(format!("\x02{} {cf}\n", ctl.len()).as_bytes()).map_err(io)?;
-    ack(&mut s, "the control file header")?;
+    ack(&mut s, t!("lpd.what.ctl_header"))?;
     s.write_all(ctl.as_bytes()).map_err(io)?;
     s.write_all(&[0]).map_err(io)?;
-    ack(&mut s, "the control file")?;
+    ack(&mut s, t!("lpd.what.ctl"))?;
     *phase = Phase::Data;
     s.write_all(format!("\x03{} {df}\n", data.len()).as_bytes()).map_err(io)?;
-    ack(&mut s, "the data file header")?;
+    ack(&mut s, t!("lpd.what.data_header"))?;
     s.write_all(data).map_err(io)?;
     s.write_all(&[0]).map_err(io)?;
-    ack(&mut s, "the data file")?;
+    ack(&mut s, t!("lpd.what.data"))?;
     Ok(())
 }
 
@@ -184,7 +183,7 @@ pub fn queue_status(uri: &PrinterUri, deadline: Deadline, cancel: &CancelToken) 
     let sock = net::connect(&uri.host, uri.port, deadline, cancel)?;
     let mut s = TimedStream::new(sock, deadline, cancel.clone());
     s.idle = Some(Duration::from_secs(5));
-    s.write_all(format!("\x03{}\n", uri.path).as_bytes()).map_err(|e| net::map_io(e, "asking for the queue"))?;
+    s.write_all(format!("\x03{}\n", uri.path).as_bytes()).map_err(|e| net::map_io(e, t!("err.io.asking_queue")))?;
     let mut out = Vec::new();
     (&mut s).take(16 * 1024).read_to_end(&mut out).ok();
     Ok(axross_printer_core::text::sanitize(&String::from_utf8_lossy(&out), 4000))

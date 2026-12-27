@@ -94,7 +94,7 @@ pub fn media_code(pt: (u32, u32)) -> u8 {
 /// (no PJL, no UEL: the job wrapper adds those).
 pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<Item = Result<Page>>) -> Result<()> {
     if job.dpi_x != job.dpi_y || job.dpi_x == 0 || job.dpi_x > 65535 {
-        return Err("PCL XL needs a square resolution".into());
+        return Err(t!("err.raster.square", format = "PCL XL"));
     }
     let io = |e: std::io::Error| e.to_string();
     let mut o = Vec::new();
@@ -112,7 +112,7 @@ pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<
         let p = &p?;
         count += 1;
         if p.width == 0 || p.height == 0 || p.width > 65535 || p.height > 65535 {
-            return Err("page too large for PCL XL (65535 pixels)".into());
+            return Err(t!("err.raster.pclxl_big"));
         }
         o.clear();
         ubyte(&mut o, A_ORIENTATION, 0);
@@ -187,7 +187,7 @@ pub fn write_pclxl<W: Write>(w: &mut W, job: &JobSpec, pages: impl IntoIterator<
         w.write_all(&o).map_err(io)?;
     }
     if count == 0 {
-        return Err("no pages".into());
+        return Err(t!("err.raster.no_pages"));
     }
     o.clear();
     o.push(CLOSE_DATA_SOURCE);

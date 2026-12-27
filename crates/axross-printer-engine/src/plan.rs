@@ -53,23 +53,23 @@ pub struct Plan {
 impl Plan {
     pub fn describe(&self) -> String {
         match self.mode {
-            Mode::Passthrough => format!("send the file as {} (unchanged)", self.language),
-            Mode::AsIs => format!(
-                "send the file as it is: {} over {}, the file's bytes unchanged, nothing converted",
-                self.mime_override.as_deref().unwrap_or(self.language.mime()),
-                self.protocol
+            Mode::Passthrough => t!("plan.describe.passthrough", language = self.language.to_string()),
+            Mode::AsIs => t!(
+                "plan.describe.as_is",
+                mime = self.mime_override.as_deref().unwrap_or(self.language.mime()),
+                protocol = self.protocol
             ),
-            Mode::WrapPdf => format!("make a PDF ({}) and send it", self.media.name),
-            Mode::Raster => format!(
-                "render at {} dpi, {} on {}, encode as {}",
-                self.dpi,
-                match self.format {
-                    PixelFormat::Rgb8 => "colour",
-                    PixelFormat::Gray8 => "gray",
-                    PixelFormat::Mono1 => "black and white",
+            Mode::WrapPdf => t!("plan.describe.wrap_pdf", media = self.media.name.as_str()),
+            Mode::Raster => t!(
+                "plan.describe.raster",
+                dpi = self.dpi,
+                format = match self.format {
+                    PixelFormat::Rgb8 => t!("plan.format.color"),
+                    PixelFormat::Gray8 => t!("plan.format.gray"),
+                    PixelFormat::Mono1 => t!("plan.format.mono"),
                 },
-                self.media.name,
-                self.language
+                media = self.media.name.as_str(),
+                language = self.language.to_string()
             ),
         }
     }
@@ -122,7 +122,7 @@ fn choose_dpi(spec: &PrinterSpec, caps: Option<&Capabilities>, lang: Language, o
         _ => Vec::new(),
     };
     if !list.is_empty() {
-        return nearest(want, &list).ok_or_else(|| Error::Unsupported("no usable resolution".into()));
+        return nearest(want, &list).ok_or_else(|| Error::Unsupported(t!("plan.err.no_resolution")));
     }
     // no list: the user's choice, the profile's, or 300
     let d = opts
@@ -162,13 +162,13 @@ fn choose_format(
         Color::Gray | Color::Mono => false,
     };
     if want_color && !color_ok {
-        notes.push("the printer is black and white: printing in gray".into());
+        notes.push(t!("plan.note.printer_bw"));
     }
     match lang {
         // PCL 5 raster is bilevel
         Language::Pcl => {
             if want_color || color != Color::Mono {
-                notes.push("PCL 5 prints black and white (dithered)".into());
+                notes.push(t!("plan.note.pcl5_bw"));
             }
             PixelFormat::Mono1
         }
@@ -218,10 +218,7 @@ const RASTER_ORDER: [Language; 6] =
     [Language::Pwg, Language::Urf, Language::Pclm, Language::Pclxl, Language::PostScript, Language::Pcl];
 
 fn no_language_error(spec: &PrinterSpec) -> Error {
-    Error::Unsupported(format!(
-        "{} has no page language set. Raw, LPD and USB printers need one (the tool never guesses): `axross-printer info -P {}` shows what the printer says it speaks; then `axross-printer add {} {} --language pclxl|pcl|ps|pdf|pwg|urf`.",
-        spec.name, spec.name, spec.name, spec.uri
-    ))
+    Error::Unsupported(t!("plan.err.no_language", name = spec.name.as_str(), uri = spec.uri.to_string()))
 }
 
 fn protocol_name(spec: &PrinterSpec) -> &'static str {
@@ -285,60 +282,56 @@ fn plan_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts:
             && !c.formats.is_empty()
             && !c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime))
         {
-            warnings.push(format!(
-                "the printer does not list {mime} as a document format it takes: sent anyway, it may refuse or print garbage"
-            ));
+            warnings.push(t!("plan.warn.unlisted_format", mime = mime));
         }
         if !opts.ranges.is_all() {
             if caps.is_none_or(|c| c.page_ranges) {
                 ranges_by_printer = true;
                 if !matches!(kind, Kind::Pdf | Kind::Jpeg) {
-                    warnings.push(format!("page ranges are left to the printer for {mime}: it may ignore them"));
+                    warnings.push(t!("plan.warn.ranges_printer", mime = mime));
                 }
             } else {
-                warnings.push(
-                    "page ranges ignored: the printer does not apply them and the file is not rendered here".into(),
-                );
+                warnings.push(t!("plan.warn.ranges_no_apply"));
             }
         }
     } else {
         if !opts.ranges.is_all() {
-            warnings.push("page ranges ignored: they need rendering and the file is sent as it is".into());
+            warnings.push(t!("plan.warn.ranges_render"));
         }
         if opts.pjl_wrap {
             // copies, duplex and paper go into the PJL envelope
             if opts.color != Color::Auto {
-                warnings.push("colour mode ignored: it cannot be set for a file sent as it is".into());
+                warnings.push(t!("plan.warn.color_ignored"));
             }
             if opts.quality != axross_printer_core::Quality::Normal {
-                warnings.push("quality ignored: it cannot be set for a file sent as it is".into());
+                warnings.push(t!("plan.warn.quality_ignored"));
             }
             if opts.media.as_deref().is_some_and(|m| axross_printer_raw::pjl::paper_name(m).is_none()) {
-                warnings.push("paper size ignored: PJL has no name for it".into());
+                warnings.push(t!("plan.warn.paper_pjl"));
             }
         } else {
             if opts.copies > 1 {
-                warnings.push("copies cannot be set for a file sent as it is without --pjl-wrap: sent once".into());
+                warnings.push(t!("plan.warn.copies_once"));
             }
             if opts.duplex != Duplex::Off {
-                warnings.push("two-sided printing cannot be set for a file sent as it is without --pjl-wrap".into());
+                warnings.push(t!("plan.warn.duplex_raw"));
             }
             if opts.media.is_some() {
-                warnings.push("paper size cannot be set for a file sent as it is without --pjl-wrap".into());
+                warnings.push(t!("plan.warn.paper_raw"));
             }
             if opts.color != Color::Auto || opts.quality != axross_printer_core::Quality::Normal {
-                warnings.push("colour mode and quality cannot be set for a file sent as it is".into());
+                warnings.push(t!("plan.warn.colorquality_raw"));
             }
         }
         if opts.orientation != axross_printer_core::Orientation::Auto {
-            warnings.push("orientation ignored: it needs rendering and the file is sent as it is".into());
+            warnings.push(t!("plan.warn.orientation"));
         }
     }
     if opts.scaling != axross_printer_core::Scaling::Fit {
-        warnings.push("scaling ignored: it needs rendering and the file is sent as it is".into());
+        warnings.push(t!("plan.warn.scaling"));
     }
     if opts.dpi.is_some() || opts.format.is_some() {
-        warnings.push("--dpi and --format ignored: nothing is rendered or converted".into());
+        warnings.push(t!("plan.warn.dpi_format"));
     }
     Ok(Plan {
         language: kind_language(kind).unwrap_or(Language::Pdf),
@@ -349,11 +342,7 @@ fn plan_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts:
         media_pt,
         ranges_by_printer,
         copies_in_data: false,
-        notes: if opts.pjl_wrap && !spec.is_ipp() {
-            vec!["a PJL envelope (UEL, JOB, EOJ) goes around the file; the file's own bytes are unchanged".into()]
-        } else {
-            Vec::new()
-        },
+        notes: if opts.pjl_wrap && !spec.is_ipp() { vec![t!("plan.note.pjl_envelope")] } else { Vec::new() },
         warnings,
         mime_override: Some(mime.to_string()),
         protocol: protocol_name(spec),
@@ -373,14 +362,7 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
         accepted = vec![f];
     }
     if accepted.is_empty() {
-        return Err(if ipp {
-            Error::Unsupported(
-                "the printer lists no document format we can produce (PDF, PWG Raster, URF, PCLm, PCL XL, PostScript)"
-                    .into(),
-            )
-        } else {
-            no_language_error(spec)
-        });
+        return Err(if ipp { Error::Unsupported(t!("plan.err.no_format")) } else { no_language_error(spec) });
     }
     let mut notes = Vec::new();
 
@@ -402,17 +384,14 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     if opts.duplex != Duplex::Off {
         match caps {
             Some(c) if ipp && !c.sides.is_empty() && !c.sides.iter().any(|s| s == opts.duplex.ipp()) => {
-                return Err(Error::Unsupported(format!(
-                    "the printer does not offer {} (it lists: {})",
-                    opts.duplex.ipp(),
-                    c.sides.join(", ")
+                return Err(Error::Unsupported(t!(
+                    "plan.err.duplex_missing",
+                    side = opts.duplex.ipp(),
+                    list = c.sides.join(", ")
                 )));
             }
             _ if !ipp && !spec.saved.duplex => {
-                return Err(Error::Unsupported(format!(
-                    "{} is not set up for duplex (add it with --duplex)",
-                    spec.name
-                )));
+                return Err(Error::Unsupported(t!("plan.err.duplex_profile", name = spec.name.as_str())));
             }
             _ => {}
         }
@@ -437,17 +416,17 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     if kind.is_printer_language() {
         let lang = kind_language(kind).expect("a language");
         if !accepted.contains(&lang) {
-            return Err(Error::Unsupported(format!(
-                "this file is {} but {} takes {}",
-                kind.name(),
-                spec.name,
-                accepted.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ")
+            return Err(Error::Unsupported(t!(
+                "plan.err.file_vs_printer",
+                kind = kind.name(),
+                name = spec.name.as_str(),
+                accepted = accepted.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ")
             )));
         }
         let mut p = base(lang, Mode::Passthrough, 0, PixelFormat::Rgb8);
         p.copies_in_data = false;
         if !ipp && opts.copies > 1 {
-            p.notes.push("copies of ready-made data are not added: the file decides".into());
+            p.notes.push(t!("plan.note.copies_ready"));
         }
         return Ok(p);
     }
@@ -464,7 +443,7 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
         } else {
             p.copies_in_data = false;
             if !ipp && opts.copies > 1 {
-                p.notes.push("PDF is sent once: send the job again for more copies".into());
+                p.notes.push(t!("plan.note.pdf_once"));
             }
             return Ok(p);
         }
@@ -496,15 +475,15 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
     // 4. render and encode
     let lang = RASTER_ORDER.iter().copied().find(|l| accepted.contains(l));
     let Some(lang) = lang else {
-        return Err(Error::Unsupported(format!(
-            "{} takes {} but none of that can be produced from a {} document here",
-            spec.name,
-            accepted.iter().map(|l| l.name()).collect::<Vec<_>>().join(", "),
-            kind.name()
+        return Err(Error::Unsupported(t!(
+            "plan.err.no_raster",
+            name = spec.name.as_str(),
+            accepted = accepted.iter().map(|l| l.name()).collect::<Vec<_>>().join(", "),
+            kind = kind.name()
         )));
     };
     if lang == Language::Pclm && matches!(opts.color, Color::Mono) {
-        notes.push("PCLm has no 1-bit mode: gray".into());
+        notes.push(t!("plan.note.pclm_gray"));
     }
     let dpi = choose_dpi(spec, caps, lang, opts)?;
     let format = choose_format(lang, opts.color, color_ok, caps, &mut notes);
@@ -600,6 +579,7 @@ mod tests {
 
     #[test]
     fn raw_printers_never_guess() {
+        axross_printer_core::use_english_for_tests();
         let s = spec("socket://10.0.0.5", None);
         let e = plan_job(&s, None, Kind::Pdf, &JobOptions::default()).unwrap_err();
         assert!(matches!(e, Error::Unsupported(ref m) if m.contains("--language")), "{e:?}");

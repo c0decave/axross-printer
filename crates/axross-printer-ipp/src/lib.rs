@@ -2,6 +2,9 @@
 //! trust on first use, and the IPP operations.
 #![forbid(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 pub mod cert;
 pub mod client;
 pub mod codec;
