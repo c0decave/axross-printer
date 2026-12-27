@@ -1,6 +1,8 @@
+**English** | [Deutsch](README-full_de.md) | [Polski](README-full_pl.md) | [Español](README-full_es.md)
+
 # axross-printer: the full README
 
-[Short README](../README.md) · [Design](DESIGN.md) · [USB](USB.md) · [Changelog](../CHANGELOG.md)
+[Short README](../README.md) ([Deutsch](../README_de.md), [Polski](../README_pl.md), [Español](../README_es.md)) · [Design](DESIGN.md) · [USB](USB.md) · [Changelog](../CHANGELOG.md)
 
 ## What it is
 

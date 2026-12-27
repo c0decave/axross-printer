@@ -1,3 +1,5 @@
+**English** | [Deutsch](README_de.md) | [Polski](README_pl.md) | [Español](README_es.md)
+
 # axross-printer
 
 Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port 9100 with PJL, LPD and USB. No CUPS, no Windows spooler. Linux, macOS and Windows, as a CLI and an egui GUI that share one engine.
@@ -5,6 +7,8 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 **Status: before 0.1.0, not yet tested on real printers.** Built and tested against fake printers on loopback and against reference files written by CUPS; **not yet run on real printers, and the Windows and macOS code is not yet run at all** (see [what is verified](docs/README-full.md#what-is-verified)).
 
 ![The printer list, status, supplies and the queue](docs/screenshots/main-dark.png)
+
+More languages: [German](docs/screenshots/main-dark-de.png), [Polish](docs/screenshots/main-dark-pl.png), [Spanish](docs/screenshots/main-dark-es.png); the settings: [English](docs/screenshots/settings-dark.png), [German](docs/screenshots/settings-dark-de.png), [Polish](docs/screenshots/settings-dark-pl.png), [Spanish](docs/screenshots/settings-dark-es.png).
 
 | Print dialog with preview | Add a printer (plain ipp:// warning) | Certificate question |
 |---|---|---|
@@ -31,6 +35,7 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 11. **A file browser made for printing**: places, bookmarks, search in subfolders (never blocks, can be stopped), copy/move/rename/delete, a preview of the first page; drop files on a printer, or select many and print them as a batch: one job per file in a queue where one failure never stops the others.
 12. **Looks for a better protocol, never switches behind your back**: after a successful connection the tool checks (in the background, bounded, at most once a day) whether the *same* printer, proven by its UUID, serial number or MAC and never by the address alone, also speaks IPPS or another better protocol, and suggests it: an `info:` line, a notice in the window with Switch / Not now / Never. The old address stays as a fallback; a new certificate still goes through the trust question; plain `ipp://` is only mentioned.
 13. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
+14. **Four languages**: German, English, Polish and Spanish, in the window, on the command line (`--help` included) and in the documentation. The system language decides (German if it is none of the four); `--lang xx`, `AXROSS_LANG` and the settings override it, and the settings switch at once.
 
 ### Sending a ready-made `.ps`, `.pcl` or `.prn` file
 
@@ -54,10 +59,10 @@ axross-printer print report.pdf -P labels --dry-run           # what would be se
 axross-printer print a.pdf b.ps c.png -P office               # in order, a result per file, exit 0 = all went, 1 = one failed
 axross-printer upgrade -P labels --check      # does the same printer also speak IPPS? (--to ipps switches, --revert goes back)
 axross-printer jobs -P office                 # the printer's queue;  cancel -P office 12
-axross-printer gui                            # the window (from a terminal it goes to the background; -F keeps it)
+axross-printer gui --lang en                  # the window (from a terminal it goes to the background; -F keeps it)
 ```
 
-More: **[the full README](docs/README-full.md)**, the [design](docs/DESIGN.md), the [USB notes](docs/USB.md).
+More: **[the full README](docs/README-full.md)** ([Deutsch](docs/README-full_de.md), [Polski](docs/README-full_pl.md), [Español](docs/README-full_es.md)), the [design](docs/DESIGN.md), the [USB notes](docs/USB.md).
 
 ## Licence
 
