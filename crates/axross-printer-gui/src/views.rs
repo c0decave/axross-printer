@@ -144,6 +144,9 @@ impl App {
                 if ui.button("About").clicked() {
                     self.about = true;
                 }
+                if ui.selectable_label(self.show_settings, "Settings").clicked() {
+                    self.show_settings = !self.show_settings;
+                }
                 if ui.selectable_label(self.show_history, "History").clicked() {
                     self.show_history = !self.show_history;
                 }

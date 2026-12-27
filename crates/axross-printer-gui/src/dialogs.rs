@@ -44,6 +44,45 @@ fn is_printable(name: &str) -> bool {
         .any(|e| l.ends_with(e))
 }
 
+/// The scanner's warning, not a stop: a line, and a "details" link with the reasons.
+pub fn scan_banner(ui: &mut egui::Ui, p: &theme::Palette, w: &[axross_printer_engine::ScanWarning], details: &mut bool) {
+    egui::Frame::new()
+        .fill(p.accent_soft)
+        .stroke(Stroke::new(1.0, p.accent))
+        .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                let n = w.len();
+                let control = w.iter().any(|x| x.control);
+                ui.label(
+                    RichText::new(if control {
+                        "Warning: this file contains commands that control the printer. It is sent anyway."
+                    } else {
+                        "Warning: the printer will run code from this file that cannot be checked. It is sent anyway."
+                    })
+                    .color(p.ink),
+                );
+                if ui.link(if *details { "hide details" } else { "details" }).clicked() {
+                    *details = !*details;
+                }
+                let _ = n;
+            });
+            if *details {
+                for x in w {
+                    for r in &x.reasons {
+                        ui.label(RichText::new(format!("•  {r}")).small().monospace().color(p.ink2));
+                    }
+                    if x.more > 0 {
+                        ui.label(RichText::new(format!("and {} more", x.more)).small().color(p.muted));
+                    }
+                }
+                ui.label(RichText::new("A heuristic, not a verdict: many drivers write files like this (docs/SCANNER.md).").small().color(p.muted));
+            }
+        });
+}
+
 /// The notices of the bundled fonts (also LICENSE-FONTS.txt at the root of the repository).
 pub const FONT_LICENSES: &str = include_str!("../LICENSE-FONTS.txt");
 
@@ -79,6 +118,9 @@ impl App {
         }
         if self.about {
             self.about_dialog(ctx);
+        }
+        if self.show_settings {
+            self.settings_dialog(ctx);
         }
         self.toast_ui(ctx);
     }
@@ -116,6 +158,55 @@ impl App {
             });
         if !open {
             self.about = false;
+        }
+    }
+
+    /// Settings: what the scanner does with documents that are sent as they are.
+    fn settings_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let mut open = true;
+        let mut s = self.settings.clone();
+        egui::Window::new("Settings")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(560.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(RichText::new("DOCUMENTS SENT AS THEY ARE (PostScript, PCL, PDF)").small().color(p.muted).strong());
+                ui.add_space(4.0);
+                ui.add_enabled(
+                    !s.strict_scan,
+                    egui::Checkbox::new(
+                        &mut s.scan_warnings,
+                        "Warn about printer-control commands and code that cannot be checked",
+                    ),
+                );
+                ui.label(
+                    RichText::new(
+                        "On by default. The file is looked through before it is sent and a warning with the reasons is shown; the file is still sent. Off: the file is not scanned and nothing is shown.",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
+                ui.add_space(8.0);
+                ui.checkbox(&mut s.strict_scan, "Refuse files with printer-control commands (strict mode)");
+                ui.label(
+                    RichText::new(
+                        "Off by default. On: a file with named printer-control commands is not sent, and PostScript that runs code that cannot be checked is sent only after you agree for that one file.",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
+                ui.add_space(4.0);
+                ui.label(RichText::new("The scan is a heuristic, not a guarantee (docs/SCANNER.md).").small().color(p.muted));
+            });
+        if s != self.settings {
+            self.settings = s.clone();
+            self.send(Req::SaveSettings(s));
+        }
+        if !open {
+            self.show_settings = false;
         }
     }
 
@@ -372,6 +463,9 @@ impl App {
                         }
                         for l in d.progress.iter().rev().take(3).rev() {
                             ui.label(RichText::new(l).small().monospace().color(p.muted));
+                        }
+                        if !d.scan_warnings.is_empty() {
+                            scan_banner(ui, &p, &d.scan_warnings, &mut d.warn_details);
                         }
                         if let Some(e) = &d.error {
                             ui.label(RichText::new(e).color(p.bad));

@@ -90,6 +90,8 @@ pub enum Req {
         trust: Trust,
     },
     ListDir(String),
+    LoadSettings,
+    SaveSettings(axross_printer_core::Settings),
     History,
     ClearHistory,
 }
@@ -112,6 +114,7 @@ pub enum Res {
     Done { what: String, result: Result<(), Error> },
     Dir { path: String, entries: Result<Vec<DirEntry>, String> },
     History(Vec<Entry>),
+    Settings(Result<axross_printer_core::Settings, Error>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -309,6 +312,11 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
                 Ok(v)
             })();
             send(Res::Dir { path, entries });
+        }
+        Req::LoadSettings => send(Res::Settings(store.load_settings())),
+        Req::SaveSettings(s) => {
+            let r = store.update_settings(|x| *x = s.clone()).map(|_| s);
+            send(Res::Settings(r));
         }
         Req::History => send(Res::History(axross_printer_engine::history::load(store))),
         Req::ClearHistory => {

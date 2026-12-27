@@ -119,6 +119,9 @@ pub struct PrintDialog {
     pub error: Option<String>,
     pub done: Option<String>,
     pub browse: Option<Browse>,
+    /// What the scanner found in the file that was sent (a warning, never a stop).
+    pub scan_warnings: Vec<axross_printer_engine::ScanWarning>,
+    pub warn_details: bool,
 }
 
 pub struct Browse {
@@ -155,6 +158,8 @@ pub struct App {
     pub started: Instant,
     pub poll_every: Duration,
     pub dropped: Option<String>,
+    pub settings: axross_printer_core::Settings,
+    pub show_settings: bool,
 }
 
 fn media_name_ok(s: &str) -> bool {
@@ -188,7 +193,10 @@ impl App {
             started: Instant::now(),
             poll_every: Duration::from_secs(20),
             dropped: None,
+            settings: Default::default(),
+            show_settings: false,
         };
+        app.send(Req::LoadSettings);
         app.send(Req::ListPrinters);
         app.send(Req::History);
         app
@@ -504,6 +512,11 @@ impl App {
                 if let Some(p) = self.print.as_mut().filter(|p| p.job == Some(job)) {
                     match ev {
                         Event::Info(m) => p.progress.push(m),
+                        Event::ScanWarning(w) => {
+                            if !p.scan_warnings.contains(&w) {
+                                p.scan_warnings.push(w);
+                            }
+                        }
                         Event::Rendering { done, total } => {
                             p.fraction = Some(done as f32 / total.max(1) as f32 * 0.6);
                             p.progress.retain(|l| !l.starts_with("rendering"));
@@ -620,6 +633,8 @@ impl App {
                 }
             }
             Res::History(h) => self.history = h,
+            Res::Settings(Ok(s)) => self.settings = s,
+            Res::Settings(Err(e)) => self.say(false, format!("settings: {e}")),
         }
     }
 
@@ -656,6 +671,8 @@ impl App {
             error: None,
             done: None,
             browse: None,
+            scan_warnings: Vec::new(),
+            warn_details: false,
         });
         let _ = dir;
     }
@@ -730,6 +747,7 @@ impl App {
             p.error = None;
             p.done = None;
             p.progress.clear();
+            p.scan_warnings.clear();
             p.fraction = Some(0.0);
         }
         self.send(Req::Print {
@@ -785,6 +803,7 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
             p.error = None;
             p.done = None;
             p.progress.clear();
+            p.scan_warnings.clear();
             p.fraction = Some(0.0);
         }
         self.send(Req::Print { req, trust: Trust::default() });

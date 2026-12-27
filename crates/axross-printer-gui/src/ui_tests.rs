@@ -548,3 +548,92 @@ fn the_same_certificate_question_is_answered_once_for_every_queued_request() {
     assert_eq!(app.trust.as_ref().unwrap().cert.host, "c:631");
     assert!(app.trust_queue.is_empty(), "the second B question is gone with the first");
 }
+
+fn ps_printer(rig: &Rig) -> Fake9100 {
+    let f = Fake9100::start();
+    rig.save("psprn", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    f
+}
+
+fn print_and_wait(h: &mut Harness<'static, App>, path: &str) {
+    h.state_mut().selected = Some("psprn".into());
+    h.state_mut().open_print(Some(path.into()));
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    assert!(pump(h, 30, |a| a.print.as_ref().is_some_and(|p| p.done.is_some() || p.error.is_some())));
+}
+
+#[test]
+fn a_scan_finding_is_a_warning_in_the_dialog_and_the_file_is_sent() {
+    let rig = Rig::new("scan-warn");
+    let f = ps_printer(&rig);
+    let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 10, |a| a.row("psprn").is_some_and(|r| r.status().is_some() || r.error.is_some())));
+    print_and_wait(&mut h, &evil);
+    let p = h.state().print.as_ref().unwrap();
+    assert!(p.error.is_none(), "{:?}", p.error);
+    assert!(p.done.is_some(), "sent although the file carries printer control");
+    assert_eq!(p.scan_warnings.len(), 1);
+    assert!(h.state().dynamic.is_none(), "no dialog stops the job");
+    assert_eq!(f.wait_jobs(1).len(), 1);
+    h.step();
+    h.get_by_label("Warning: this file contains commands that control the printer. It is sent anyway.");
+    assert!(h.query_by_label_contains("setsystemparams").is_none(), "reasons are behind the link");
+    h.get_by_label("details").click();
+    h.step();
+    h.step();
+    assert!(h.query_by_label_contains("setsystemparams").is_some());
+}
+
+#[test]
+fn warnings_off_in_the_settings_means_no_warning_at_all() {
+    let rig = Rig::new("scan-off");
+    let f = ps_printer(&rig);
+    let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 10, |a| a.row("psprn").is_some_and(|r| r.status().is_some() || r.error.is_some())));
+    // the Settings window: both boxes as the defaults say
+    h.get_by_label("Settings").click();
+    h.step();
+    h.step();
+    assert!(h.state().settings.scan_warnings && !h.state().settings.strict_scan);
+    h.get_by_label("Warn about printer-control commands and code that cannot be checked").click();
+    assert!(pump(&mut h, 5, |a| !a.settings.scan_warnings));
+    assert!(pump(&mut h, 5, |_| !rig.store().load_settings().unwrap().scan_warnings));
+    print_and_wait(&mut h, &evil);
+    let p = h.state().print.as_ref().unwrap();
+    assert!(p.done.is_some() && p.scan_warnings.is_empty(), "{:?}", p.error);
+    assert_eq!(f.wait_jobs(1).len(), 1);
+}
+
+#[test]
+fn strict_mode_from_the_settings_refuses_control_and_keeps_the_dialog_for_dynamic_code() {
+    let rig = Rig::new("scan-strict");
+    let f = ps_printer(&rig);
+    rig.store().update_settings(|s| s.strict_scan = true).unwrap();
+    let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
+    let dynamic = rig.file("walk.ps", b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 10, |a| a.settings.strict_scan));
+    print_and_wait(&mut h, &evil);
+    let e = h.state().print.as_ref().unwrap().error.clone().unwrap();
+    assert!(e.contains("never sends"), "{e}");
+    assert!(f.jobs().is_empty());
+    // dynamic code: the old per-job dialog, only in strict mode
+    h.state_mut().print = None;
+    h.state_mut().open_print(Some(dynamic));
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    assert!(pump(&mut h, 30, |a| a.dynamic.is_some()));
+    h.get_by_label("The printer would run code that cannot be checked");
+    h.state_mut().dynamic_decided(true);
+    assert!(pump(&mut h, 30, |a| a.print.as_ref().is_some_and(|p| p.done.is_some())));
+    assert_eq!(f.wait_jobs(1).len(), 1);
+}
