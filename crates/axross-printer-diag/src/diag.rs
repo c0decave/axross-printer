@@ -6273,7 +6273,10 @@ mod tests {
             // (not ours: listed with the kernel's view, never interrupted)
             assert!(sleeper.contains("not one of ours"), "{sleeper}");
             assert!(
-                sleeper.contains("clock_nanosleep") || sleeper.contains("nanosleep"),
+                sleeper.contains("clock_nanosleep")
+                    || sleeper.contains("nanosleep")
+                    // a thread caught just as its sleep ends is "R running"
+                    || sleeper.contains(" R running"),
                 "{sleeper}"
             );
             for name in ["diag-epoll", "diag-poll", "diag-loader"] {
