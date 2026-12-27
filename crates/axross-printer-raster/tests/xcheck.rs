@@ -3,7 +3,8 @@
 //! library only (it shares no code with the encoders) and compares the pixels.
 //! Covers PostScript, PCLm, PCL 5 and PCL XL (PWG Raster and URF have the
 //! byte-exact test against CUPS in reference.rs). Skipped, loudly, when
-//! `python3` is not installed.
+//! `python3` is not installed AND `AXP_XCHECK_SKIP=1` is set outside CI
+//! (otherwise it fails).
 
 use axross_printer_raster::pclm::{Compression, PclmOptions, write_pclm};
 use axross_printer_raster::{JobSpec, Page, PixelFormat};
@@ -43,8 +44,27 @@ fn fname(f: PixelFormat) -> &'static str {
     }
 }
 
+/// A Python that really runs (a Windows Store alias stub starts and fails).
+fn find_python() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
+}
+
+/// The checker needs Python. A missing Python FAILS the test (a green CI run
+/// must never contain a cross-check that did not run); only on a developer's
+/// machine, outside CI, `AXP_XCHECK_SKIP=1` skips it, loudly.
 fn python() -> Option<&'static str> {
-    ["python3", "python"].into_iter().find(|p| Command::new(p).arg("--version").output().is_ok())
+    if let Some(p) = find_python() {
+        return Some(p);
+    }
+    let in_ci = std::env::var_os("CI").is_some_and(|v| !v.is_empty());
+    if !in_ci && std::env::var_os("AXP_XCHECK_SKIP").is_some_and(|v| v == "1") {
+        eprintln!("XCHECK SKIPPED: no python3, AXP_XCHECK_SKIP=1");
+        return None;
+    }
+    panic!(
+        "the cross-check needs python3 (or python) on the PATH{}",
+        if in_ci { " (CI: it is never skipped)" } else { "; set AXP_XCHECK_SKIP=1 to skip it on this machine" }
+    );
 }
 
 fn run_checker(py: &str, dir: &std::path::Path) -> (bool, String) {
@@ -78,7 +98,7 @@ fn build(dir: &std::path::Path) -> String {
             let tag = format!("{w}x{h}-{}", fname(f));
             let mut v = Vec::new();
             axross_printer_raster::ps::write_ps(&mut v, &job(300, 2), pages.len(), ok(&pages)).unwrap();
-            add("ps", &format!("{tag}.ps"), &v, &pages, "-".into());
+            add("ps", &format!("{tag}.ps"), &v, &pages, "595,842,2".into());
             let mut v = Vec::new();
             axross_printer_raster::pclxl::write_pclxl(&mut v, &job(600, 1), ok(&pages)).unwrap();
             add("pclxl", &format!("{tag}.xl"), &v, &pages, "600".into());
@@ -150,7 +170,7 @@ fn the_independent_decoder_notices_damage() {
         let data = std::fs::read(&file).unwrap();
         let mut dmg = data.clone();
         let at = match kind {
-            "ps" => data.windows(5).position(|w| w == b"~>\naxa").unwrap() + 2, // the flush line goes missing
+            "ps" => data.windows(5).position(|w| w == b"axa f").unwrap() + 1, // the flush goes missing
             "pclm" => 3,                                                        // the header line
             "pcl5" => 6,                                                        // inside the setup commands
             _ => 8,                                                             // the header line of the stream

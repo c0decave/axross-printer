@@ -5,10 +5,11 @@ A test tool, not shipped: it reads the files written by
 crates/axross-printer-raster/tests/xcheck.rs and decodes them again with code
 that shares nothing with the encoders (Python standard library only):
 
-* PostScript: the DSC structure (PLRM 3rd ed. appendix G), the ASCII85 data
-  with Python's own `base64.a85decode`, the RunLength data with an
-  independent decoder, the flush of the ASCII85 filter after every image (the
-  pattern of cairo's PostScript surface).
+* PostScript: the file is RUN by a small interpreter (Level 2 vocabulary of the
+  encoder, filter semantics of the PLRM 3rd ed. 3.13): page device, scale, image
+  matrix, Decode, the pixels, and that the stream continues as program text
+  right behind the image data (a missing flush of the ASCII85 filter is a
+  syntax error there, not a string that is looked for).
 * PCLm: the PWG 5102.4 file layout (two header lines, classic xref table,
   strips top to bottom, one image XObject per strip) and the strip pixels
   (zlib / RunLength; JPEG strips are checked by their SOF marker).
@@ -73,42 +74,409 @@ def packbits(b):
 
 
 # ------------------------------------------------------------ PostScript
+#
+# The PostScript file is not compared with a template: it is RUN by a tiny
+# interpreter that knows only the vocabulary of Level 2 that the encoder uses
+# (and the filter semantics of the PLRM, 3rd ed., 3.13). The job stream is read
+# by the interpreter and by the filters from ONE position, as on a printer, so
+# bytes that are left behind an image (the pad of the last ASCII85 group, the
+# `~>`, the RunLength EOD) are read as program text and fail with an error,
+# unless the program flushes the filter as it should. What comes out are the
+# pages: the setpagedevice dictionary, the scale, the image matrix, the
+# colour mapping of the samples and the samples themselves.
 
-def check_ps(data, w, h, fmt, pages, pix):
+class PSError(Exception):
+    pass
+
+
+class Stream:
+    def __init__(self, data):
+        self.d = data
+        self.i = 0
+
+    def getbyte(self):
+        if self.i >= len(self.d):
+            return None
+        c = self.d[self.i]
+        self.i += 1
+        return c
+
+    def peek(self):
+        return self.d[self.i] if self.i < len(self.d) else None
+
+
+class A85Filter:
+    """ASCII85Decode (PLRM 3.13.3): reads the source up to `~>` and not further."""
+
+    def __init__(self, src):
+        self.src, self.out, self.group, self.eod, self.closed = src, bytearray(), [], False, False
+
+    def _fill(self):
+        while not self.out and not self.eod:
+            c = self.src.getbyte()
+            if c is None:
+                raise PSError("ASCII85 data ends without ~>")
+            ch = chr(c)
+            if ch in " \t\r\n\f\0":
+                continue
+            if ch == "~":
+                if self.src.getbyte() != ord(">"):
+                    raise PSError("~ without >")
+                self.eod = True
+                if self.group:
+                    if len(self.group) == 1:
+                        raise PSError("ASCII85 ends with a single digit")
+                    n = len(self.group)
+                    v = 0
+                    for g in self.group + [84] * (5 - n):
+                        v = v * 85 + g
+                    self.out += struct.pack(">I", v)[: n - 1]
+                    self.group = []
+            elif ch == "z" and not self.group:
+                self.out += bytes(4)
+            elif "!" <= ch <= "u":
+                self.group.append(c - 33)
+                if len(self.group) == 5:
+                    v = 0
+                    for g in self.group:
+                        v = v * 85 + g
+                    expect(v < 2 ** 32, "PS: ASCII85 group overflows")
+                    self.out += struct.pack(">I", v)
+                    self.group = []
+            else:
+                raise PSError("byte %r inside ASCII85 data" % ch)
+
+    def getbyte(self):
+        if self.closed:
+            raise PSError("read from a closed file")
+        self._fill()
+        if self.out:
+            return self.out.pop(0)
+        self.closed = True  # a filter that delivered its EOD is closed
+        return None
+
+    def status(self):
+        return not self.closed
+
+    def flush(self):
+        """flushfile on an input file: read and discard up to the end of data."""
+        while not self.eod:
+            self.out.clear()
+            self._fill()
+        self.out.clear()
+        self.closed = True
+
+
+class RLEFilter:
+    def __init__(self, src):
+        self.src, self.buf, self.eod, self.closed = src, bytearray(), False, False
+
+    def getbyte(self):
+        while not self.buf and not self.eod:
+            n = self.src.getbyte()
+            if n is None or n == 128:
+                self.eod = True
+                break
+            if n < 128:
+                for _ in range(n + 1):
+                    b = self.src.getbyte()
+                    if b is None:
+                        raise PSError("RunLength data ends inside a literal run")
+                    self.buf.append(b)
+            else:
+                b = self.src.getbyte()
+                if b is None:
+                    raise PSError("RunLength data ends inside a repeat run")
+                self.buf += bytes([b]) * (257 - n)
+        return self.buf.pop(0) if self.buf else None
+
+
+class Mark:
+    pass
+
+
+PS_DELIM = b"()<>[]{}/%"
+PS_WS = b" \t\r\n\f\0"
+
+
+def ps_token(st):
+    """The next token of the job stream: (kind, value), or None at the end."""
+    while True:
+        c = st.peek()
+        if c is None:
+            return None
+        if c in PS_WS:
+            st.i += 1
+        elif c == 0x25:  # % comment
+            while st.peek() is not None and st.peek() not in b"\r\n":
+                st.i += 1
+        else:
+            break
+    c = st.getbyte()
+    ch = chr(c)
+    if ch == "(":
+        depth, out = 1, bytearray()
+        while depth:
+            b = st.getbyte()
+            if b is None:
+                raise PSError("unterminated string")
+            if b == 0x5C:
+                out.append(st.getbyte())
+            else:
+                depth += (b == 0x28) - (b == 0x29)
+                if depth:
+                    out.append(b)
+        return ("str", bytes(out))
+    if ch == "<":
+        if st.peek() == 0x3C:
+            st.i += 1
+            return ("name", "<<")
+        j = st.d.index(b">", st.i)
+        digits = b"".join(st.d[st.i:j].split())
+        st.i = j + 1
+        return ("str", bytes.fromhex(digits.decode()))
+    if ch == ">":
+        if st.getbyte() != 0x3E:
+            raise PSError("a lone >")
+        return ("name", ">>")
+    if ch in "[]{}":
+        return ("name", ch)
+    if ch == ")":
+        raise PSError("unbalanced )")
+    lit = ch == "/"
+    word = bytearray() if lit else bytearray([c])
+    while st.peek() is not None and st.peek() not in PS_WS and st.peek() not in PS_DELIM:
+        word.append(st.getbyte())
+    w = word.decode("latin-1")
+    if lit:
+        return ("lit", w)
+    try:
+        return ("num", int(w))
+    except ValueError:
+        pass
+    try:
+        return ("num", float(w))
+    except ValueError:
+        return ("name", w)
+
+
+class Interp:
+    def __init__(self, data):
+        self.st = Stream(data)
+        self.stack = []
+        self.defs = {}
+        self.pages = []
+        self.pending = []  # images and the page device of the page being built
+        self.device = None
+        self.scale = [1.0, 1.0]
+        self.gstack = []
+        self.cspace = None
+
+    def pop(self, what="operand"):
+        if not self.stack:
+            raise PSError("stack underflow (%s)" % what)
+        return self.stack.pop()
+
+    def proc(self, st):
+        """Read a procedure body: the tokens up to the matching }."""
+        body, depth = [], 1
+        while depth:
+            t = ps_token(st)
+            if t is None:
+                raise PSError("procedure not closed")
+            if t == ("name", "{"):
+                depth += 1
+            elif t == ("name", "}"):
+                depth -= 1
+                if not depth:
+                    break
+            body.append(t)
+        return ("proc", body)
+
+    def run(self):
+        while True:
+            t = ps_token(self.st)
+            if t is None:
+                return
+            self.step(t)
+
+    def run_body(self, body):
+        # a stored procedure is replayed token by token; nested procs are rebuilt
+        i = 0
+        while i < len(body):
+            t = body[i]
+            i += 1
+            if t == ("name", "{"):
+                depth, sub = 1, []
+                while depth:
+                    u = body[i]
+                    i += 1
+                    depth += (u == ("name", "{")) - (u == ("name", "}"))
+                    if depth:
+                        sub.append(u)
+                self.stack.append(("proc", sub))
+            else:
+                self.step(t)
+
+    def step(self, t):
+        kind, v = t
+        if kind in ("num", "str"):
+            self.stack.append(t)
+        elif kind == "lit":
+            self.stack.append(t)
+        elif v == "{":
+            self.stack.append(self.proc(self.st))
+        elif v in ("[", "<<"):
+            self.stack.append(("mark", v))
+        elif v in ("]", ">>"):
+            items = []
+            while True:
+                x = self.pop("closing " + v)
+                if x[0] == "mark":
+                    break
+                items.append(x)
+            items.reverse()
+            if v == "]":
+                self.stack.append(("arr", [x[1] for x in items]))
+            else:
+                expect(len(items) % 2 == 0, "PS: odd number of items in a dictionary")
+                self.stack.append(("dict", {items[k][1]: items[k + 1] for k in range(0, len(items), 2)}))
+        else:
+            self.operator(v)
+
+    def operator(self, name):
+        s = self.stack
+        if name in self.defs:
+            self.stack.append(self.defs[name])
+        elif name == "def":
+            val = self.pop()
+            key = self.pop()
+            expect(key[0] == "lit", "PS: def needs a /name")
+            self.defs[key[1]] = val
+        elif name in ("true", "false"):
+            s.append(("bool", name == "true"))
+        elif name == "currentfile":
+            s.append(("file", self.st))
+        elif name == "filter":
+            nm = self.pop()
+            src = self.pop()
+            expect(nm[0] == "lit" and src[0] == "file", "PS: filter operands")
+            if nm[1] == "ASCII85Decode":
+                s.append(("file", A85Filter(src[1])))
+            elif nm[1] == "RunLengthDecode":
+                s.append(("file", RLEFilter(src[1])))
+            else:
+                raise PSError("filter " + nm[1] + " is not in this checker")
+        elif name == "status":
+            f = self.pop()
+            expect(f[0] == "file", "PS: status of a non-file")
+            s.append(("bool", True if f[1] is self.st else f[1].status()))
+        elif name == "flushfile":
+            f = self.pop()
+            expect(f[0] == "file", "PS: flushfile of a non-file")
+            if f[1] is self.st:
+                raise PSError("flushfile on the job stream itself")
+            if f[1].closed:
+                raise PSError("flushfile of a closed file (invalidaccess): status must guard it")
+            f[1].flush()
+        elif name == "exec":
+            body = self.pop()
+            expect(body[0] == "proc", "PS: exec of a non-procedure")
+            self.run_body(body[1])
+        elif name == "if":
+            body = self.pop()
+            cond = self.pop()
+            expect(body[0] == "proc" and cond[0] == "bool", "PS: if operands")
+            if cond[1]:
+                self.run_body(body[1])
+        elif name == "gsave":
+            self.gstack.append((list(self.scale), self.cspace))
+        elif name == "grestore":
+            self.scale, self.cspace = self.gstack.pop()
+        elif name == "scale":
+            y, x = self.pop(), self.pop()
+            self.scale = [self.scale[0] * x[1], self.scale[1] * y[1]]
+        elif name == "setcolorspace":
+            c = self.pop()
+            expect(c[0] == "lit", "PS: setcolorspace operand")
+            self.cspace = c[1]
+        elif name == "setpagedevice":
+            d = self.pop()
+            expect(d[0] == "dict", "PS: setpagedevice operand")
+            self.device = d[1]
+        elif name == "image":
+            d = self.pop()
+            expect(d[0] == "dict", "PS: only the dictionary form of image is in this checker")
+            self.image(d[1])
+        elif name == "showpage":
+            expect(self.pending, "PS: showpage of an empty page")
+            self.pages.append((self.device, self.pending))
+            self.pending = []
+        else:
+            raise PSError("undefined: %s (what follows an image must be program text)" % name)
+
+    def image(self, d):
+        for key in ("ImageType", "Width", "Height", "BitsPerComponent", "Decode", "ImageMatrix", "DataSource"):
+            if key not in d:
+                raise PSError("image dictionary without /" + key)
+        expect(d["ImageType"][1] == 1, "PS: ImageType 1")
+        w, h, bpc = d["Width"][1], d["Height"][1], d["BitsPerComponent"][1]
+        dec = d["Decode"][1]
+        comps = len(dec) // 2
+        src = d["DataSource"]
+        expect(src[0] == "file", "PS: DataSource is a file")
+        stride = (w * comps * bpc + 7) // 8
+        data = bytearray()
+        for _ in range(stride * h):
+            b = src[1].getbyte()
+            if b is None:
+                raise PSError("image data ended early")
+            data.append(b)
+        self.pending.append({
+            "w": w, "h": h, "bpc": bpc, "comps": comps, "decode": dec, "matrix": d["ImageMatrix"][1],
+            "cs": self.cspace, "scale": list(self.scale), "data": bytes(data),
+        })
+
+
+def check_ps(data, w, h, fmt, pages, pix, media, copies):
     txt = data.decode("latin-1")
-    expect(txt.startswith("%!PS-Adobe-3.0\n"), "PS: first line")
-    expect(txt.rstrip().endswith("%%EOF"), "PS: ends with %%EOF")
+    expect(txt.startswith("%!PS-Adobe-3.0\n") and txt.rstrip().endswith("%%EOF"), "PS: DSC header and trailer")
     m = re.search(r"^%%Pages: (\d+)$", txt, re.M)
     expect(m and int(m.group(1)) == pages, "PS: %%Pages")
-    expect(len(re.findall(r"^%%Page: ", txt, re.M)) == pages, "PS: %%Page count")
-    expect(txt.count("showpage") == pages, "PS: showpage per page")
-    expect(txt.count("setpagedevice") == pages, "PS: one setpagedevice per page")
+    expect(len(re.findall(r"^%%Page: (\d+) \1$", txt, re.M)) == pages, "PS: %%Page comments, numbered")
+    it = Interp(data)
+    try:
+        it.run()
+    except PSError as e:
+        fail("PS: the interpreter stopped: %s" % e)
+    expect(not it.stack and not it.gstack, "PS: stack not empty at the end: %r" % (it.stack[:3],))
+    expect(len(it.pages) == pages, "PS: %d pages shown, wanted %d" % (len(it.pages), pages))
     comps, bits = {"rgb": (3, 8), "gray": (1, 8), "mono": (1, 1)}[fmt]
-    # every image: the dictionary, then ASCII85 to ~>, then the two flushfiles
-    pos = 0
-    for p in range(pages):
-        i = txt.index(">> image\n", pos)
-        d = txt[txt.rindex("<< /ImageType 1", 0, i):i]
-        expect(re.search(r"/Width %d\b" % w, d), "PS: width")
-        expect(re.search(r"/Height %d\b" % h, d), "PS: height")
-        expect(re.search(r"/BitsPerComponent %d\b" % bits, d), "PS: bits")
-        j = txt.index("~>", i)
-        a85 = txt[i + len(">> image\n"):j]
-        expect(all(c in "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstu\nz" for c in a85), "PS: ASCII85 alphabet")
-        raw = base64.a85decode(a85.replace("\n", "").encode(), adobe=False)
-        img, used = rle_decode(raw)
-        expect(used == len(raw), "PS: bytes after the RunLength EOD inside the ASCII85 data")
-        stride = (w * comps * bits + 7) // 8
-        expect(len(img) == stride * h, "PS: image size %d != %d" % (len(img), stride * h))
-        expect(img == pix[p], "PS: pixels of page %d differ" % (p + 1))
-        # the stream must continue with the flush of both filters
-        rest = txt[j + 2:]
-        expect(rest.startswith("\naxa status { axa flushfile } if\ngrestore\nshowpage\n"),
-               "PS: after the image data comes the flush of the ASCII85 filter (as cairo does): %r" % rest[:60])
-        pos = j
-    # the filters are defined from the stream before the dictionary uses them
-    expect(txt.count("/axa currentfile /ASCII85Decode filter def") == pages, "PS: ASCII85 filter per page")
-    expect(txt.count("/DataSource axa /RunLengthDecode filter") == pages, "PS: RunLength filter over the ASCII85 one per page")
+    cspace = "DeviceRGB" if fmt == "rgb" else "DeviceGray"
+    for p, (dev, imgs) in enumerate(it.pages):
+        expect(dev is not None, "PS: no setpagedevice before page %d" % (p + 1))
+        size = [x for x in dev["PageSize"][1]]
+        expect(tuple(size) == media, "PS: PageSize %r != media %r" % (size, media))
+        expect(dev.get("NumCopies", (0, 0))[1] == copies, "PS: NumCopies")
+        expect(len(imgs) == 1, "PS: one image per page")
+        im = imgs[0]
+        expect((im["w"], im["h"], im["bpc"], im["comps"]) == (w, h, bits, comps), "PS: image geometry/depth")
+        expect(im["cs"] == cspace, "PS: colour space %r" % im["cs"])
+        # the unit square is scaled to the media; the image matrix maps it top-down
+        expect(tuple(im["scale"]) == tuple(float(x) for x in media), "PS: CTM scale %r" % (im["scale"],))
+        expect(list(im["matrix"]) == [w, 0, 0, -h, 0, h], "PS: ImageMatrix %r is not top-down" % (im["matrix"],))
+        # Decode: what the sample values mean. Our pixel convention: gray and
+        # rgb samples are the intensity itself, a 1 bit sample 1 is ink (black).
+        dec = im["decode"]
+        top = 2 ** bits - 1
+        for c in range(comps):
+            lo, hi = dec[2 * c], dec[2 * c + 1]
+            lum = lambda v: lo + (hi - lo) * v / top
+            if fmt == "mono":
+                expect(lum(1) == 0 and lum(0) == 1, "PS: Decode %r: a set bit must be black" % (dec,))
+            else:
+                expect(lum(0) == 0 and lum(top) == 1, "PS: Decode %r is not the identity" % (dec,))
+        expect(im["data"] == pix[p], "PS: pixels of page %d differ" % (p + 1))
 
 
 # ------------------------------------------------------------ PCLm
@@ -369,7 +737,8 @@ def main():
         data = open("%s/%s" % (d, name), "rb").read()
         pix = [open("%s/%s.p%d.raw" % (d, name, p), "rb").read() for p in range(pages)]
         if kind == "ps":
-            check_ps(data, w, h, fmt, pages, pix)
+            mw, mh, copies = extra.split(",")
+            check_ps(data, w, h, fmt, pages, pix, (int(mw), int(mh)), int(copies))
         elif kind == "pclm":
             comp, dpi, mw, mh = extra.split(",")
             check_pclm(data, w, h, fmt, pages, pix, comp, int(dpi), (int(mw), int(mh)))

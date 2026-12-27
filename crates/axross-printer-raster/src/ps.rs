@@ -16,7 +16,11 @@
 //! `/cairo_flush_ascii85_file { cairo_ascii85_file status { cairo_ascii85_file flushfile } if } def`)
 //! does exactly that: the outer ASCII85 filter is flushed through its `~>`
 //! after every image, `status` guarding the case that the filter was closed
-//! already. That is what each page does here (`axa status { axa flushfile } if`).
+//! already. The flush has to run BEFORE the interpreter reads the next token
+//! from the stream (which would be the left-over of the filter), so the image
+//! and the flush are in one procedure that is run with `exec`: its tokens are
+//! read before it runs. Each page does `{ << ... >> image axa status { axa
+//! flushfile } if } exec`, then the data.
 //! The PLRM itself could not be fetched from this sandbox; the cairo source
 //! was read. UNVERIFIED against an interpreter or a printer.
 
@@ -140,14 +144,14 @@ pub fn write_ps<W: Write>(
             duplex
         ));
         s.push_str(&format!(
-            "gsave\n{} {} scale\n/{} setcolorspace\n/axa currentfile /ASCII85Decode filter def\n<< /ImageType 1 /Width {} /Height {} /BitsPerComponent {} /Decode {} /ImageMatrix [{} 0 0 -{} 0 {}]\n   /DataSource axa /RunLengthDecode filter /Interpolate false >> image\n",
+            "gsave\n{} {} scale\n/{} setcolorspace\n/axa currentfile /ASCII85Decode filter def\n{{ << /ImageType 1 /Width {} /Height {} /BitsPerComponent {} /Decode {} /ImageMatrix [{} 0 0 -{} 0 {}]\n   /DataSource axa /RunLengthDecode filter /Interpolate false >> image axa status {{ axa flushfile }} if }} exec\n",
             job.media_pt.0, job.media_pt.1, cs, p.width, p.height, bits, decode, p.width, p.height, p.height
         ));
         w.write_all(s.as_bytes()).map_err(io)?;
         let packed = run_length(&p.data);
         w.write_all(ascii85(&packed).as_bytes()).map_err(io)?;
-        // read the ASCII85 filter to its end: the stream is then behind the `~>`
-        w.write_all(b"axa status { axa flushfile } if\ngrestore\nshowpage\n").map_err(io)?;
+        // the flush ran inside the procedure, so the stream is behind the `~>`
+        w.write_all(b"grestore\nshowpage\n").map_err(io)?;
     }
     w.write_all(b"%%EOF\n").map_err(io)
 }
@@ -175,7 +179,7 @@ pub fn read_ps(b: &[u8], max_bytes: usize) -> Result<Vec<PsPage>> {
     let mut rest: &str = &s;
     while let Some(i) = rest.find("<< /ImageType 1") {
         rest = &rest[i..];
-        let dict_end = rest.find(">> image\n").ok_or("image dictionary not closed")?;
+        let dict_end = rest.find(">> image ").ok_or("image dictionary not closed")?;
         let dict = &rest[..dict_end];
         let num = |key: &str| -> Result<u32> {
             let k = dict.find(key).ok_or(format!("{key} missing"))?;
@@ -191,7 +195,7 @@ pub fn read_ps(b: &[u8], max_bytes: usize) -> Result<Vec<PsPage>> {
         let before = &s[..s.len() - rest.len()];
         let rgb = before.rsplit("/DeviceG").next().is_some()
             && before.rfind("/DeviceRGB").is_some_and(|r| before.rfind("/DeviceGray").is_none_or(|g| r > g));
-        let data_start = dict_end + ">> image\n".len();
+        let data_start = dict_end + rest[dict_end..].find("exec\n").ok_or("image procedure not closed")? + "exec\n".len();
         let end = rest[data_start..].find("~>").ok_or("no ASCII85 end marker")? + data_start + 2;
         let raw = unascii85(&rest[data_start..end], max_bytes)?;
         let data = decode_run_length(&raw, max_bytes)?;
@@ -263,9 +267,10 @@ mod tests {
             assert!(s.starts_with("%!PS-Adobe-3.0\n"));
             assert!(s.contains("%%Pages: 2") && s.contains("/NumCopies 2 /Duplex true /Tumble true"));
             assert!(s.contains("/PageSize [595 842]"));
-            // the ASCII85 filter is drained after the image: no RunLength EOD or ~> is left for the interpreter
+            // the ASCII85 filter is drained INSIDE the procedure that runs the image (its tokens are
+            // read before it runs), so no RunLength EOD or ~> is left for the interpreter to read
             assert!(
-                s.contains(">> image\n") && s.contains("~>\naxa status { axa flushfile } if\ngrestore\nshowpage\n")
+                s.contains(">> image axa status { axa flushfile } if } exec\n") && s.contains("~>\ngrestore\nshowpage\n")
             );
             assert_eq!(s.matches("flushfile").count(), 2);
             let dec = read_ps(&o, 1 << 24).unwrap();
