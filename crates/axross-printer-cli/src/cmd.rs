@@ -266,6 +266,7 @@ fn upgrade(rest: &[String]) -> Result<i32> {
             ("never", ' ', false),
             ("no-probe", ' ', false),
             ("probe", ' ', false),
+            ("confirm-other-host", ' ', false),
         ],
     )?;
     let store = store()?;
@@ -366,7 +367,8 @@ fn upgrade(rest: &[String]) -> Result<i32> {
                 .into(),
         ));
     }
-    let new = with_trust(&ctx, |c| up::switch(c, &name, &target))?;
+    let so = up::SwitchOpts { confirm_other_host: p.flag("confirm-other-host") };
+    let new = with_trust(&ctx, |c| up::switch_with(c, &name, &target, so))?;
     println!(
         "{name}: now {}  (the earlier address is kept: `axross-printer upgrade -P {name} --revert` goes back)",
         new.uri

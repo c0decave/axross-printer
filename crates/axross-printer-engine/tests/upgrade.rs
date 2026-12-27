@@ -514,3 +514,105 @@ fn pjl_serial_numbers_are_found_in_the_usual_spellings() {
     assert_eq!(upgrade::pjl_serial(&l("SERIALNUMBER=XYZ98765")), "XYZ98765");
     assert_eq!(upgrade::pjl_serial(&l("\"HP LaserJet 4\"")), "");
 }
+
+#[test]
+fn a_usb_probe_never_contacts_printers_marked_do_not_probe_or_never() {
+    let e = env("usb-noprobe");
+    let quiet = FakeIpp::start(true);
+    quiet.set_identity(UUID, SERIAL);
+    pin(&e, &quiet, CERT1);
+    let never = FakeIpp::start(true);
+    never.set_identity(UUID, SERIAL);
+    pin(&e, &never, CERT1);
+    let fine = FakeIpp::start(true);
+    fine.set_identity(UUID, SERIAL);
+    pin(&e, &fine, CERT1);
+    // (the marked printers are on the host name `localhost`, the other one on 127.0.0.1: two hosts)
+    e.save("quiet", &quiet.uri().replace("127.0.0.1", "localhost"), |p| p.no_probe = true);
+    e.save("never", &never.uri().replace("127.0.0.1", "localhost"), |p| p.upgrade_never = true);
+    e.save("fine", &fine.uri(), |_| {});
+    e.save("usbp", &format!("usb://Axross/Test%20LaserJet%209000?serial={SERIAL}"), |_| {});
+    let o = opts(ports(&[fine.port], closed_port(), closed_port(), closed_port()));
+    let spec = resolve(&e.store, "usbp").unwrap();
+    let _ = upgrade::probe(&spec, &e.ctx, &o).unwrap();
+    assert_eq!(quiet.requests(), 0, "do not probe");
+    assert_eq!(never.requests(), 0, "never");
+    assert!(fine.requests() > 0, "an unmarked printer is still asked");
+    // discovery naming the marked host does not bring it back
+    let mut o2 = o.clone();
+    o2.hints = vec![hint(UUID, &[&quiet.uri().replace("127.0.0.1", "localhost")])];
+    let _ = upgrade::probe(&spec, &e.ctx, &o2).unwrap();
+    assert_eq!((quiet.requests(), never.requests()), (0, 0));
+}
+
+#[test]
+fn a_matching_serial_alone_never_moves_a_usb_printer_to_another_host() {
+    let e = env("usb-switch");
+    let ipps = FakeIpp::start(true);
+    ipps.set_identity(UUID, SERIAL);
+    pin(&e, &ipps, CERT1);
+    e.save("net", &ipps.uri(), |_| {});
+    let usb = format!("usb://Axross/Test%20LaserJet%209000?serial={SERIAL}");
+    e.save("usbp", &usb, |p| p.language = Some(axross_printer_core::Language::Pclxl));
+    let o = opts(ports(&[ipps.port], closed_port(), closed_port(), closed_port()));
+    let adv = advise(&e, "usbp", &o);
+    assert!(adv.suggestion.is_none());
+    let target = ipps.uri();
+    let mut ctx = e.ctx.clone();
+    ctx.auth = Some(("alice".into(), "secret".into()));
+    // not confirmed: refused, with the warning
+    let err = upgrade::switch(&ctx, "usbp", &target).unwrap_err();
+    assert!(err.to_string().contains("weakly proven") && err.to_string().contains("--confirm-other-host"), "{err}");
+    assert_eq!(e.store.find("usbp").unwrap().unwrap().uri, usb);
+    // confirmed, but only the serial number proves it: still refused
+    let so = upgrade::SwitchOpts { confirm_other_host: true };
+    let err = upgrade::switch_with(&ctx, "usbp", &target, so).unwrap_err();
+    assert!(err.to_string().contains("weakly proven"), "{err}");
+    assert_eq!(e.store.find("usbp").unwrap().unwrap().uri, usb, "nothing was changed");
+    assert!(ipps.state.lock().unwrap().auth_headers.is_empty(), "the password never went to the other host");
+    // a second, independent identifier (the UUID the user's records have) and the confirmation: allowed
+    e.store.update_alt("usbp", |a| a.uuid = UUID.into()).unwrap();
+    let new = upgrade::switch_with(&ctx, "usbp", &target, so).unwrap();
+    assert_eq!(new.uri, ipps.uri());
+    assert!(
+        ipps.state.lock().unwrap().auth_headers.is_empty(),
+        "credentials are not sent to a host the profile did not name"
+    );
+}
+
+#[test]
+fn a_network_printer_is_never_switched_to_another_host() {
+    let e = env("net-switch");
+    let a = FakeIpp::start(true);
+    a.set_identity(UUID, SERIAL);
+    pin(&e, &a, CERT1);
+    e.save("laser", &a.uri(), |_| {});
+    // a probe result that names an endpoint on a different host (a stale or planted cache entry)
+    let mut entry = upgrade::probe(
+        &resolve(&e.store, "laser").unwrap(),
+        &e.ctx,
+        &opts(ports(&[a.port], closed_port(), closed_port(), closed_port())),
+    )
+    .unwrap();
+    entry.endpoints.push(axross_printer_core::store::AltEndpoint {
+        uri: "ipps://evil.example:631/ipp/print".into(),
+        verdict: "same".into(),
+        proof: "serial".into(),
+        needs_trust: false,
+        features: Vec::new(),
+        note: String::new(),
+    });
+    e.store.update_alt("laser", |x| *x = entry.clone()).unwrap();
+    let err = upgrade::switch(&e.ctx, "laser", "ipps://evil.example:631/ipp/print").unwrap_err();
+    assert!(err.to_string().contains("another host"), "{err}");
+    assert_eq!(e.store.find("laser").unwrap().unwrap().uri, a.uri());
+}
+
+#[test]
+fn a_word_that_only_contains_sn_is_no_serial_number() {
+    let l = |s: &str| vec![s.to_string()];
+    assert_eq!(upgrade::pjl_serial(&l("SNAPSHOT 1234")), "");
+    assert_eq!(upgrade::pjl_serial(&l("MODEL=X1 SNAPSHOT=ABCDEFG")), "");
+    assert_eq!(upgrade::pjl_serial(&l("\"LaserJet\" SN:abc12345")), "ABC12345");
+    assert_eq!(upgrade::pjl_serial(&l("XSN:ZZZZ1111 SN=GOOD5555")), "GOOD5555");
+}

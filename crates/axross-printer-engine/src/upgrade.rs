@@ -197,9 +197,19 @@ pub fn pjl_serial(lines: &[String]) -> String {
     for l in lines {
         let up = l.to_ascii_uppercase();
         for key in ["SERIALNUMBER", "SERIAL NUMBER", "SERIAL", "SN"] {
-            if let Some(i) = up.find(key) {
+            // the key is a word of its own: `SNAPSHOT 1234` does not carry a serial number
+            let mut from = 0;
+            while let Some(off) = up[from..].find(key) {
+                let i = from + off;
+                from = i + key.len();
+                let before_ok = i == 0 || !up.as_bytes()[i - 1].is_ascii_alphanumeric();
+                let after = up.as_bytes().get(i + key.len()).copied();
+                let after_ok = after.is_none_or(|c| matches!(c, b'=' | b':' | b' ' | b'\t'));
+                if !(before_ok && after_ok) {
+                    continue;
+                }
                 let rest = &l[i + key.len()..];
-                let rest = rest.trim_start_matches(['=', ':', ' ']);
+                let rest = rest.trim_start_matches(['=', ':', ' ', '\t']);
                 let v: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
                 let n = norm_serial(&v);
                 if !n.is_empty() {
@@ -261,6 +271,11 @@ impl Endpoint {
 
 fn mk_uri(scheme: Scheme, host: &str, port: u16, path: &str) -> PrinterUri {
     PrinterUri { scheme, host: host.to_string(), port, path: path.to_string(), serial: None, device: None }
+}
+
+/// A host name as compared for "the same host" (case and a `.local` suffix do not count).
+fn host_key(h: &str) -> String {
+    h.to_ascii_lowercase().trim_end_matches('.').trim_end_matches(".local").to_string()
 }
 
 fn same_endpoint(a: &PrinterUri, b: &PrinterUri) -> bool {
@@ -602,10 +617,23 @@ fn entry_of(spec: &PrinterSpec, base: &Identity, eps: &[Endpoint]) -> AltEntry {
 fn probe_usb(spec: &PrinterSpec, ctx: &Ctx, opts: &UpgradeOpts) -> AltEntry {
     let base = baseline(spec, ctx, opts);
     let mut cand: Vec<PrinterUri> = Vec::new();
+    // a printer marked "do not probe" or "never" gets no traffic from this either: not as a
+    // saved printer, and not when discovery shows the same host
+    let mut off_limits: Vec<String> = Vec::new();
     if let Ok(c) = ctx.store().load() {
+        for p in &c.printers {
+            if let Ok(u) = p.parsed_uri()
+                && u.scheme != Scheme::Usb
+            {
+                if p.no_probe || p.upgrade_never {
+                    off_limits.push(host_key(&u.host));
+                }
+            }
+        }
         for p in c.printers {
             if let Ok(u) = p.parsed_uri()
                 && u.scheme != Scheme::Usb
+                && !(p.no_probe || p.upgrade_never)
             {
                 cand.push(u);
             }
@@ -616,6 +644,7 @@ fn probe_usb(spec: &PrinterSpec, ctx: &Ctx, opts: &UpgradeOpts) -> AltEntry {
             cand.push(u.clone());
         }
     }
+    cand.retain(|u| !off_limits.contains(&host_key(&u.host)));
     let mut hosts: Vec<String> = Vec::new();
     let mut ask: Vec<PrinterUri> = Vec::new();
     for u in cand {
@@ -856,12 +885,42 @@ pub fn set_no_probe(store: &Store, name: &str, on: bool) -> Result<()> {
     set_flags(store, name, |p| p.no_probe = on)
 }
 
+/// What the user has confirmed for one switch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SwitchOpts {
+    /// Move the printer to ANOTHER host (a USB printer found on the network): the user has
+    /// seen who that is and accepts that the identity is only as strong as it says.
+    pub confirm_other_host: bool,
+}
+
+/// How many kinds of identifier (UUID, serial number, MAC address) the two sides share
+/// and that agree.
+fn agreeing_kinds(a: &Identity, b: &Identity) -> usize {
+    [(&a.uuid, &b.uuid), (&a.serial, &b.serial), (&a.mac, &b.mac)]
+        .iter()
+        .filter(|(x, y)| !x.is_empty() && x == y)
+        .count()
+}
+
 /// Switch the printer to `target` (one of the endpoints of its last probe).
 /// An IPPS target is asked again, with the certificate checked against the
 /// pin (or the fingerprint in `ctx.trust_fingerprint`, which the user
 /// confirmed), and must still be the same printer; only then is the
-/// certificate pinned. The old profile stays as the fallback.
+/// certificate pinned. The old profile stays as the fallback. A target on
+/// another host than the profile's is refused (see [`switch_with`]).
 pub fn switch(ctx: &Ctx, name: &str, target: &str) -> Result<SavedPrinter> {
+    switch_with(ctx, name, target, SwitchOpts::default())
+}
+
+/// [`switch`], with what the user confirmed. A printer is never moved to
+/// another HOST on the strength of a matching serial number alone: it is
+/// printed on the label and handed out by the printer itself, so any host on
+/// the network can repeat it. Only a USB printer may go to a network host, and
+/// only when the user confirmed it (`confirm_other_host`) and the identity is
+/// proven by at least two independent identifiers, or by a UUID over a TLS
+/// certificate that was pinned before. Credentials are never sent to a
+/// host the profile did not name.
+pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Result<SavedPrinter> {
     let store = ctx.store();
     let old = store.find(name)?.ok_or_else(|| Error::Usage(format!("no saved printer {name:?}")))?;
     let entry = store.load_alt(name).ok_or_else(|| {
@@ -879,7 +938,33 @@ pub fn switch(ctx: &Ctx, name: &str, target: &str) -> Result<SavedPrinter> {
         return Err(not_same());
     }
     let turi = PrinterUri::parse(target)?;
+    let cur = old.parsed_uri()?;
+    let other_host = cur.scheme == Scheme::Usb || host_key(&cur.host) != host_key(&turi.host);
+    if other_host {
+        if cur.scheme != Scheme::Usb {
+            return Err(Error::Local(format!(
+                "{target} is on another host than {name:?} ({}): a printer is not moved to another host. Save it again with `axross-printer add` if it really moved",
+                cur.host
+            )));
+        }
+        if !so.confirm_other_host {
+            return Err(Error::Local(format!(
+                "warning: {target} is another host than this USB printer. The identity is weakly proven (serial number {}, which is printed on the label and public); the printer is not switched. Check that {} is your printer, then repeat with --confirm-other-host",
+                if entry.serial.is_empty() { "unknown" } else { entry.serial.as_str() },
+                turi.host
+            )));
+        }
+    }
     let base = Identity { uuid: entry.uuid.clone(), serial: entry.serial.clone(), mac: entry.mac.clone() };
+    // credentials go to the host the profile named, nowhere else
+    let mut ctx_owned;
+    let ctx = if other_host {
+        ctx_owned = ctx.clone();
+        ctx_owned.auth = None;
+        &ctx_owned
+    } else {
+        ctx
+    };
     let mut to_pin = None;
     if matches!(turi.scheme, Scheme::Ipps | Scheme::Ipp) {
         let pspec = PrinterSpec {
@@ -889,18 +974,31 @@ pub fn switch(ctx: &Ctx, name: &str, target: &str) -> Result<SavedPrinter> {
         };
         let (client, pin) = pspec.ipp_client(ctx)?;
         let (caps, _) = client.capabilities()?;
-        match ipp_identity(&caps).compare(&base) {
+        let seen = ipp_identity(&caps);
+        match seen.compare(&base) {
             Verdict::Different => return Err(not_same()),
             Verdict::Same(_) => {}
-            Verdict::Unknown if ep.verdict == "same" => {}
+            Verdict::Unknown if ep.verdict == "same" && !other_host => {}
             Verdict::Unknown => {
                 return Err(Error::Local(
                     "this endpoint could not be shown to be the same printer: nothing was changed".into(),
                 ));
             }
         }
+        if other_host {
+            // two independent proofs, or the UUID over a certificate that was pinned before
+            let pinned_uuid =
+                turi.scheme == Scheme::Ipps && pin.is_none() && !base.uuid.is_empty() && base.uuid == seen.uuid;
+            if agreeing_kinds(&base, &seen) < 2 && !pinned_uuid {
+                return Err(Error::Local(format!(
+                    "the identity of {} is only weakly proven (one identifier, a serial number, is not enough to move a printer to another host): nothing was changed",
+                    turi.host
+                )));
+            }
+        }
         to_pin = pin;
-    } else if ep.verdict != "same" {
+    } else if ep.verdict != "same" || other_host {
+        // (raw 9100 and LPD say nothing that could prove a host; only the same host is accepted)
         return Err(Error::Local(
             "this endpoint could not be shown to be the same printer: nothing was changed".into(),
         ));
