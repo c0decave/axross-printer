@@ -44,6 +44,18 @@
 - Exit codes: 0 ok, 1 local error, 2 usage, 3 printer unreachable, 4 printer refused, 5 certificate trust, 6 conversion failed or refused.
 - The GUI started from a terminal goes to the background (`-F`, `--foreground` or `--debug` keep it there).
 
+## A better protocol of the same printer
+
+After every successful connection (`add`, `print`, `status`, `info`, the window's refresh) the tool looks, on a worker and within a few seconds, whether the **same device** also speaks something better, and **suggests** it. It never delays or blocks a job: the CLI asks after the job's result is shown, the window asks on a worker.
+
+- **What is asked**: IPPS (631, then 443 with `/ipp/print`; Get-Printer-Attributes only, with the certificate pin), plain IPP (631, read-only), raw 9100 (a bare connect; PJL `INFO ID` only when the printer's profile says it speaks PJL), LPD 515 (a bare connect, no job), the DNS-SD records discovery already found, SNMP (Printer-MIB serial and MAC) when the printer has SNMP on. No credential is ever sent to a probed endpoint.
+- **Same device, proven**: by `printer-uuid` (IPP), the DNS-SD UUID, the serial number (IPP Device ID, PJL, SNMP, USB Device ID) or the MAC. Both sides must have an identifier of the same kind and it must agree; one that disagrees (a different UUID on the other port) rules the endpoint out. The address alone is never a proof. A USB printer that is also on the network is shown when its serial matches a network printer's; USB is never pushed to switch.
+- **Ranking**: IPPS (encrypted, full status, format negotiation, supplies) over IPP over 9100 with PJL over LPD. Plain `ipp://` is an opt-in per printer, so it is only suggested for a printer that already uses something worse **and** was saved with `--allow-plain-ipp`; otherwise it is mentioned as "available, unencrypted".
+- **A suggestion**: CLI `info:` line on stderr; `axross-printer upgrade -P NAME [--to ipps|ipp|raw] [--check] [--revert] [--never] [--probe|--no-probe]`; in the window a notice on the printer with **Switch**, **Not now** (a week) and **Never for this printer**, and **Switch back** after a switch. A switch keeps the old profile as the printer's `fallback` (one level), checks the identity again over the new endpoint and pins its certificate only after that. A certificate seen for the first time goes through the usual trust question.
+- **Setting**: `auto_upgrade_ipps` in `settings.toml` (the Settings window: "Automatically switch to IPPS when the same printer offers it"), **off by default**. On: a proven IPPS endpoint with a pinned certificate is taken at once; a new certificate is still confirmed by you, plain IPP is never chosen this way.
+- **Cached and bounded**: the answer is kept in `alternatives.toml` and used for a day; it is asked again when the address changed or after a failed connection. Every endpoint has short time limits and the whole probe five seconds. `no_probe` ("look for better protocols" off, `add --no-probe`, `upgrade --no-probe`) and "Never" send no probe traffic at all; `--no-upgrade-check` skips it for one run.
+- Not automatic: going back to the fallback after a failed job (`upgrade --revert` / "Switch back" do it on request).
+
 ## File browser, drag and drop, batches
 
 The GUI's **Files** tab is a small file manager that knows what a printer can take.

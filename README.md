@@ -29,7 +29,8 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 9. **Never freezes**: every socket, USB handle and render runs on a worker with a time budget and a cancel; tested against printers that accept and then stall.
 10. **Send it as it is when you want**: `--as-is` (or the box, or a setting) sends the file's bytes unchanged, no rendering, no conversion, no wrapper; options that need rendering are ignored with a warning.
 11. **A file browser made for printing**: places, bookmarks, search in subfolders (never blocks, can be stopped), copy/move/rename/delete, a preview of the first page; drop files on a printer, or select many and print them as a batch: one job per file in a queue where one failure never stops the others.
-12. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
+12. **Looks for a better protocol, never switches behind your back**: after a successful connection the tool checks (in the background, bounded, at most once a day) whether the *same* printer, proven by its UUID, serial number or MAC and never by the address alone, also speaks IPPS or another better protocol, and suggests it: an `info:` line, a notice in the window with Switch / Not now / Never. The old address stays as a fallback; a new certificate still goes through the trust question; plain `ipp://` is only mentioned.
+13. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
 
 ### Sending a ready-made `.ps`, `.pcl` or `.prn` file
 
@@ -51,6 +52,7 @@ axross-printer print photo.jpg -P office --media letter --scale fill
 axross-printer print job.ps -P labels --as-is                 # the file's bytes, nothing rendered or converted
 axross-printer print report.pdf -P labels --dry-run           # what would be sent, nothing sent
 axross-printer print a.pdf b.ps c.png -P office               # in order, a result per file, exit 0 = all went, 1 = one failed
+axross-printer upgrade -P labels --check      # does the same printer also speak IPPS? (--to ipps switches, --revert goes back)
 axross-printer jobs -P office                 # the printer's queue;  cancel -P office 12
 axross-printer gui                            # the window (from a terminal it goes to the background; -F keeps it)
 ```
