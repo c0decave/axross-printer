@@ -29,6 +29,8 @@ jobs:
           python3 -I scripts/kit/check_pins.py
           python3 -I scripts/kit/check_gate_pin.py
           python3 -I scripts/kit/no_telemetry.py Cargo.lock security/telemetry-denylist.txt
+      - name: Catalogs are complete in de, en, pl and es (same placeholders, plural forms, every key used)
+        run: python3 -I scripts/kit/check_catalogs.py --dir crates/axross-printer-core/i18n --src crates --allow crates/axross-printer-core/i18n/allow.txt --strict
       - name: axross's gate, its scanners' lock and their reviewed baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
