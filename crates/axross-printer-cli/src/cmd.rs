@@ -53,32 +53,32 @@ fn store() -> Result<Store> {
     }
 }
 
+/// The language saved in the settings (none: the system's).
+pub fn saved_language() -> Option<String> {
+    store().ok()?.load_settings().ok()?.language
+}
+
 fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
     let mut ctx = Ctx::new(store);
     if let Some(w) = &ctx.settings_warning {
-        eprintln!("warning: {w}");
+        eprintln!("{}: {w}", t!("cli.msg.warning"));
     }
     if let Some(t) = p.num("timeout")? {
         ctx.timeout = Duration::from_secs(t.clamp(1, 600));
     }
     if let Some(fp) = p.get("trust-fingerprint") {
-        ctx.trust_fingerprint = Some(
-            parse_fingerprint(fp)
-                .ok_or_else(|| Error::Usage("--trust-fingerprint: SHA256:AB:CD:... (64 hex digits)".into()))?,
-        );
+        ctx.trust_fingerprint = Some(parse_fingerprint(fp).ok_or_else(|| Error::Usage(t!("cli.err.trust_fp")))?);
     }
     ctx.replace_pin = p.flag("replace-pin");
     if ctx.replace_pin && ctx.trust_fingerprint.is_none() {
-        return Err(Error::Usage(
-            "--replace-pin needs --trust-fingerprint (the new fingerprint, compared by you)".into(),
-        ));
+        return Err(Error::Usage(t!("cli.err.replace_pin")));
     }
     ctx.insecure_tls = p.flag("insecure-tls");
     // the scan policy comes from the settings file (default: warn only); the
     // flags win for this run. The two --allow flags mean something only in
     // strict mode and are accepted, with no effect, otherwise.
     if p.flag("strict-scan") && p.flag("no-scan-warnings") {
-        return Err(Error::Usage("--strict-scan and --no-scan-warnings contradict each other".into()));
+        return Err(Error::Usage(t!("cli.err.strict_vs_off")));
     }
     if p.flag("strict-scan") {
         ctx.scan = axross_printer_engine::ScanPolicy::Strict;
@@ -102,9 +102,7 @@ fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
         } else if let Ok(v) = std::env::var("AXROSS_PRINTER_PASSWORD") {
             v
         } else {
-            return Err(Error::Usage(
-                "--user needs --password-file, --password-stdin or AXROSS_PRINTER_PASSWORD".into(),
-            ));
+            return Err(Error::Usage(t!("cli.err.user_needs_password")));
         };
         ctx.auth = Some((user.to_string(), pw));
     }
@@ -112,8 +110,7 @@ fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
 }
 
 fn printer_arg(p: &Parsed, store: &Store, ctx: &Ctx) -> Result<PrinterSpec> {
-    let name =
-        p.get("printer").ok_or_else(|| Error::Usage("-P PRINTER is needed (a saved name or an address)".into()))?;
+    let name = p.get("printer").ok_or_else(|| Error::Usage(t!("cli.err.printer_needed")))?;
     let _ = ctx;
     let mut spec = resolve(store, name)?;
     if p.flag("allow-plain-ipp") {
@@ -129,13 +126,13 @@ fn with_trust<T>(ctx: &Ctx, mut f: impl FnMut(&Ctx) -> Result<T>) -> Result<T> {
         Err(Error::Trust(TrustError::Unknown(c)))
             if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() && ctx.trust_fingerprint.is_none() =>
         {
-            eprintln!("The printer {} presents a certificate that is not pinned yet:", c.host);
+            eprintln!("{}", t!("cli.trust.presents", host = c.host.as_str()));
             out::print_cert(&c);
-            eprint!("Compare this with the printer's display or web page. Trust it and pin it? [type yes] ");
+            eprint!("{} ", t!("cli.trust.ask"));
             let _ = std::io::stderr().flush();
             let mut a = String::new();
             std::io::stdin().lock().read_line(&mut a).map_err(Error::from)?;
-            if a.trim() != "yes" {
+            if !is_yes(a.trim()) {
                 return Err(Error::Trust(TrustError::Unknown(c)));
             }
             let mut c2 = ctx.clone();
@@ -146,23 +143,29 @@ fn with_trust<T>(ctx: &Ctx, mut f: impl FnMut(&Ctx) -> Result<T>) -> Result<T> {
     }
 }
 
+/// The answer that confirms a question: "yes", and the word of the language in use.
+fn is_yes(a: &str) -> bool {
+    let a = a.to_lowercase();
+    a == "yes" || a == "si" || a == t!("cli.trust.yes").to_lowercase()
+}
+
 fn json_out(v: serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
 }
 
 pub fn run(argv: &[String]) -> Result<i32> {
     let Some(cmd) = argv.first().map(String::as_str) else {
-        print!("{}", crate::HELP);
+        print!("{}", crate::help());
         return Ok(0);
     };
     let rest = &argv[1..];
     if rest.iter().any(|a| a == "--help" || a == "-h") {
-        print!("{}", crate::HELP);
+        print!("{}", crate::help());
         return Ok(0);
     }
     match cmd {
         "-h" | "--help" | "help" => {
-            print!("{}", crate::HELP);
+            print!("{}", crate::help());
             Ok(0)
         }
         "--version" | "-V" | "version" => {
@@ -174,12 +177,12 @@ pub fn run(argv: &[String]) -> Result<i32> {
         "add" => add(rest),
         "remove" => {
             let p = parse(rest, &spec![])?;
-            let name = p.pos.first().ok_or_else(|| Error::Usage("remove NAME".into()))?;
+            let name = p.pos.first().ok_or_else(|| Error::Usage(t!("cli.err.remove_usage")))?;
             if store()?.remove(name)? {
-                println!("removed {name}");
+                println!("{}", t!("cli.msg.removed", name = name.as_str()));
                 Ok(0)
             } else {
-                Err(Error::Usage(format!("no saved printer {name:?}")))
+                Err(Error::Usage(t!("upgrade.err.no_printer", name = name.as_str())))
             }
         }
         "info" => info(rest),
@@ -192,7 +195,7 @@ pub fn run(argv: &[String]) -> Result<i32> {
         "upgrade" => upgrade(rest),
         "history" => history(rest),
         "gui" => gui(rest),
-        o => Err(Error::Usage(format!("unknown command {o:?}"))),
+        o => Err(Error::Usage(t!("cli.err.unknown_command", cmd = o))),
     }
 }
 
@@ -226,14 +229,19 @@ fn after_connect(spec: &PrinterSpec, ctx: &Ctx, store: &Store, p: &Parsed) {
     let switched = match upgrade::auto_switch(&c, &spec.name, &adv, &settings) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("info: could not switch {} automatically: {e}", spec.name);
+            eprintln!("info: {}", t!("cli.msg.auto_failed", name = spec.name.as_str(), error = e.to_string()));
             None
         }
     };
     if let Some(new) = switched {
         eprintln!(
-            "info: {} now uses {} (the same printer; the earlier address is kept, `axross-printer upgrade -P {} --revert` goes back)",
-            spec.name, new.uri, spec.name
+            "info: {}",
+            t!(
+                "cli.msg.switched_auto",
+                name = spec.name.as_str(),
+                uri = new.uri.as_str(),
+                cmd_name = spec.name.as_str()
+            )
         );
         return;
     }
@@ -247,10 +255,10 @@ fn after_connect(spec: &PrinterSpec, ctx: &Ctx, store: &Store, p: &Parsed) {
         let target = s.target.clone();
         match with_trust(&c, |cc| upgrade::switch(cc, &spec.name, &target)) {
             Ok(new) => {
-                eprintln!("info: {} now uses {} (the earlier address is kept)", spec.name, new.uri);
+                eprintln!("info: {}", t!("cli.msg.switched", name = spec.name.as_str(), uri = new.uri.as_str()));
                 return;
             }
-            Err(e) => eprintln!("info: not switched: {e}"),
+            Err(e) => eprintln!("info: {}", t!("cli.msg.not_switched", error = e.to_string())),
         }
     }
     for l in upgrade::info_lines(&spec.name, &adv) {
@@ -277,35 +285,29 @@ fn upgrade(rest: &[String]) -> Result<i32> {
     let spec = printer_arg(&p, &store, &ctx)?;
     let name = spec.name.clone();
     if store.find(&name)?.is_none() {
-        return Err(Error::Usage("upgrade works on a saved printer (`axross-printer add NAME ADDRESS`)".into()));
+        return Err(Error::Usage(t!("cli.err.upgrade_saved")));
     }
     if p.flag("never") {
         up::never(&store, &name)?;
-        println!("{name}: no more suggestions, and no more looking for other protocols");
+        println!("{name}: {}", t!("cli.msg.never"));
         return Ok(0);
     }
     if p.flag("no-probe") || p.flag("probe") {
         up::set_no_probe(&store, &name, p.flag("no-probe"))?;
-        println!(
-            "{name}: {}",
-            if p.flag("no-probe") {
-                "no traffic to look for other protocols"
-            } else {
-                "may look for other protocols again"
-            }
-        );
+        println!("{name}: {}", if p.flag("no-probe") { t!("cli.msg.no_probe") } else { t!("cli.msg.probe_again") });
         return Ok(0);
     }
     if p.flag("revert") {
         let b = up::revert(&store, &name)?;
-        println!("{name}: back to {}", b.uri);
+        println!("{name}: {}", t!("cli.msg.back_to", uri = b.uri.as_str()));
         return Ok(0);
     }
     let saved = store.find(&name)?.unwrap_or_default();
     if saved.no_probe || saved.upgrade_never {
-        return Err(Error::Usage(format!(
-            "{name} is marked {}: `axross-printer upgrade -P {name} --probe` allows the check again",
-            if saved.no_probe { "do not probe" } else { "never (no suggestions)" }
+        return Err(Error::Usage(t!(
+            "cli.err.marked",
+            name = name.as_str(),
+            mark = if saved.no_probe { t!("cli.mark.no_probe") } else { t!("cli.mark.never") }
         )));
     }
     let mut opts = up::UpgradeOpts { force: true, ..Default::default() };
@@ -324,12 +326,15 @@ fn upgrade(rest: &[String]) -> Result<i32> {
     if p.flag("check") || (p.get("to").is_none() && adv.suggestion.is_none()) {
         match &adv.suggestion {
             Some(s) => println!(
-                "{} at {} (shown by {})",
-                s.headline(),
-                s.target,
-                if s.proof.is_empty() { "its answers" } else { &s.proof }
+                "{}",
+                t!(
+                    "cli.msg.suggestion",
+                    headline = s.headline(),
+                    target = s.target.as_str(),
+                    proof = if s.proof.is_empty() { t!("upgrade.its_answers") } else { s.proof.clone() }
+                )
             ),
-            None => println!("{name}: no better protocol found for this printer"),
+            None => println!("{name}: {}", t!("cli.msg.no_better")),
         }
         for n in &adv.notes {
             println!("  {n}");
@@ -343,7 +348,7 @@ fn upgrade(rest: &[String]) -> Result<i32> {
         Some("ipps") => Some(Scheme::Ipps),
         Some("ipp") => Some(Scheme::Ipp),
         Some("raw" | "socket") => Some(Scheme::Socket),
-        Some(x) => return Err(Error::Usage(format!("--to: ipps, ipp or raw, not {x:?}"))),
+        Some(x) => return Err(Error::Usage(t!("cli.err.to", v = x))),
     };
     if p.flag("check") {
         return Ok(0);
@@ -360,22 +365,16 @@ fn upgrade(rest: &[String]) -> Result<i32> {
     };
     let Some(target) = target else {
         return Err(Error::Unsupported(match want {
-            Some(w) => format!("{name} does not answer as {} (or not as the same printer)", w.badge()),
-            None => "nothing to switch to".into(),
+            Some(w) => t!("cli.err.no_answer_as", name = name.as_str(), proto = w.badge()),
+            None => t!("cli.err.nothing_to_switch"),
         }));
     };
     if want == Some(Scheme::Ipp) && !saved.allow_plain_ipp && saved.parsed_uri().map(|u| u.scheme) != Ok(Scheme::Ipp) {
-        return Err(Error::Usage(
-            "plain ipp:// is unencrypted and an opt-in per printer: save the printer with --allow-plain-ipp first"
-                .into(),
-        ));
+        return Err(Error::Usage(t!("cli.err.plain_ipp")));
     }
     let so = up::SwitchOpts { confirm_other_host: p.flag("confirm-other-host") };
     let new = with_trust(&ctx, |c| up::switch_with(c, &name, &target, so))?;
-    println!(
-        "{name}: now {}  (the earlier address is kept: `axross-printer upgrade -P {name} --revert` goes back)",
-        new.uri
-    );
+    println!("{name}: {}", t!("cli.msg.now", uri = new.uri.as_str(), name = name.as_str()));
     Ok(0)
 }
 
@@ -388,7 +387,7 @@ fn printers(rest: &[String]) -> Result<i32> {
         return Ok(0);
     }
     if c.printers.is_empty() {
-        println!("no saved printers: `axross-printer discover`, then `axross-printer add NAME ADDRESS`");
+        println!("{}", t!("cli.msg.no_printers"));
     }
     for x in &c.printers {
         println!(
@@ -415,7 +414,7 @@ fn discover(rest: &[String]) -> Result<i32> {
     let mut out_json = Vec::new();
     if !p.flag("usb") || p.get("subnet").is_some() {
         if !json {
-            eprintln!("looking for printers for {secs} s (mDNS)...");
+            eprintln!("{}", t!("cli.msg.looking", secs = secs));
         }
         match axross_printer_discover::browse(Duration::from_secs(secs), &cancel, |_| {}) {
             Ok(list) => {
@@ -429,9 +428,7 @@ fn discover(rest: &[String]) -> Result<i32> {
                             if d.make_model.is_empty() { String::new() } else { format!("({})", d.make_model) }
                         );
                         if d.off_network {
-                            println!(
-                                "    (a global IPv6 address, not a private network: check that this is your printer)"
-                            );
+                            println!("    {}", t!("cli.msg.global_ipv6"));
                         }
                         for u in &d.uris {
                             println!("    {u}");
@@ -439,17 +436,15 @@ fn discover(rest: &[String]) -> Result<i32> {
                     }
                 }
                 if list.is_empty() && !json {
-                    println!(
-                        "none found by mDNS (is the printer on this network segment? try --subnet 192.168.1.0/24 or add it by address)"
-                    );
+                    println!("{}", t!("cli.msg.none_mdns"));
                 }
             }
-            Err(e) => eprintln!("mDNS: {e}"),
+            Err(e) => eprintln!("{e}"),
         }
     }
     if let Some(cidr) = p.get("subnet") {
         if !json {
-            eprintln!("probing {cidr} (631, 9100, 515)...");
+            eprintln!("{}", t!("cli.msg.probing", cidr = cidr));
         }
         let found = axross_printer_discover::probe::probe(cidr, &cancel, Duration::from_secs(60), |_| {})?;
         for o in &found {
@@ -487,7 +482,7 @@ fn discover(rest: &[String]) -> Result<i32> {
             }
         }
         if list.is_empty() && !json {
-            println!("no USB printer found (permissions? docs/USB.md)");
+            println!("{}", t!("cli.msg.no_usb"));
         }
     }
     if json {
@@ -518,56 +513,49 @@ fn add(rest: &[String]) -> Result<i32> {
     )?;
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
-    let name = p.pos.first().ok_or_else(|| Error::Usage("add NAME ADDRESS  (or: add NAME --usb [N])".into()))?;
+    let name = p.pos.first().ok_or_else(|| Error::Usage(t!("cli.err.add_usage")))?;
     valid_name(name)?;
     let mut uri = if p.flag("usb") {
         let list = axross_printer_usb::list();
         let want: usize = p.pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
-        let u = list
-            .get(want.saturating_sub(1))
-            .ok_or_else(|| Error::Usage("no such USB printer: see `axross-printer discover --usb`".into()))?;
+        let u = list.get(want.saturating_sub(1)).ok_or_else(|| Error::Usage(t!("cli.err.no_usb")))?;
         u.uri()
     } else {
-        PrinterUri::parse(p.pos.get(1).ok_or_else(|| Error::Usage("add NAME ADDRESS".into()))?)?
+        PrinterUri::parse(p.pos.get(1).ok_or_else(|| Error::Usage(t!("cli.err.add_address")))?)?
     };
     if let Some(q) = p.get("queue") {
         uri.path = q.to_string();
     }
-    let mut saved =
-        SavedPrinter {
-            name: name.clone(),
-            uri: uri.to_string(),
-            language: match p.get("language") {
-                Some(l) => Some(Language::from_name(l).ok_or_else(|| {
-                    Error::Usage(format!("--language: pclxl, pcl, ps, pdf, pwg, urf, pclm, not {l:?}"))
-                })?),
-                None => None,
-            },
-            dpi: p.num("dpi")?.map(|d| d as u32),
-            color: !p.flag("mono"),
-            duplex: p.flag("duplex"),
-            paper: p.get("paper").map(str::to_string),
-            allow_plain_ipp: p.flag("allow-plain-ipp"),
-            pjl: p.flag("pjl"),
-            as_is: if p.flag("as-is") {
-                Some(true)
-            } else if p.flag("render") {
-                Some(false)
-            } else {
-                None
-            },
-            snmp: !p.flag("no-snmp"),
-            no_probe: p.flag("no-probe"),
-            upgrade_never: false,
-            fallback: None,
-        };
+    let mut saved = SavedPrinter {
+        name: name.clone(),
+        uri: uri.to_string(),
+        language: match p.get("language") {
+            Some(l) => Some(Language::from_name(l).ok_or_else(|| Error::Usage(t!("cli.err.language", v = l)))?),
+            None => None,
+        },
+        dpi: p.num("dpi")?.map(|d| d as u32),
+        color: !p.flag("mono"),
+        duplex: p.flag("duplex"),
+        paper: p.get("paper").map(str::to_string),
+        allow_plain_ipp: p.flag("allow-plain-ipp"),
+        pjl: p.flag("pjl"),
+        as_is: if p.flag("as-is") {
+            Some(true)
+        } else if p.flag("render") {
+            Some(false)
+        } else {
+            None
+        },
+        snmp: !p.flag("no-snmp"),
+        no_probe: p.flag("no-probe"),
+        upgrade_never: false,
+        fallback: None,
+    };
     if uri.scheme == Scheme::Ipp {
         if !saved.allow_plain_ipp {
-            return Err(Error::Usage("ipp:// is not encrypted. Use ipps://, or save this printer with --allow-plain-ipp if it cannot do TLS.".into()));
+            return Err(Error::Usage(t!("cli.err.ipp_plain")));
         }
-        eprintln!(
-            "WARNING: {name} will be used over plain ipp:// - everything you print to it can be read on the network."
-        );
+        eprintln!("{}", t!("cli.msg.plain_warning", name = name.as_str()));
     }
     let spec = PrinterSpec { name: name.clone(), uri: uri.clone(), saved: saved.clone() };
     let mut reached = false;
@@ -595,26 +583,32 @@ fn add(rest: &[String]) -> Result<i32> {
                     match pick {
                         Some(l) => {
                             let src = info.languages.iter().find(|(x, _)| *x == l).map(|(_, s)| *s).unwrap_or("");
-                            println!("language: {l} (reported by the printer through {src}; it speaks: {})", probed.iter().map(|l| l.name()).collect::<Vec<_>>().join(", "));
+                            println!(
+                                "{}",
+                                t!(
+                                    "cli.msg.language",
+                                    lang = l.to_string(),
+                                    src = src,
+                                    speaks = probed.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ")
+                                )
+                            );
                             saved.language = Some(l);
                             saved.pjl = saved.pjl || info.languages.iter().any(|(_, s)| *s == "pjl");
                         }
-                        None => return Err(Error::Unsupported("the printer does not say what it speaks: add --language pclxl|pcl|ps|pdf|pwg|urf (the tool never guesses)".into())),
+                        None => return Err(Error::Unsupported(t!("cli.err.no_language_reported"))),
                     }
                 }
             }
             Err(e @ Error::Trust(_)) => return Err(e),
             Err(e) => {
                 if saved.language.is_none() && !matches!(uri.scheme, Scheme::Ipp | Scheme::Ipps) {
-                    return Err(Error::Unsupported(format!(
-                        "could not ask the printer what it speaks ({e}): add --language pclxl|pcl|ps|pdf|pwg|urf (the tool never guesses)"
-                    )));
+                    return Err(Error::Unsupported(t!("cli.err.cannot_ask", error = e.to_string())));
                 }
-                eprintln!("note: could not reach the printer now ({e}); saved anyway");
+                eprintln!("{}", t!("cli.msg.saved_anyway", error = e.to_string()));
             }
         }
     } else if saved.language.is_none() && !matches!(uri.scheme, Scheme::Ipp | Scheme::Ipps) {
-        return Err(Error::Usage("raw, LPD and USB printers need --language (the tool never guesses)".into()));
+        return Err(Error::Usage(t!("cli.err.need_language")));
     }
     if matches!(saved.language, Some(Language::Pclxl | Language::Pcl)) && !p.flag("no-pjl") {
         saved.pjl = true;
@@ -623,7 +617,18 @@ fn add(rest: &[String]) -> Result<i32> {
         saved.pjl = false;
     }
     store.upsert(saved.clone())?;
-    println!("saved {name}: {}{}", saved.uri, saved.language.map(|l| format!("  language {l}")).unwrap_or_default());
+    println!(
+        "{}",
+        t!(
+            "cli.msg.saved",
+            name = name.as_str(),
+            uri = saved.uri.as_str(),
+            lang = saved
+                .language
+                .map(|l| format!("  {}", t!("cli.msg.saved_lang", lang = l.to_string())))
+                .unwrap_or_default()
+        )
+    );
     if reached && let Ok(s) = resolve(&store, name) {
         after_connect(&s, &ctx, &store, &p);
     }
@@ -651,14 +656,16 @@ fn info(rest: &[String]) -> Result<i32> {
     out::print_caps(&info.caps);
     if !info.languages.is_empty() {
         println!(
-            "{:<10}: {}",
-            "speaks",
-            info.languages.iter().map(|(l, s)| format!("{l} ({s})")).collect::<Vec<_>>().join(", ")
+            "{}",
+            out::field(
+                &t!("cli.label.speaks"),
+                &info.languages.iter().map(|(l, s)| format!("{l} ({s})")).collect::<Vec<_>>().join(", ")
+            )
         );
     }
     out::print_status(&info.status);
     for n in &info.notes {
-        println!("note     : {n}");
+        println!("{}", out::field(&t!("cli.label.note"), n));
     }
     after_connect(&spec, &ctx, &store, &p);
     Ok(0)
@@ -708,7 +715,7 @@ fn opts_of(p: &Parsed) -> Result<JobOptions> {
         None | Some("auto") => Orientation::Auto,
         Some("portrait") => Orientation::Portrait,
         Some("landscape") => Orientation::Landscape,
-        Some(x) => return Err(Error::Usage(format!("--orientation: portrait or landscape, not {x:?}"))),
+        Some(x) => return Err(Error::Usage(t!("cli.err.orientation", v = x))),
     };
     if let Some(s) = p.get("scale") {
         o.scaling = Scaling::parse(s)?;
@@ -718,9 +725,7 @@ fn opts_of(p: &Parsed) -> Result<JobOptions> {
     o.hide_name = p.flag("hide-name");
     o.format = match p.get("format") {
         None | Some("auto") => None,
-        Some(f) => Some(Language::from_name(f).ok_or_else(|| {
-            Error::Usage(format!("--format: auto, pdf, pwg, urf, pclm, pclxl, pcl, ps, jpeg or text, not {f:?}"))
-        })?),
+        Some(f) => Some(Language::from_name(f).ok_or_else(|| Error::Usage(t!("cli.err.format", v = f)))?),
     };
     o.validate()?;
     Ok(o)
@@ -757,27 +762,26 @@ fn print(rest: &[String]) -> Result<i32> {
         ],
     )?;
     if p.flag("continue-on-error") && p.flag("stop-on-error") {
-        return Err(Error::Usage("--continue-on-error and --stop-on-error contradict each other".into()));
+        return Err(Error::Usage(t!("cli.err.continue_vs_stop")));
     }
     let stop_on_error = p.flag("stop-on-error");
     if p.pos.is_empty() {
-        return Err(Error::Usage("print FILE... -P PRINTER".into()));
+        return Err(Error::Usage(t!("cli.err.print_usage")));
     }
     let mut opts = opts_of(&p)?;
     opts.as_is = p.flag("as-is") || p.flag("raw-file");
     opts.pjl_wrap = p.flag("pjl-wrap");
     if opts.pjl_wrap && !opts.as_is {
-        return Err(Error::Usage("--pjl-wrap goes with --as-is (the envelope around a file sent as it is)".into()));
+        return Err(Error::Usage(t!("cli.err.pjl_wrap")));
     }
     if opts.as_is && p.flag("render") {
-        return Err(Error::Usage("--as-is and --render contradict each other".into()));
+        return Err(Error::Usage(t!("cli.err.asis_vs_render")));
     }
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let json = p.flag("json");
     let spec = if let Some(l) = p.get("offline") {
-        let lang = Language::from_name(l)
-            .ok_or_else(|| Error::Usage("--offline LANG: pdf, pwg, urf, pclm, pclxl, pcl, ps".into()))?;
+        let lang = Language::from_name(l).ok_or_else(|| Error::Usage(t!("cli.err.offline_lang")))?;
         let uri = PrinterUri::parse("socket://offline.invalid")?;
         let saved = SavedPrinter {
             name: "offline".into(),
@@ -801,11 +805,11 @@ fn print(rest: &[String]) -> Result<i32> {
     let opts = opts;
     let save = p.get("save");
     if save.is_some() && p.pos.len() > 1 {
-        return Err(Error::Usage("--save takes one file".into()));
+        return Err(Error::Usage(t!("cli.err.save_one")));
     }
     let dry = p.flag("dry-run") || save.is_some() || p.get("offline").is_some();
     if p.get("offline").is_some() && save.is_none() && !p.flag("dry-run") {
-        return Err(Error::Usage("--offline needs --save FILE or --dry-run".into()));
+        return Err(Error::Usage(t!("cli.err.offline_needs")));
     }
     let mut code = 0;
     let (mut ok, mut failed) = (0usize, 0usize);
@@ -824,7 +828,7 @@ fn print(rest: &[String]) -> Result<i32> {
                 let line = w.line();
                 if !warnings.contains(&line) {
                     if !json {
-                        eprintln!("warning: {file}: {line}");
+                        eprintln!("{}: {file}: {line}", t!("cli.msg.warning"));
                     }
                     warnings.push(line);
                 }
@@ -833,9 +837,11 @@ fn print(rest: &[String]) -> Result<i32> {
             if !json {
                 match e {
                     Event::Info(m) => eprintln!("{m}"),
-                    Event::Rendering { done, total } => eprint!("\rrendering page {done}/{total}  "),
+                    Event::Rendering { done, total } => {
+                        eprint!("\r{}  ", t!("cli.msg.rendering", done = done, total = total))
+                    }
                     Event::Sending { sent, total } if total > 0 && sent == total => {
-                        eprintln!("\rsent {} ({} bytes)  ", file, total)
+                        eprintln!("\r{}  ", t!("cli.msg.sent_file", file = file.as_str(), bytes = total))
                     }
                     _ => {}
                 }
@@ -855,8 +861,8 @@ fn print(rest: &[String]) -> Result<i32> {
                     let attrs = axross_printer_ipp::job_attributes(&opts, caps.as_ref(), prep.plan.ranges_by_printer);
                     validated = Some(
                         spec.with_ipp(c, |cl| cl.validate_job(attrs, prep.plan.language.mime(), "dry-run"))
-                            .map(|_| "accepted".to_string())
-                            .unwrap_or_else(|e| format!("refused: {e}")),
+                            .map(|_| t!("cli.msg.validate_ok"))
+                            .unwrap_or_else(|e| t!("cli.msg.validate_refused", error = e.to_string())),
                     );
                 }
                 Ok((
@@ -887,33 +893,38 @@ fn print(rest: &[String]) -> Result<i32> {
                 } else {
                     println!("{file}: {}", plan.describe());
                     for n in &plan.notes {
-                        println!("  note: {n}");
+                        println!("  {}", t!("cli.msg.note", note = n.as_str()));
                     }
                     if !warnings.is_empty() {
                         println!(
-                            "  {} scan warning(s), see above: {}",
-                            warnings.len(),
-                            if dry { "nothing was sent" } else { "the file was sent" }
+                            "  {}",
+                            t!(
+                                "cli.msg.scan_warnings",
+                                count = warnings.len(),
+                                what = if dry { t!("cli.msg.nothing_sent") } else { t!("cli.msg.file_sent") }
+                            )
                         );
                     }
                     if dry {
                         println!(
-                            "  {bytes} bytes, {pages} page(s){}",
-                            save.map(|s| format!(", written to {s}")).unwrap_or_default()
+                            "  {}{}",
+                            t!("cli.msg.dry_summary", bytes = bytes, pages = t!("cli.msg.pages", count = pages)),
+                            save.map(|s| format!(", {}", t!("cli.msg.written_to", path = s))).unwrap_or_default()
                         );
                         if let Some(v) = validated {
                             println!("  Validate-Job: {v}");
                         }
                     } else {
                         println!(
-                            "  sent {bytes} bytes{}{}{}",
+                            "  {}{}{}{}",
+                            t!("cli.msg.sent_bytes", bytes = bytes),
                             if payload_bytes != bytes {
-                                format!(" ({payload_bytes} of them the file, the rest the PJL envelope)")
+                                format!(" ({})", t!("cli.msg.pjl_split", file = payload_bytes))
                             } else {
                                 String::new()
                             },
-                            job_id.map(|j| format!(", job {j}")).unwrap_or_default(),
-                            state.map(|s| format!(", {}", s.name())).unwrap_or_default()
+                            job_id.map(|j| format!(", {}", t!("cli.msg.job", id = j))).unwrap_or_default(),
+                            state.map(|s| format!(", {}", out::job_state_name(s))).unwrap_or_default()
                         );
                     }
                 }
@@ -940,10 +951,13 @@ fn print(rest: &[String]) -> Result<i32> {
         if !json {
             let not_tried = p.pos.len() - tried;
             eprintln!(
-                "{ok} of {} file(s) {}, {failed} failed{}",
-                p.pos.len(),
-                if dry { "checked" } else { "printed" },
-                if not_tried > 0 { format!(", {not_tried} not tried (--stop-on-error)") } else { String::new() }
+                "{}{}",
+                if dry {
+                    t!("cli.msg.summary_checked", ok = ok, total = p.pos.len(), failed = failed)
+                } else {
+                    t!("cli.msg.summary_printed", ok = ok, total = p.pos.len(), failed = failed)
+                },
+                if not_tried > 0 { format!(", {}", t!("cli.msg.not_tried", count = not_tried)) } else { String::new() }
             );
         }
         code = if failed > 0 { 1 } else { 0 };
@@ -964,7 +978,7 @@ fn jobs(rest: &[String]) -> Result<i32> {
     if p.flag("json") {
         json_out(serde_json::to_value(&list).unwrap_or_default());
     } else if list.is_empty() {
-        println!("no jobs");
+        println!("{}", t!("cli.msg.no_jobs"));
     } else {
         for j in &list {
             println!("{}", out::job_line(j));
@@ -978,10 +992,9 @@ fn cancel(rest: &[String]) -> Result<i32> {
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let spec = printer_arg(&p, &store, &ctx)?;
-    let id: u32 =
-        p.pos.first().and_then(|s| s.parse().ok()).ok_or_else(|| Error::Usage("cancel -P PRINTER JOBID".into()))?;
+    let id: u32 = p.pos.first().and_then(|s| s.parse().ok()).ok_or_else(|| Error::Usage(t!("cli.err.cancel_usage")))?;
     with_trust(&ctx, |c| axross_printer_engine::cancel_job(&spec, c, id))?;
-    println!("job {id} cancelled");
+    println!("{}", t!("cli.msg.job_cancelled", id = id));
     Ok(0)
 }
 
@@ -991,7 +1004,7 @@ fn identify(rest: &[String]) -> Result<i32> {
     let ctx = make_ctx(&p, &store)?;
     let spec = printer_arg(&p, &store, &ctx)?;
     with_trust(&ctx, |c| axross_printer_engine::identify(&spec, c))?;
-    println!("{} was asked to beep and flash", spec.name);
+    println!("{}", t!("cli.msg.identified", name = spec.name.as_str()));
     Ok(0)
 }
 
@@ -1003,12 +1016,14 @@ fn trust(rest: &[String]) -> Result<i32> {
     let hp = spec.uri.authority();
     if p.flag("remove") {
         store.remove_pin(&hp)?;
-        println!("pin of {hp} removed");
+        println!("{}", t!("cli.msg.pin_removed", host = hp.as_str()));
         return Ok(0);
     }
     match store.pin(&hp)? {
-        Some(fp) => println!("{hp}: pinned {}", axross_printer_core::error::fingerprint_display(&fp)),
-        None => println!("{hp}: no certificate pinned"),
+        Some(fp) => {
+            println!("{hp}: {}", t!("cli.msg.pinned", fp = axross_printer_core::error::fingerprint_display(&fp)))
+        }
+        None => println!("{hp}: {}", t!("cli.msg.no_pin")),
     }
     Ok(0)
 }
@@ -1018,7 +1033,7 @@ fn history(rest: &[String]) -> Result<i32> {
     let store = store()?;
     if p.flag("clear") {
         axross_printer_engine::history::clear(&store);
-        println!("history cleared");
+        println!("{}", t!("cli.msg.history_cleared"));
         return Ok(0);
     }
     let h = axross_printer_engine::history::load(&store);
@@ -1026,10 +1041,17 @@ fn history(rest: &[String]) -> Result<i32> {
         json_out(serde_json::to_value(&h).unwrap_or_default());
     } else {
         for e in &h {
-            println!("{}  {:<14} {:<30} {} page(s)  {}", e.time, e.printer, e.name, e.pages, e.result);
+            println!(
+                "{}  {:<14} {:<30} {}  {}",
+                e.time,
+                e.printer,
+                e.name,
+                t!("cli.msg.pages", count = e.pages),
+                if e.result == "sent" { t!("history.sent") } else { e.result.clone() }
+            );
         }
         if h.is_empty() {
-            println!("no jobs yet");
+            println!("{}", t!("cli.msg.no_jobs_yet"));
         }
     }
     Ok(0)
@@ -1045,6 +1067,8 @@ fn gui(rest: &[String]) -> Result<i32> {
     };
     let mut c = std::process::Command::new(&target);
     c.args(rest);
-    let st = c.status().map_err(|e| Error::Local(format!("cannot start {}: {e}", target.display())))?;
+    let st = c.status().map_err(|e| {
+        Error::Local(t!("cli.err.cannot_start", path = target.display().to_string(), error = e.to_string()))
+    })?;
     Ok(st.code().unwrap_or(1))
 }

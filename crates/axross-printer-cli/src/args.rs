@@ -25,7 +25,7 @@ impl Parsed {
     pub fn num(&self, n: &str) -> Result<Option<u64>> {
         match self.get(n) {
             None => Ok(None),
-            Some(v) => v.parse().map(Some).map_err(|_| Error::Usage(format!("--{n}: a number, not {v:?}"))),
+            Some(v) => v.parse().map(Some).map_err(|_| Error::Usage(t!("cli.err.number", name = n, v = v))),
         }
     }
 }
@@ -53,21 +53,24 @@ pub fn parse(args: &[String], spec: &Spec) -> Result<Parsed> {
         } else {
             let c = a.chars().nth(1).unwrap_or(' ');
             let Some((long, _, _)) = spec.opts.iter().find(|(_, s, _)| *s == c && c != ' ') else {
-                return Err(Error::Usage(format!("unknown option {a}")));
+                return Err(Error::Usage(t!("cli.err.unknown_option", opt = a.as_str())));
             };
             // -Pname or -P name
             let rest = &a[2..];
             (long.to_string(), (!rest.is_empty()).then(|| rest.to_string()))
         };
         let Some((_, _, takes)) = spec.opts.iter().find(|(l, _, _)| *l == name) else {
-            return Err(Error::Usage(format!("unknown option --{name}")));
+            return Err(Error::Usage(t!("cli.err.unknown_option", opt = format!("--{name}"))));
         };
         let entry = p.vals.entry(name.clone()).or_default();
         if *takes {
             let v = match inline {
                 Some(v) => v,
                 None => {
-                    let v = args.get(i).ok_or_else(|| Error::Usage(format!("--{name} needs a value")))?.clone();
+                    let v = args
+                        .get(i)
+                        .ok_or_else(|| Error::Usage(t!("cli.err.needs_value", name = name.as_str())))?
+                        .clone();
                     i += 1;
                     v
                 }
@@ -75,7 +78,7 @@ pub fn parse(args: &[String], spec: &Spec) -> Result<Parsed> {
             entry.push(v);
         } else {
             if inline.is_some() {
-                return Err(Error::Usage(format!("--{name} takes no value")));
+                return Err(Error::Usage(t!("cli.err.takes_no_value", name = name.as_str())));
             }
             entry.push(String::new());
         }

@@ -24,6 +24,9 @@ impl T {
     fn run_ports(&self, args: &[&str], ports: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_axross-printer"))
             .args(args)
+            // the texts the tests compare are English (the system language of the machine does not matter)
+            .env("AXROSS_LANG", "en")
+            .env_remove("LC_ALL")
             .env("AXROSS_PRINTER_PROBE_PORTS", ports)
             .env("AXROSS_PRINTER_CONFIG_DIR", self.dir.join("cfg"))
             .env("XDG_STATE_HOME", self.dir.join("state"))
@@ -80,7 +83,7 @@ fn ipp_printer_lifecycle() {
     assert!(s.contains("application/pdf") && s.contains("RS300-600") && s.contains("Magenta Toner"), "{s}");
     let o = t.run(&["status", "-P", "office"]);
     let s = out(&o);
-    assert!(s.contains("state    : idle") && s.contains("LOW") && s.contains("]   7%"), "{s}");
+    assert!(s.contains("state       : idle") && s.contains("LOW") && s.contains("]   7%"), "{s}");
     let o = t.run(&["status", "-P", "office", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(v["state"], "idle");
@@ -154,7 +157,7 @@ fn offline_conversion_to_a_file() {
         assert_eq!(code(&o), 0, "{lang}: {}", err(&o));
         let data = std::fs::read(&outp).unwrap();
         assert!(data.starts_with(magic), "{lang}: {:?}", &data[..16]);
-        assert!(out(&o).contains("1 page(s)"), "{}", out(&o));
+        assert!(out(&o).contains("1 page"), "{}", out(&o));
     }
     // a PDF straight through
     let outp = t.dir.join("out.pdf");
@@ -251,7 +254,7 @@ fn by_default_scan_findings_are_warnings_and_the_file_is_sent() {
     let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(err(&o).contains("warning:") && err(&o).contains("control the printer itself"), "{}", err(&o));
-    assert!(out(&o).contains("1 scan warning(s)"), "{}", out(&o));
+    assert!(out(&o).contains("1 scan warning, see above: nothing was sent"), "{}", out(&o));
     assert!(t.dir.join("o").exists());
     let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--json"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
@@ -466,14 +469,14 @@ fn several_files_print_in_order_with_per_file_results_and_one_exit_code() {
     let text = out(&o);
     let (ia, ib, ic) = (text.find("a.pdf:").unwrap(), text.find("b.pdf:").unwrap(), text.find("c.pdf:").unwrap());
     assert!(ia < ib && ib < ic, "{text}");
-    assert!(err(&o).contains("3 of 3 file(s) printed, 0 failed"), "{}", err(&o));
+    assert!(err(&o).contains("3 of 3 files printed, 0 failed"), "{}", err(&o));
     let names: Vec<String> = f.jobs().iter().map(|j| j.name.clone()).collect();
     assert_eq!(names, ["a.pdf", "b.pdf", "c.pdf"]);
     // one missing in the middle: by default the others go, exit 1
     let missing = t.dir.join("missing.pdf").to_string_lossy().into_owned();
     let o = t.run(&["print", &a, &missing, &c, "-P", "office"]);
     assert_eq!(code(&o), 1, "{}", err(&o));
-    assert!(err(&o).contains("missing.pdf") && err(&o).contains("2 of 3 file(s) printed, 1 failed"), "{}", err(&o));
+    assert!(err(&o).contains("missing.pdf") && err(&o).contains("2 of 3 files printed, 1 failed"), "{}", err(&o));
     assert_eq!(f.jobs().len(), 5, "a and c were sent in spite of the failure");
     let o = t.run(&["print", &a, &missing, &c, "-P", "office", "--continue-on-error"]);
     assert_eq!(code(&o), 1);
@@ -481,7 +484,7 @@ fn several_files_print_in_order_with_per_file_results_and_one_exit_code() {
     // --stop-on-error: the file after the failure is not tried
     let o = t.run(&["print", &a, &missing, &c, "-P", "office", "--stop-on-error"]);
     assert_eq!(code(&o), 1);
-    assert!(err(&o).contains("1 of 3 file(s) printed, 1 failed, 1 not tried"), "{}", err(&o));
+    assert!(err(&o).contains("1 of 3 files printed, 1 failed, 1 not tried"), "{}", err(&o));
     assert_eq!(f.jobs().len(), 8, "only a");
     // usage
     assert_eq!(code(&t.run(&["print", &a, &b, "-P", "office", "--stop-on-error", "--continue-on-error"])), 2);
@@ -729,4 +732,97 @@ fn every_run_ends_in_the_log_before_exit_so_the_exit_handler_has_nothing_left_to
     walk(&t.dir.join("state"), &mut logs);
     assert!(logs.contains("exited normally (code 2)") && logs.contains("exited normally (code 0)"), "{logs}");
     assert!(!logs.contains("without diag::mark_exit"), "{logs}");
+}
+
+// ------------------------------------------------------------------------------ languages
+
+impl T {
+    /// A run with the language chosen the way a user would: `args`, the variable, the system locale.
+    fn run_lang(&self, args: &[&str], axross_lang: Option<&str>, locale: Option<&str>) -> Output {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_axross-printer"));
+        c.args(args)
+            .env("AXROSS_PRINTER_CONFIG_DIR", self.dir.join("cfg"))
+            .env("AXROSS_PRINTER_STATE_DIR", self.dir.join("state"))
+            .env("XDG_STATE_HOME", self.dir.join("state"))
+            .env("HOME", &self.dir)
+            .env_remove("AXROSS_LANG")
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES")
+            .env_remove("LANG")
+            .stdin(Stdio::null());
+        if let Some(l) = axross_lang {
+            c.env("AXROSS_LANG", l);
+        }
+        if let Some(l) = locale {
+            c.env("LANG", l);
+        }
+        c.output().unwrap()
+    }
+}
+
+#[test]
+fn help_and_messages_speak_the_chosen_language() {
+    let t = T::new("lang");
+    // --lang
+    for (lang, head, intro) in [
+        ("de", "AUFRUF", "direkt auf dem Drucker drucken"),
+        ("en", "USAGE", "print directly to the printer"),
+        ("pl", "SKŁADNIA", "drukuj bezpośrednio na drukarce"),
+        ("es", "USO", "imprime directamente en la impresora"),
+    ] {
+        let o = t.run_lang(&["--help", "--lang", lang], None, None);
+        assert_eq!(code(&o), 0, "{lang}");
+        let h = out(&o);
+        assert!(h.contains(head) && h.contains(intro), "{lang}: {h}");
+        assert!(h.contains("--lang xx") && h.contains("AXROSS_LANG"), "{lang}: the help names the language options");
+        // the same with the equals form
+        let o = t.run_lang(&[&format!("--lang={lang}"), "--help"], None, None);
+        assert!(out(&o).contains(head), "{lang}");
+    }
+    // AXROSS_LANG, and --lang wins over it
+    assert!(out(&t.run_lang(&["--help"], Some("pl"), None)).contains("SKŁADNIA"));
+    assert!(out(&t.run_lang(&["--help", "--lang", "es"], Some("pl"), None)).contains("USO"));
+    // the system language, and German when it is none of the four
+    assert!(out(&t.run_lang(&["--help"], None, Some("es_ES.UTF-8"))).contains("USO"));
+    assert!(out(&t.run_lang(&["--help"], None, Some("fr_FR.UTF-8"))).contains("AUFRUF"));
+    assert!(out(&t.run_lang(&["--help"], None, None)).contains("AUFRUF"));
+    // a language the tool does not have is an error of the command line
+    let o = t.run_lang(&["--help", "--lang", "xx"], None, None);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("xx"), "{}", err(&o));
+    // errors and messages are in the language too, the exit codes are not
+    let o = t.run_lang(&["frobnicate"], Some("de"), None);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("unbekannter Befehl"), "{}", err(&o));
+    let o = t.run_lang(&["status", "-P", "gibts-nicht", "--lang", "pl"], None, None);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("brak zapisanej drukarki"), "{}", err(&o));
+    let o = t.run_lang(&["printers"], Some("es"), None);
+    assert!(out(&o).contains("no hay impresoras guardadas"), "{}", out(&o));
+}
+
+#[test]
+fn the_saved_setting_chooses_the_language_unless_the_command_line_says_otherwise() {
+    let t = T::new("lang-setting");
+    std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
+    std::fs::write(t.dir.join("cfg").join("settings.toml"), "language = \"pl\"\n").unwrap();
+    let o = t.run_lang(&["printers"], None, Some("de_DE.UTF-8"));
+    assert!(out(&o).contains("brak zapisanych drukarek"), "{}", out(&o));
+    let o = t.run_lang(&["printers", "--lang", "en"], None, Some("de_DE.UTF-8"));
+    assert!(out(&o).contains("no saved printers"), "{}", out(&o));
+}
+
+#[test]
+fn the_certificate_error_is_in_the_language_and_names_the_command_to_run() {
+    // (the answer is checked in the unit of the command: `yes` always, plus the word of the language)
+    let t = T::new("lang-trust");
+    let f = FakeIpp::start(true);
+    let o = t.run_lang(&["add", "office", &f.uri(), "--no-check", "--lang", "de"], None, None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    // not a terminal: the question is not asked, the error is shown (in German) with the fingerprint to compare
+    let o = t.run_lang(&["status", "-P", "office", "--lang", "de"], None, None);
+    assert_eq!(code(&o), 5, "{}", err(&o));
+    let e = err(&o);
+    assert!(e.contains("noch nicht vertraut") && e.contains("--trust-fingerprint SHA256:"), "{e}");
+    assert!(e.contains("Fingerabdruck") || e.contains("Aussteller"), "{e}");
 }
