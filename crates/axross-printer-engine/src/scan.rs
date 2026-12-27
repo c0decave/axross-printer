@@ -912,10 +912,8 @@ impl<'a> PsScan<'a> {
         if let Some(name) = self.pending_name.take() {
             match &t {
                 Tok::Word(w) if *w == b"bind" => self.pending_name = Some(name),
-                Tok::Word(w) if !PS_CONTROL.iter().any(|c| c.as_bytes() == *w) => {
-                    if self.proc_names.len() < 100_000 {
-                        self.proc_names.insert(name);
-                    }
+                Tok::Word(w) if !PS_CONTROL.iter().any(|c| c.as_bytes() == *w) && self.proc_names.len() < 100_000 => {
+                    self.proc_names.insert(name);
                 }
                 _ => {}
             }

@@ -87,7 +87,7 @@ impl UsbPrinter {
 /// All USB printers this machine can reach. Never blocks for long: the
 /// sysfs reads are local files and nusb's enumeration is a bus listing.
 pub fn list() -> Vec<UsbPrinter> {
-    let mut out = Vec::new();
+    let mut out: Vec<UsbPrinter> = Vec::new();
     #[cfg(target_os = "linux")]
     out.extend(lp::list(std::path::Path::new("/")));
     #[cfg(windows)]

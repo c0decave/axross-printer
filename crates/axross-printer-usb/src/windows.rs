@@ -95,9 +95,9 @@ fn device_id(path: &str) -> Option<DeviceId> {
 pub fn list() -> Vec<UsbPrinter> {
     device_paths()
         .into_iter()
-        .filter_map(|p| {
+        .map(|p| {
             let id = device_id(&p).unwrap_or_else(|| DeviceId { mdl: "USB printer".into(), ..Default::default() });
-            Some(UsbPrinter::from_id(&id, "", Backend::DevicePath(p)))
+            UsbPrinter::from_id(&id, "", Backend::DevicePath(p))
         })
         .collect()
 }

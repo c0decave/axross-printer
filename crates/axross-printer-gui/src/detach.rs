@@ -23,6 +23,10 @@
 //! start printed by the parent, which exits 1. A child still starting
 //! after two seconds goes on; the parent says where its log is and exits 0.
 
+// The background start is Unix-only: on Windows the window stays in front and
+// part of this module is unused.
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 

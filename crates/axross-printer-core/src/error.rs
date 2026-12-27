@@ -158,6 +158,26 @@ impl From<std::io::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            RefusalKind::Control => write!(
+                f,
+                "refused: this file is sent to the printer as it is, and it contains commands that control the printer itself"
+            )?,
+            RefusalKind::DynamicCode => write!(
+                f,
+                "this file makes the printer run PostScript code that cannot be checked in advance: the printer would run arbitrary code from the file"
+            )?,
+        }
+        write!(f, " ({}", self.reasons.join("; "))?;
+        if self.more > 0 {
+            write!(f, "; and {} more", self.more)?;
+        }
+        write!(f, ")")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,25 +198,5 @@ mod tests {
         assert_eq!(Error::Unreachable("x".into()).exit_code(), 3);
         assert_eq!(Error::Rejected { status: "x".into(), message: String::new() }.exit_code(), 4);
         assert_eq!(Error::Conversion("x".into()).exit_code(), 6);
-    }
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.kind {
-            RefusalKind::Control => write!(
-                f,
-                "refused: this file is sent to the printer as it is, and it contains commands that control the printer itself"
-            )?,
-            RefusalKind::DynamicCode => write!(
-                f,
-                "this file makes the printer run PostScript code that cannot be checked in advance: the printer would run arbitrary code from the file"
-            )?,
-        }
-        write!(f, " ({}", self.reasons.join("; "))?;
-        if self.more > 0 {
-            write!(f, "; and {} more", self.more)?;
-        }
-        write!(f, ")")
     }
 }
