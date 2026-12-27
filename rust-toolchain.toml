@@ -1,0 +1,7 @@
+# The Rust that CI and releases use: a known compiler, not whatever "stable" is that
+# day (a new clippy must not fail the build by itself). CI reads the channel from
+# here (.github/workflows/ci.yml). Raised by hand, as a change of its own.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

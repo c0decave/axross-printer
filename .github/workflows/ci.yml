@@ -84,23 +84,55 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      # (pinned: a new clippy must not fail the build by itself)
-      - name: Rust (rustup, 1.99.1, with clippy and rustfmt)
+      # (the version rust-toolchain.toml pins: a new clippy must not fail the build by itself)
+      - name: Rust (rustup; the version rust-toolchain.toml pins, with clippy and rustfmt)
         shell: bash
-        run: rustup toolchain install 1.99.1 --profile minimal --component clippy,rustfmt && rustup default 1.99.1
+        run: |
+          CH=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$CH" --profile minimal --component clippy,rustfmt
+          rustup default "$CH"
+          rustc --version
+          cargo clippy --version
       - name: Linux libraries of the GUI (X11 and Wayland)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libgl1-mesa-dev
       - run: cargo fmt --all --check
+      # (each finding an annotation of its own, readable without the job's log:
+      # lints in Windows- or macOS-only code show up on those runners only;
+      # scripts/ci/annotate.py, at most 30 per step)
+      - name: The annotation script itself
+        shell: bash
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" -I scripts/ci/test_annotate.py
       - name: clippy
         shell: bash
-        run: cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings | python3 -I scripts/kit/clippy_annotate.py
-      - run: cargo test --workspace --locked --no-fail-fast
+        run: |
+          set -o pipefail
+          mkdir -p target
+          PYTHON=$(command -v python3 || command -v python)
+          cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings 2>&1 | tee target/clippy.log \
+            || { "$PYTHON" -I scripts/ci/annotate.py clippy target/clippy.log; exit 1; }
+      # (every test binary run, also past a failing one; each failure an
+      # annotation of its own, with the first lines of its panic)
+      - name: Tests
+        shell: bash
+        run: |
+          set -o pipefail
+          PYTHON=$(command -v python3 || command -v python)
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee target/test-output.log \
+            || { "$PYTHON" -I scripts/ci/annotate.py tests target/test-output.log; exit 1; }
       - name: README screenshots (software-rendered) are current; fresh ones as an artifact
         if: runner.os == 'Linux'
+        shell: bash
         run: |
-          AXP_SCREENSHOTS="$RUNNER_TEMP/screenshots" cargo test --locked -p axross-printer-gui screenshots -- --ignored
-          AXP_SCREENSHOTS_CHECK=docs/screenshots cargo test --locked -p axross-printer-gui screenshots -- --ignored
+          set -o pipefail
+          PYTHON=$(command -v python3 || command -v python)
+          {
+            AXP_SCREENSHOTS="$RUNNER_TEMP/screenshots" cargo test --locked -p axross-printer-gui screenshots -- --ignored &&
+            AXP_SCREENSHOTS_CHECK=docs/screenshots cargo test --locked -p axross-printer-gui screenshots -- --ignored
+          } 2>&1 | tee target/screenshots.log \
+            || { "$PYTHON" -I scripts/ci/annotate.py tests target/screenshots.log; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && runner.os == 'Linux'
         with:
@@ -129,10 +161,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust (rustup, 1.99.1)
-        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+      - name: Rust (rustup; the version rust-toolchain.toml pins)
+        run: |
+          CH=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$CH" --profile minimal
+          rustup default "$CH"
       - name: ippeveprinter and ipptool (CUPS, from the distribution)
         run: sudo apt-get update && sudo apt-get install -y cups-ipp-utils
       - run: cargo build --release --locked -p axross-printer-cli
+      # (its failure: the logs of ippeveprinter and of our client as annotations)
       - name: Print to ippeveprinter and read what it received
-        run: scripts/ci/ippeve.sh target/release/axross-printer
+        run: sh scripts/ci/ippeve.sh target/release/axross-printer
