@@ -10,7 +10,11 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 |---|---|---|
 | ![Print](docs/screenshots/print-dark.png) | ![Add](docs/screenshots/add-dark.png) | ![Trust](docs/screenshots/trust-dark.png) |
 
-(Dark is the default; there is a light mode too: [main](docs/screenshots/main-light.png), [print](docs/screenshots/print-light.png). CI renders these without a GPU and checks the committed ones are current.)
+| File browser with search and preview | Printing several files: the queue |
+|---|---|
+| ![Files](docs/screenshots/files-dark.png) | ![Queue](docs/screenshots/batch-dark.png) |
+
+(Dark is the default; there is a light mode too: [main](docs/screenshots/main-light.png), [print](docs/screenshots/print-light.png), [files](docs/screenshots/files-light.png), [queue](docs/screenshots/batch-light.png). CI renders these without a GPU and checks the committed ones are current.)
 
 ## Why
 
@@ -24,7 +28,8 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 8. **Careful by construction**: PJL is a typed builder (no file system or settings commands); ready-made PS/PCL files (and PDFs sent as they are) are scanned, and the scan is a heuristic guard, not a sandbox: named printer-control operations (PJL file system, `setsystemparams`, the printer's disk) and PostScript that builds code while it runs are a **warning** with the reasons, and the file is sent: nothing is blocked by default. The warning can be switched off in the settings (then nothing is scanned), and an opt-in strict mode (`--strict-scan`, a setting) restores the refusals ([docs/SCANNER.md](docs/SCANNER.md)).
 9. **Never freezes**: every socket, USB handle and render runs on a worker with a time budget and a cancel; tested against printers that accept and then stall.
 10. **Send it as it is when you want**: `--as-is` (or the box, or a setting) sends the file's bytes unchanged, no rendering, no conversion, no wrapper; options that need rendering are ignored with a warning.
-11. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
+11. **A file browser made for printing**: places, bookmarks, search in subfolders (never blocks, can be stopped), copy/move/rename/delete, a preview of the first page; drop files on a printer, or select many and print them as a batch: one job per file in a queue where one failure never stops the others.
+12. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
 
 ### Sending a ready-made `.ps`, `.pcl` or `.prn` file
 
@@ -45,6 +50,7 @@ axross-printer print report.pdf -P office -n 2 --duplex long --pages 1-3
 axross-printer print photo.jpg -P office --media letter --scale fill
 axross-printer print job.ps -P labels --as-is                 # the file's bytes, nothing rendered or converted
 axross-printer print report.pdf -P labels --dry-run           # what would be sent, nothing sent
+axross-printer print a.pdf b.ps c.png -P office               # in order, a result per file, exit 0 = all went, 1 = one failed
 axross-printer jobs -P office                 # the printer's queue;  cancel -P office 12
 axross-printer gui                            # the window (from a terminal it goes to the background; -F keeps it)
 ```
