@@ -25,6 +25,7 @@ const CONN: &[(&str, char, bool)] = &[
     ("debug", ' ', false),
     ("printer", 'P', true),
     ("allow-printer-control", ' ', false),
+    ("allow-dynamic-ps", ' ', false),
 ];
 
 macro_rules! spec {
@@ -68,6 +69,7 @@ fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
     }
     ctx.insecure_tls = p.flag("insecure-tls");
     ctx.allow_printer_control = p.flag("allow-printer-control");
+    ctx.allow_dynamic_ps = p.flag("allow-dynamic-ps");
     if let Some(c) = p.get("community") {
         ctx.snmp_community = c.to_string();
     }

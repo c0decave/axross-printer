@@ -57,6 +57,14 @@ pub enum Retry {
     Identify(String),
 }
 
+/// The scanner found PostScript that runs code it cannot check: the user
+/// decides for this one job.
+pub struct DynamicDialog {
+    pub req: PrintReq,
+    pub reasons: Vec<String>,
+    pub more: usize,
+}
+
 pub struct TrustDialog {
     pub cert: CertInfo,
     /// For a changed certificate: the pinned fingerprint.
@@ -131,6 +139,8 @@ pub struct App {
     pub print: Option<PrintDialog>,
     pub add: Option<AddDialog>,
     pub trust: Option<TrustDialog>,
+    /// "This file runs code that cannot be checked": waiting for the answer.
+    pub dynamic: Option<DynamicDialog>,
     /// The About window is open.
     pub about: bool,
     /// Certificate questions that arrived while one was open: asked in turn,
@@ -167,6 +177,7 @@ impl App {
             print: None,
             add: None,
             trust: None,
+            dynamic: None,
             about: false,
             trust_queue: std::collections::VecDeque::new(),
             toast: None,
@@ -521,6 +532,11 @@ impl App {
                         }
                         self.refresh(&printer);
                     }
+                    Err(Error::Refused(r)) => {
+                        if mine {
+                            self.refused(job, &printer, r);
+                        }
+                    }
                     Err(e) => {
                         if mine {
                             if let Some(p) = self.print.as_mut() {
@@ -535,6 +551,7 @@ impl App {
                                 printer: printer.clone(),
                                 path: p.path.clone(),
                                 opts: p.opts.clone(),
+                                allow_dynamic_ps: false,
                             }) {
                                 if matches!(e, Error::Trust(_))
                                     && let Some(p) = self.print.as_mut()
@@ -706,7 +723,59 @@ impl App {
             p.progress.clear();
             p.fraction = Some(0.0);
         }
-        self.send(Req::Print { req: PrintReq { job, printer, path, opts }, trust: Trust::default() });
+        self.send(Req::Print { req: PrintReq { job, printer, path, opts, allow_dynamic_ps: false }, trust: Trust::default() });
+    }
+
+    /// The passthrough scanner stopped the file. Code that cannot be checked
+    /// is the user's decision (a dialog with the reasons); named printer
+    /// control is never sent from the GUI.
+    pub(crate) fn refused(&mut self, job: u64, printer: &str, r: axross_printer_core::error::Refusal) {
+        use axross_printer_core::error::RefusalKind;
+        let Some(p) = self.print.as_mut() else { return };
+        p.job = None;
+        p.fraction = None;
+        let shown = r.reasons.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
+        match r.kind {
+            RefusalKind::Control => {
+                p.error = Some(format!(
+                    "Not sent: this file contains commands that control the printer itself ({shown}). The app never sends these. \
+Print a PDF or an image instead (the app converts those itself). If you wrote the file and trust it, the command line can send it (axross-printer print --allow-printer-control)."
+                ));
+            }
+            RefusalKind::DynamicCode => {
+                p.error = None;
+                let req = PrintReq {
+                    job,
+                    printer: printer.to_string(),
+                    path: p.path.clone(),
+                    opts: p.opts.clone(),
+                    allow_dynamic_ps: true,
+                };
+                self.dynamic = Some(DynamicDialog { req, reasons: r.reasons, more: r.more });
+            }
+        }
+    }
+
+    /// The answer of the "code that cannot be checked" dialog.
+    pub fn dynamic_decided(&mut self, allow: bool) {
+        let Some(d) = self.dynamic.take() else { return };
+        if !allow {
+            if let Some(p) = self.print.as_mut() {
+                p.error = Some("Not sent: you chose not to let the printer run the code of this file.".into());
+            }
+            return;
+        }
+        let job = self.id();
+        let mut req = d.req;
+        req.job = job;
+        if let Some(p) = self.print.as_mut() {
+            p.job = Some(job);
+            p.error = None;
+            p.done = None;
+            p.progress.clear();
+            p.fraction = Some(0.0);
+        }
+        self.send(Req::Print { req, trust: Trust::default() });
     }
 
     pub fn open_add(&mut self, address: Option<String>) {

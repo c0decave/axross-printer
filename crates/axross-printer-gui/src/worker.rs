@@ -31,6 +31,9 @@ pub struct PrintReq {
     pub printer: String,
     pub path: String,
     pub opts: JobOptions,
+    /// The user agreed, in the dialog, that the printer runs PostScript from
+    /// this one file that the scanner could not check.
+    pub allow_dynamic_ps: bool,
 }
 
 pub enum Req {
@@ -229,6 +232,7 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
             let token = axross_printer_core::CancelToken::new();
             cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(req.job, token.clone());
             let mut ctx = ctx_for(store, &trust, Some(token));
+            ctx.allow_dynamic_ps = req.allow_dynamic_ps;
             ctx.job_budget = Duration::from_secs(900);
             let job = req.job;
             let result = resolve(store, &req.printer).and_then(|s| {

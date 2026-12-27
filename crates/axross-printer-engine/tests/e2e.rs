@@ -2,7 +2,7 @@
 //! transport, trust, refusals, and the time bound against hostile printers.
 
 use axross_printer_core::caps::JobState;
-use axross_printer_core::error::TrustError;
+use axross_printer_core::error::{RefusalKind, TrustError};
 use axross_printer_core::store::{SavedPrinter, Store};
 use axross_printer_core::{Error, JobOptions, Language, PageRanges};
 use axross_printer_engine::{
@@ -233,10 +233,17 @@ fn printer_control_in_a_passthrough_file_is_refused() {
     let evil = e.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
     let err = print_file(&spec, &evil, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
     assert!(
-        matches!(err, Error::Conversion(ref m) if m.contains("refused") && m.contains("--allow-printer-control")),
+        matches!(err, Error::Refused(ref r) if r.kind == RefusalKind::Control && r.reasons.iter().any(|x| x.contains("setsystemparams"))),
         "{err:?}"
     );
     assert_eq!(err.exit_code(), 6);
+    // agreeing to dynamic code does not lift a named device operation
+    let mut dynctx = e.ctx.clone();
+    dynctx.allow_dynamic_ps = true;
+    assert!(matches!(
+        print_file(&spec, &evil, &JobOptions::default(), &dynctx, false, &mut no_events),
+        Err(Error::Refused(_))
+    ));
     assert!(f.jobs().is_empty());
     let pjl = e.file("evil.prn", b"\x1b%-12345X@PJL FSDELETE NAME=\"0:/x\"\r\n%!PS\n");
     assert!(print_file(&spec, &pjl, &JobOptions::default(), &e.ctx, false, &mut no_events).is_err());
@@ -510,7 +517,7 @@ fn a_pdf_with_printer_control_is_refused_in_passthrough_too() {
     evil.extend_from_slice(b"\n\x1b%-12345X@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n");
     let path = e.file("evil.pdf", &evil);
     let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
-    assert!(matches!(&err, Error::Conversion(m) if m.contains("refused") && m.contains("heuristic")), "{err:?}");
+    assert!(matches!(&err, Error::Refused(r) if r.kind == RefusalKind::Control), "{err:?}");
     assert!(f.jobs().is_empty());
     // the explicit override sends it
     let mut ctx = e.ctx.clone();
@@ -520,6 +527,36 @@ fn a_pdf_with_printer_control_is_refused_in_passthrough_too() {
     // a normal PDF is not slowed down or refused
     let ok = e.file("ok.pdf", &sample_pdf(2));
     print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+}
+
+#[test]
+fn dynamic_postscript_is_a_warning_with_a_per_job_override() {
+    let e = env("dynamic");
+    let f = Fake9100::start();
+    e.save("ps", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "ps").unwrap();
+    let dynamic = e.file(
+        "walk.ps",
+        b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n",
+    );
+    let err = print_file(&spec, &dynamic, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    assert!(matches!(&err, Error::Refused(r) if r.kind == RefusalKind::DynamicCode), "{err:?}");
+    assert!(err.to_string().contains("arbitrary"), "{err}");
+    assert!(f.jobs().is_empty());
+    let mut ctx = e.ctx.clone();
+    ctx.allow_dynamic_ps = true;
+    let mut warned = false;
+    print_file(&spec, &dynamic, &JobOptions::default(), &ctx, false, &mut |ev| {
+        if matches!(ev, axross_printer_engine::run::Event::Info(ref m) if m.starts_with("warning:")) {
+            warned = true;
+        }
+    })
+    .unwrap();
+    assert!(warned, "the override still warns");
+    assert_eq!(f.wait_jobs(1).len(), 1);
 }
 
 #[test]
@@ -543,7 +580,7 @@ fn the_review_bypasses_are_refused_end_to_end() {
     ] {
         let path = e.file(name, &data);
         let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
-        assert!(matches!(&err, Error::Conversion(m) if m.contains("refused")), "{name}: {err:?}");
+        assert!(matches!(&err, Error::Refused(_)), "{name}: {err:?}");
     }
     assert!(f.jobs().is_empty());
 }

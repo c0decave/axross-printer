@@ -25,6 +25,28 @@ pub enum Error {
     Protocol(String),
     /// Local file or configuration problem.
     Local(String),
+    /// The passthrough scanner stopped a ready-made file (exit 6).
+    Refused(Refusal),
+}
+
+/// Why a file that is sent to the printer as it is was stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub kind: RefusalKind,
+    /// The first findings, each with its byte offset.
+    pub reasons: Vec<String>,
+    /// How many more findings there were.
+    pub more: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalKind {
+    /// Named printer-control operations (PJL file system, system parameters,
+    /// the printer's disk): only the CLI's `--allow-printer-control` lifts it.
+    Control,
+    /// PostScript that can run code the scanner cannot see: the user may
+    /// agree for this one job (CLI `--allow-dynamic-ps`, GUI dialog).
+    DynamicCode,
 }
 
 /// What the TLS pin check found.
@@ -87,6 +109,7 @@ impl Error {
             Error::Cancelled => 130,
             Error::Protocol(_) => 3,
             Error::Local(_) => 1,
+            Error::Refused(_) => 6,
         }
     }
 }
@@ -114,6 +137,7 @@ impl fmt::Display for Error {
             Error::Cancelled => write!(f, "cancelled"),
             Error::Protocol(m) => write!(f, "bad answer from the printer: {m}"),
             Error::Local(m) => write!(f, "{m}"),
+            Error::Refused(r) => write!(f, "{r}"),
         }
     }
 }
@@ -154,5 +178,25 @@ mod tests {
         assert_eq!(Error::Unreachable("x".into()).exit_code(), 3);
         assert_eq!(Error::Rejected { status: "x".into(), message: String::new() }.exit_code(), 4);
         assert_eq!(Error::Conversion("x".into()).exit_code(), 6);
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            RefusalKind::Control => write!(
+                f,
+                "refused: this file is sent to the printer as it is, and it contains commands that control the printer itself"
+            )?,
+            RefusalKind::DynamicCode => write!(
+                f,
+                "this file makes the printer run PostScript code that cannot be checked in advance: the printer would run arbitrary code from the file"
+            )?,
+        }
+        write!(f, " ({}", self.reasons.join("; "))?;
+        if self.more > 0 {
+            write!(f, "; and {} more", self.more)?;
+        }
+        write!(f, ")")
     }
 }

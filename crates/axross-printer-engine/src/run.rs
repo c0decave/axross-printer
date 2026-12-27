@@ -215,7 +215,7 @@ pub fn prepare_bytes(
     let kind = sniff(&bytes);
     // ready-made printer data is looked through first
     if kind.is_printer_language() && !ctx.allow_printer_control {
-        refuse_if_suspicious(&bytes)?;
+        refuse_if_suspicious(&bytes, ctx, ev)?;
     }
     let probe_plan = plan_job(spec, caps, kind, opts)?;
     let b = budget(ctx);
@@ -226,7 +226,7 @@ pub fn prepare_bytes(
     // anything else that goes out as it is (a PDF to a PDF printer) is looked
     // through too: UEL and PJL inside a PDF are parsed by some printers
     if probe_plan.mode == Mode::Passthrough && !ctx.allow_printer_control {
-        refuse_if_suspicious(&bytes)?;
+        refuse_if_suspicious(&bytes, ctx, ev)?;
     }
     ev(Event::Info("reading the document".into()));
     // the document keeps the one copy of the input; the payload shares it
@@ -252,17 +252,31 @@ pub fn prepare_bytes(
     Ok(Prepared { plan, payload, pages, name: name.to_string() })
 }
 
-/// The passthrough guard (docs/SCANNER.md): refuse a file with printer-control
-/// content or constructs that can hide it, unless the user allowed it.
-fn refuse_if_suspicious(bytes: &[u8]) -> Result<()> {
+/// The passthrough guard (docs/SCANNER.md). Named printer-control operations
+/// are refused unless `allow_printer_control`. PostScript that can run code the
+/// scanner cannot see is refused unless the user agreed for this job
+/// (`allow_dynamic_ps`), and then a warning goes out as an event.
+fn refuse_if_suspicious(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<()> {
+    use axross_printer_core::error::{Refusal, RefusalKind};
     let f = scan::scan(bytes);
-    if let Some(first) = f.first() {
-        return Err(Error::Conversion(format!(
-            "refused: this file is sent to the printer as it is, and it contains something that could control the printer itself or hide a program ({} at byte {}{}). \
-This check is a heuristic, not a guarantee (docs/SCANNER.md). If you wrote or fully trust the file, send it with --allow-printer-control; otherwise print a PDF or an image, which axross-printer converts itself.",
-            first.what,
-            first.offset,
-            if f.len() > 1 { format!(", and {} more", f.len() - 1) } else { String::new() }
+    let describe = |v: &[&scan::Finding]| -> (Vec<String>, usize) {
+        (v.iter().take(5).map(|x| format!("{} at byte {}", x.what, x.offset)).collect(), v.len().saturating_sub(5))
+    };
+    let hard: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Hard).collect();
+    let dynamic: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Dynamic).collect();
+    if !hard.is_empty() {
+        let (reasons, more) = describe(&hard);
+        return Err(Error::Refused(Refusal { kind: RefusalKind::Control, reasons, more }));
+    }
+    if !dynamic.is_empty() {
+        let (reasons, more) = describe(&dynamic);
+        if !ctx.allow_dynamic_ps {
+            return Err(Error::Refused(Refusal { kind: RefusalKind::DynamicCode, reasons, more }));
+        }
+        ev(Event::Info(format!(
+            "warning: the printer will run PostScript from this file that was not checked ({}{})",
+            reasons.join("; "),
+            if more > 0 { format!("; and {more} more") } else { String::new() }
         )));
     }
     Ok(())

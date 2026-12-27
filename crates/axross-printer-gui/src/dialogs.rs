@@ -71,6 +71,9 @@ impl App {
         if self.add.is_some() {
             self.add_dialog(ctx);
         }
+        if self.dynamic.is_some() {
+            self.dynamic_dialog(ctx);
+        }
         if self.trust.is_some() {
             self.trust_dialog(ctx);
         }
@@ -742,6 +745,55 @@ impl App {
         }
         if save {
             self.save_added();
+        }
+    }
+
+    // ------------------------------------------------------------ dynamic code
+
+    /// The scanner could not check what this PostScript does: the printer
+    /// would run arbitrary code from the file. The safe button is the default.
+    fn dynamic_dialog(&mut self, ctx: &egui::Context) {
+        let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let (mut allow, mut cancel) = (false, false);
+        let Some(d) = self.dynamic.as_ref() else { return };
+        egui::Modal::new(egui::Id::unique("dynamic")).show(ctx, |ui| {
+            ui.set_width(560.0);
+            ui.label(RichText::new("The printer would run code that cannot be checked").heading().color(p.bad));
+            ui.label(
+                RichText::new(
+                    "This PostScript file builds or looks up code while it runs. The printer will run arbitrary PostScript from this file, and no check in advance can say what it does. Many printer drivers write files like this, so it is not proof of an attack. Send it only if you made the file or trust where it came from. Printing a PDF or an image never has this problem.",
+                )
+                .color(p.ink),
+            );
+            ui.add_space(8.0);
+            ui.label(RichText::new("Why this file is flagged").strong().color(p.ink));
+            for r in &d.reasons {
+                ui.label(RichText::new(format!("•  {r}")).color(p.ink2));
+            }
+            if d.more > 0 {
+                ui.label(RichText::new(format!("and {} more", d.more)).color(p.muted));
+            }
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "Operations that change the printer itself (its disk, passwords, system parameters) are never sent, whatever you choose here.",
+                )
+                .color(p.muted),
+            );
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new("Do not send").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                    cancel = true;
+                }
+                if ui.add(egui::Button::new(RichText::new("Send anyway (this file only)").color(p.bad))).clicked() {
+                    allow = true;
+                }
+            });
+        });
+        if allow {
+            self.dynamic_decided(true);
+        } else if cancel {
+            self.dynamic_decided(false);
         }
     }
 

@@ -167,6 +167,17 @@ fn refusing_printer_control_and_missing_files() {
     let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
     assert_eq!(code(&o), 6);
     assert!(err(&o).contains("--allow-printer-control"));
+    // dynamic PostScript: a warning with its own per-job switch
+    let dynps = t.file("dyn.ps", b"%!PS\nsystemdict { pop pop } forall\nshowpage\n");
+    let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap()]);
+    assert_eq!(code(&o), 6);
+    assert!(err(&o).contains("--allow-dynamic-ps") && err(&o).contains("arbitrary"), "{}", err(&o));
+    let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--allow-dynamic-ps"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("warning"), "{}", err(&o));
+    // a named device operation is not lifted by it
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-dynamic-ps"]);
+    assert_eq!(code(&o), 6);
     let o = t.run(&[
         "print",
         &evil,

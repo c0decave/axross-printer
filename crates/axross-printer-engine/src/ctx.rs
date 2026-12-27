@@ -23,6 +23,10 @@ pub struct Ctx {
     pub auth: Option<(String, String)>,
     /// `--allow-printer-control`: passthrough files may carry PJL/PS control.
     pub allow_printer_control: bool,
+    /// `--allow-dynamic-ps` (or the GUI's confirmation): this job may carry
+    /// PostScript that runs code the scanner cannot check. Named device
+    /// operations stay refused.
+    pub allow_dynamic_ps: bool,
     pub snmp_community: String,
     /// Most bytes of encoded output one job may produce (rendered jobs).
     pub max_output: u64,
@@ -51,6 +55,7 @@ impl Ctx {
             insecure_tls: false,
             auth: None,
             allow_printer_control: false,
+            allow_dynamic_ps: false,
             snmp_community: "public".into(),
             max_output: 1 << 30,
             max_pages: 2000,

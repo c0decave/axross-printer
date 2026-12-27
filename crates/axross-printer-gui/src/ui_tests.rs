@@ -342,7 +342,7 @@ fn cert(host: &str, fp: &str) -> Box<axross_printer_core::error::CertInfo> {
 }
 
 fn print_req(job: u64) -> crate::worker::PrintReq {
-    crate::worker::PrintReq { job, printer: "b".into(), path: "x.pdf".into(), opts: Default::default() }
+    crate::worker::PrintReq { job, printer: "b".into(), path: "x.pdf".into(), opts: Default::default(), allow_dynamic_ps: false }
 }
 
 #[test]
@@ -433,4 +433,72 @@ fn the_about_box_carries_the_font_notices_and_matches_the_licence_file() {
     assert!(h.state().about);
     h.get_by_label("Ubuntu-Light: Copyright 2010, 2011 Canonical Ltd., Ubuntu Font Licence 1.0");
     h.get_by_label("Noto Emoji: Copyright 2013 Google Inc., SIL Open Font License 1.1");
+}
+
+fn refusal(kind: axross_printer_core::error::RefusalKind) -> axross_printer_core::error::Refusal {
+    axross_printer_core::error::Refusal {
+        kind,
+        reasons: vec!["PostScript forall over a dictionary at byte 12".into(), "PostScript stopped on a computed object at byte 80".into()],
+        more: 2,
+    }
+}
+
+#[test]
+fn dynamic_postscript_opens_a_confirmation_with_the_reasons_and_the_safe_default() {
+    use axross_printer_core::error::RefusalKind;
+    let rig = Rig::new("dynamic-dialog");
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.ps".into()));
+    app.print.as_mut().unwrap().job = Some(3);
+    app.refused(3, "b", refusal(RefusalKind::DynamicCode));
+    assert!(app.dynamic.is_some());
+    assert_eq!(app.print.as_ref().unwrap().job, None, "no spinner behind the question");
+    assert!(app.print.as_ref().unwrap().error.is_none(), "the dialog speaks, not a red line");
+    let req = &app.dynamic.as_ref().unwrap().req;
+    assert!(req.allow_dynamic_ps, "the retry carries the agreement, nothing else does");
+    // the dialog itself, without the print dialog behind it (its widgets are
+    // checked for accessible names by the harness)
+    let mut app = rig.app(&ctx);
+    app.dynamic = Some(crate::app::DynamicDialog {
+        req: crate::worker::PrintReq { job: 3, printer: "b".into(), path: "x.ps".into(), opts: Default::default(), allow_dynamic_ps: true },
+        reasons: refusal(RefusalKind::DynamicCode).reasons,
+        more: 2,
+    });
+    let mut h = harness(app);
+    h.step();
+    h.step();
+    h.get_by_label("The printer would run code that cannot be checked");
+    h.get_by_label("•  PostScript forall over a dictionary at byte 12");
+    h.get_by_label("and 2 more");
+    h.get_by_label("Send anyway (this file only)");
+    // the default button declines
+    h.get_by_label("Do not send").click();
+    h.step();
+    h.step();
+    assert!(h.state().dynamic.is_none());
+}
+
+#[test]
+fn agreeing_sends_the_job_again_with_the_override_and_control_is_never_offered() {
+    use axross_printer_core::error::RefusalKind;
+    let rig = Rig::new("dynamic-agree");
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.ps".into()));
+    app.refused(3, "b", refusal(RefusalKind::DynamicCode));
+    app.dynamic_decided(true);
+    let p = app.print.as_ref().unwrap();
+    assert!(p.job.is_some() && p.fraction == Some(0.0), "the job runs again");
+    assert!(app.dynamic.is_none());
+    // a named device operation: a message in the GUI's own words, no dialog
+    let mut app = rig.app(&ctx);
+    app.selected = Some("b".into());
+    app.open_print(Some("x.ps".into()));
+    app.refused(4, "b", refusal(RefusalKind::Control));
+    assert!(app.dynamic.is_none());
+    let e = app.print.as_ref().unwrap().error.clone().unwrap();
+    assert!(e.contains("never sends") && e.contains("command line") && !e.contains("--allow-dynamic-ps"), "{e}");
 }

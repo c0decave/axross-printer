@@ -38,6 +38,7 @@ PRINT OPTIONS
   --save FILE       write the converted data to FILE instead of sending it
   --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg
   --wait            wait until an IPP job is finished
+  --allow-dynamic-ps        send this PostScript although it runs code that cannot be checked (named device operations stay refused)
   --allow-printer-control   let ready-made PS/PCL files carry PJL/PostScript control (off by default)
 
 CONNECTION OPTIONS

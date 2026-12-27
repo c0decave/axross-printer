@@ -6,6 +6,10 @@ use axross_printer_core::error::TrustError;
 
 pub fn error(e: &Error) {
     match e {
+        Error::Refused(r) => {
+            eprintln!("axross-printer: {e}");
+            eprintln!("{}", refusal_hint(r.kind));
+        }
         Error::Trust(TrustError::Unknown(c)) => {
             eprintln!("axross-printer: the certificate of {} is not trusted yet", c.host);
             print_cert(c);
@@ -127,3 +131,19 @@ pub fn print_caps(c: &Capabilities) {
 pub fn job_line(j: &JobInfo) -> String {
     format!("{:>6}  {:<10} {:<12} {}", j.id, j.state.name(), axross_printer_core::text::sanitize(&j.user, 12), j.name)
 }
+
+/// What the user can do next, in the words of the command line (the GUI has
+/// its own text).
+pub fn refusal_hint(kind: axross_printer_core::error::RefusalKind) -> &'static str {
+    use axross_printer_core::error::RefusalKind;
+    match kind {
+        RefusalKind::DynamicCode => {
+            "This is a warning, not a verdict: many drivers write PostScript like this. If you trust the file, send it for this one job with --allow-dynamic-ps. \
+Otherwise print a PDF or an image: axross-printer converts those itself and the printer never runs the author's program (docs/SCANNER.md)."
+        }
+        RefusalKind::Control => {
+            "The scanner is a heuristic, not a guarantee (docs/SCANNER.md). If you wrote or fully trust the file, send it with --allow-printer-control; otherwise print a PDF or an image, which axross-printer converts itself."
+        }
+    }
+}
+
