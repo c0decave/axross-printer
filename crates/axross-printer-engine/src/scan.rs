@@ -3,28 +3,34 @@
 //! through first.
 //!
 //! This is a HEURISTIC GUARD, not a sandbox. PostScript is Turing-complete,
-//! so no scanner can prove a program harmless; a blocklist can never be
-//! complete. The scanner therefore works the other way round:
+//! so no scanner can prove a program harmless, and a blocklist of operators
+//! can never be complete (a program can reach any operator through
+//! `systemdict`, patch a procedure at run time, or compute a name). The
+//! scanner is therefore honest about what it does. Every finding has a CLASS:
 //!
-//! * PJL is checked against an ALLOW-LIST (job framing and a few harmless
-//!   `SET` variables); everything else is refused.
-//! * PostScript is tokenised and every construct that can hide code, reach
-//!   the printer's disk or change its system parameters makes the file
-//!   "suspicious": `cvx`/`cvn`/`token`/`run`/`eexec`, `exec` on data,
-//!   `currentfile` used other than as the source of an ASCII85/ASCIIHex
-//!   filter, writes to `statusdict`/`serverdict`/`systemdict`, device names
-//!   (`%Disk`, `%Flash`, `%Rom`...), password and system-parameter operators,
-//!   and binary data the tokeniser cannot follow.
-//! * The WHOLE file is walked; every `UEL` (`ESC%-12345X`) starts a new
-//!   segment whose language is the one `@PJL ENTER LANGUAGE=` names, or else
-//!   the one the data looks like. A `%!PS` line anywhere in a non-PDF,
-//!   non-PCL-XL segment is scanned as PostScript.
-//! * PCL 5 escape sequences that change permanent printer state (delete or
-//!   make permanent fonts and macros, the configuration command) are found.
+//! * [`Class::Hard`]: a NAMED dangerous device operation (PJL outside the
+//!   allow-list, `setsystemparams`, `startjob`, file operations on the
+//!   printer's disk, PCL permanent-state escapes). Refused unless the user
+//!   passes `--allow-printer-control`. It stays refused when `--allow-dynamic-ps`
+//!   is given.
+//! * [`Class::Dynamic`]: the file contains PostScript that can run code the
+//!   scanner cannot see (computed operators, `cvx exec`, dictionary walks,
+//!   patched procedures, `stopped` on a computed object, binary tokens, an
+//!   unknown page language). It is not a verdict that the file is hostile
+//!   (many drivers do it); the user is told the printer will run arbitrary
+//!   PostScript and must agree for this one job (`--allow-dynamic-ps`, or the
+//!   GUI's confirmation dialog).
 //!
-//! A suspicious file is refused unless the user passes
-//! `--allow-printer-control`. False positives are expected for PostScript that
-//! embeds Type 1 fonts (`eexec`) or binary image data; see docs/SCANNER.md.
+//! A DSC-conforming document (`%!PS-Adobe-`) may use a short allow-list of
+//! well-known driver idioms (`{version cvx exec} stopped`, `quit` inside an
+//! error procedure, an `eexec` Type 1 font inside a font resource, ...).
+//! Everything else that hides code is "dynamic".
+//!
+//! The WHOLE file is walked; every `UEL` (`ESC%-12345X`) starts a new
+//! segment. The language of a segment is the FIRST `@PJL ENTER LANGUAGE=` of
+//! its header (a printer takes the first one), or else the one the data looks
+//! like. PostScript clones (KPDL3, BR-SCRIPT3, ...) are scanned as PostScript;
+//! a language the scanner does not know gets the strictest scan.
 
 /// PJL variables a job may `SET` (job scope). Everything else is refused.
 const SET_ALLOWED: &[&str] = &[
@@ -50,6 +56,15 @@ const SET_ALLOWED: &[&str] = &[
     "JOBATTR",
     "PLEX",
     "PAGEPROTECT",
+    // sent by common HP, Xerox and Ricoh drivers (job scope)
+    "USERNAME",
+    "STRINGCODESET",
+    "HOLD",
+    "HOLDKEY",
+    "COLORMODE",
+    "SORT",
+    "STAPLE",
+    "PUNCH",
 ];
 
 /// `@PJL SET LPARM:<language> <name>=` names a job may set.
@@ -60,7 +75,8 @@ const LPARM_ALLOWED: &[&str] =
 const PJL_ALLOWED: &[&str] = &["JOB", "EOJ", "ENTER", "COMMENT", "INFO", "INQUIRE", "ECHO", "USTATUS", "USTATUSOFF"];
 
 /// PostScript names that are refused wherever they stand (as an operator, as a
-/// literal name, or as a bare word in any text the tokeniser cannot follow).
+/// literal name, or as a bare word in any text the tokeniser cannot follow):
+/// the device operations that need a NAME to be reached in plain text.
 const PS_HARD: &[&str] = &[
     "setsystemparams",
     "setdevparams",
@@ -78,24 +94,54 @@ const PS_HARD: &[&str] = &[
     "setdostartpage",
     "setidlefonts",
     "setrealtime",
-    "runlibfile",
-    "cvx",
-    "cvn",
-    "eexec",
     "serverdict",
 ];
 
-/// Names that are only suspicious as tokens of the program (the words are far
-/// too common in printed text to look for them in strings and comments).
-const PS_SOFT: &[&str] = &["token", "run", "exec", "quit"];
+/// Names (as `/name` or as an executable word) that fetch or run code the
+/// scanner cannot see.
+const PS_DYNAMIC_NAMES: &[&str] =
+    &["token", "run", "exec", "quit", "cvx", "cvn", "runlibfile", "dictstack", "execuserobject", "internaldict", "stopped"];
+
+/// Keys of `statusdict` that ordinary Level 1 drivers set.
+const STATUSDICT_KEYS: &[&str] = &[
+    "manualfeed",
+    "manualfeedtimeout",
+    "jobtimeout",
+    "waittimeout",
+    "jobname",
+    "lettertray",
+    "legaltray",
+    "a4tray",
+    "a3tray",
+    "b5tray",
+    "11x17tray",
+];
+
+/// Words after `}` that are not the name under which a procedure is stored.
+const PS_CONTROL: &[&str] = &["exec", "if", "ifelse", "stopped", "forall", "repeat", "loop", "for", "cshow", "kshow"];
+
+/// Dictionaries from which any operator can be fetched.
+fn is_dict_source(n: &[u8]) -> bool {
+    matches!(n, b"systemdict" | b"statusdict" | b"serverdict" | b"currentdict")
+}
 
 /// Devices of a printer's storage: a string `(%Disk0%...)` names one.
 const PS_DEVICES: &[&str] = &["disk", "flash", "rom", "hdd", "hd", "os", "nvram", "ram", "card", "usb", "sd", "boot"];
+
+/// How serious a finding is (see the module documentation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// A named dangerous operation: refused unless `--allow-printer-control`.
+    Hard,
+    /// Code the scanner cannot follow: needs the user's per-job agreement.
+    Dynamic,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub offset: usize,
     pub what: String,
+    pub class: Class,
 }
 
 const UEL: &[u8] = b"\x1b%-12345X";
@@ -107,8 +153,14 @@ struct Out {
 
 impl Out {
     fn add(&mut self, offset: usize, what: impl Into<String>) {
+        self.push(offset, what.into(), Class::Hard);
+    }
+    fn dynamic(&mut self, offset: usize, what: impl Into<String>) {
+        self.push(offset, what.into(), Class::Dynamic);
+    }
+    fn push(&mut self, offset: usize, what: String, class: Class) {
         if self.v.len() <= MAX_FINDINGS {
-            self.v.push(Finding { offset, what: what.into() });
+            self.v.push(Finding { offset, what, class });
         }
     }
     fn full(&self) -> bool {
@@ -181,7 +233,8 @@ fn at_line_start(data: &[u8], p: usize) -> bool {
     while j > 0 && matches!(data[j - 1], b' ' | b'\t') {
         j -= 1;
     }
-    j == 0 || matches!(data[j - 1], b'\n' | b'\r') || data[..j].ends_with(UEL)
+    // any control byte (line break, form feed, NUL, ESC...) may end a line
+    j == 0 || data[j - 1] < 0x20 || data[..j].ends_with(UEL)
 }
 
 /// Why this PJL statement (the text after `@PJL`) is not on the allow-list.
@@ -263,14 +316,56 @@ enum Lang {
     Pcl,
     Xl,
     Pdf,
+    /// Data that looks like nothing in particular (or a known raster
+    /// language such as PCL3GUI): only a hidden PostScript line matters.
     Other,
+    /// A language the scanner does not know: the strictest scan.
+    Unknown,
 }
 
-/// The language of one UEL-delimited segment: the PJL header says, or the
-/// data does.
-fn segment_lang(seg: &[u8]) -> (Lang, usize) {
+/// A language name of `@PJL ENTER LANGUAGE=`.
+fn classify_language(name: &str) -> Lang {
+    let d = name.trim().trim_matches('"').to_ascii_uppercase();
+    let d = d.as_str();
+    if d.starts_with("POSTSCRIPT")
+        || d.starts_with("PS")
+        || d.contains("SCRIPT")
+        || d.starts_with("KPDL")
+        || d.starts_with("ADOBE")
+    {
+        Lang::Ps
+    } else if d.starts_with("PCLXL") {
+        Lang::Xl
+    } else if d.starts_with("PDF") {
+        Lang::Pdf
+    } else if d.starts_with("PCL3GUI")
+        || d.starts_with("HPGL")
+        || d.starts_with("PWG")
+        || d.starts_with("URF")
+        || d.starts_with("ZJ")
+    {
+        Lang::Other
+    } else if d.starts_with("PCL") {
+        Lang::Pcl
+    } else {
+        Lang::Unknown
+    }
+}
+
+struct SegInfo {
+    lang: Lang,
+    /// Offset of the data after the PJL header.
+    skip: usize,
+    /// A LATER `ENTER LANGUAGE` that names PostScript, an unknown language or
+    /// PDF (a printer takes the first, a confused one may take another).
+    extra: Vec<Lang>,
+}
+
+/// The language of one UEL-delimited segment: the PJL header says (the FIRST
+/// `ENTER LANGUAGE` wins, as on a printer), or the data does.
+fn segment_lang(seg: &[u8]) -> SegInfo {
     let mut i = 0;
-    let mut declared: Option<String> = None;
+    let mut declared: Vec<Lang> = Vec::new();
     for _ in 0..500 {
         while seg.get(i).is_some_and(|b| is_ws(*b)) {
             i += 1;
@@ -281,29 +376,18 @@ fn segment_lang(seg: &[u8]) -> (Lang, usize) {
             if let Some(v) = line.trim().strip_prefix("ENTER")
                 && let Some(v) = v.trim().strip_prefix("LANGUAGE")
             {
-                declared = Some(v.trim().trim_start_matches('=').trim().to_string());
+                declared.push(classify_language(v.trim().trim_start_matches('=')));
             }
             i = end;
         } else {
             break;
         }
     }
-    let body = &seg[i..];
-    if let Some(d) = declared {
-        let l = if d.starts_with("POSTSCRIPT") || d == "PS" {
-            Lang::Ps
-        } else if d.starts_with("PCLXL") {
-            Lang::Xl
-        } else if d.starts_with("PDF") {
-            Lang::Pdf
-        } else if d.starts_with("PCL") && !d.starts_with("PCL3GUI") {
-            Lang::Pcl
-        } else {
-            Lang::Other
-        };
-        return (l, i);
+    if let Some(&first) = declared.first() {
+        let extra = declared.iter().copied().filter(|l| *l != first && !matches!(l, Lang::Pcl | Lang::Xl)).collect();
+        return SegInfo { lang: first, skip: i, extra };
     }
-    let t = trim_start(body);
+    let t = trim_start(&seg[i..]);
     let l = if t.starts_with(b"%!") {
         Lang::Ps
     } else if t.starts_with(b") HP-PCL XL") {
@@ -315,7 +399,7 @@ fn segment_lang(seg: &[u8]) -> (Lang, usize) {
     } else {
         Lang::Other
     };
-    (l, i)
+    SegInfo { lang: l, skip: i, extra: Vec::new() }
 }
 
 fn trim_start(b: &[u8]) -> &[u8] {
@@ -324,30 +408,83 @@ fn trim_start(b: &[u8]) -> &[u8] {
 }
 
 fn scan_segment(seg: &[u8], base: usize, out: &mut Out) {
-    let (lang, skip) = segment_lang(seg);
-    let body = &seg[skip..];
-    let b0 = base + skip;
-    match lang {
-        Lang::Ps => scan_ps(body, b0, out),
-        Lang::Pcl => {
-            scan_pcl(body, b0, out);
-            hidden_ps(body, b0, out);
+    let info = segment_lang(seg);
+    let body = &seg[info.skip..];
+    let b0 = base + info.skip;
+    let mut langs = vec![info.lang];
+    langs.extend(info.extra);
+    for lang in langs {
+        match lang {
+            Lang::Ps => scan_ps(body, b0, false, out),
+            Lang::Pcl => {
+                scan_pcl(body, b0, out);
+                hidden_ps(body, b0, false, out);
+            }
+            Lang::Other => hidden_ps(body, b0, false, out),
+            Lang::Pdf => scan_pdf(body, b0, out),
+            Lang::Unknown => {
+                out.dynamic(b0, "a page language the scanner does not know (scanned as PostScript, the strictest way)");
+                scan_ps(body, b0, true, out);
+                scan_pcl(body, b0, out);
+            }
+            // binary or structured languages that need a UEL or PJL to be left
+            Lang::Xl => {}
         }
-        Lang::Other => hidden_ps(body, b0, out),
-        // binary or structured languages that need a UEL or PJL to be left
-        Lang::Xl | Lang::Pdf => {}
+        if out.full() {
+            return;
+        }
     }
 }
 
-/// A line `%!PS...` inside data that is declared as something else: printers
-/// that detect the language by itself switch to PostScript there.
-fn hidden_ps(body: &[u8], base: usize, out: &mut Out) {
+/// A line `%!` that starts a PostScript program (`%!PS`, `%!Adobe`, or a
+/// bare `%!` line), but not a font file header.
+fn ps_marker_at(body: &[u8], p: usize) -> bool {
+    if !(p == 0 || matches!(body[p - 1], b'\n' | b'\r')) {
+        return false;
+    }
+    let rest = &body[p + 2..];
+    if rest.starts_with(b"PS-AdobeFont") || rest.starts_with(b"FontType") {
+        return false;
+    }
+    rest.first().is_none_or(|c| matches!(c, b'\n' | b'\r')) || rest.starts_with(b"PS") || rest.starts_with(b"Adobe")
+}
+
+/// A PostScript line inside data declared as something else: printers that
+/// detect the language by themselves switch to PostScript there.
+fn hidden_ps(body: &[u8], base: usize, strict: bool, out: &mut Out) {
     let mut i = 0;
-    while let Some(p) = find(body, b"%!PS", i) {
-        i = p + 4;
-        if p == 0 || matches!(body[p - 1], b'\n' | b'\r') {
-            out.add(base + p, "a PostScript program inside data of another language");
-            scan_ps(&body[p..], base + p, out);
+    while let Some(p) = find(body, b"%!", i) {
+        i = p + 2;
+        if ps_marker_at(body, p) {
+            out.dynamic(base + p, "a PostScript program inside data of another language");
+            scan_ps(&body[p..], base + p, strict, out);
+            return;
+        }
+    }
+}
+
+/// PDF: only the passthrough of PostScript matters (an XObject of subtype PS,
+/// or a program in the clear). Compressed streams are not looked into.
+fn scan_pdf(body: &[u8], base: usize, out: &mut Out) {
+    let mut i = 0;
+    while let Some(p) = find(body, b"/Subtype", i) {
+        i = p + 8;
+        let mut j = i;
+        while body.get(j).is_some_and(|b| is_ws(*b)) {
+            j += 1;
+        }
+        if body.get(j..j + 3) == Some(b"/PS") && body.get(j + 3).is_none_or(|c| is_ws(*c) || is_delim(*c)) {
+            out.dynamic(base + p, "PDF PostScript XObject (/Subtype /PS): raw PostScript for the printer to run");
+            break;
+        }
+    }
+    let mut i = 0;
+    while let Some(p) = find(body, b"%!", i) {
+        i = p + 2;
+        if ps_marker_at(body, p) {
+            out.dynamic(base + p, "a PostScript program inside a PDF");
+            let end = find(body, b"endstream", p).unwrap_or(body.len());
+            scan_ps(&body[p..end], base + p, true, out);
             return;
         }
     }
@@ -458,6 +595,11 @@ fn is_ps_ws(c: u8) -> bool {
     matches!(c, 0 | b'\t' | b'\n' | 0x0c | b'\r' | b' ' | 0x04)
 }
 
+/// What the tokeniser remembers about the `{` of a procedure that is being
+/// read: whether a dictionary stood before it (`systemdict { ... } forall`)
+/// and the name it will be stored under (`/p { ... } def`).
+type ProcInfo = (bool, Option<Vec<u8>>);
+
 struct PsScan<'a> {
     d: &'a [u8],
     base: usize,
@@ -474,9 +616,29 @@ struct PsScan<'a> {
     fail_hex: usize,
     skipped: Vec<(usize, usize)>,
     dict_watch: Option<(&'a [u8], u8)>,
+    /// a DSC-conforming document, scanned with the idiom allow-list on
+    idioms: bool,
+    /// token counter, and the token number of the last dictionary source
+    ctr: usize,
+    last_dict_src: Option<usize>,
+    depth: usize,
+    stack: Vec<ProcInfo>,
+    overflow: usize,
+    /// of the procedure the last `}` closed
+    closed_dict: bool,
+    pending_name: Option<Vec<u8>>,
+    /// names that were defined as procedures (`/p { ... } def`)
+    proc_names: std::collections::HashSet<Vec<u8>>,
+    get_ok: bool,
+    cvx_ok: bool,
+    in_font: bool,
+    eexec_pending: bool,
+    eexec_count: usize,
+    bin_tok: bool,
 }
 
-fn scan_ps(d: &[u8], base: usize, out: &mut Out) {
+fn scan_ps(d: &[u8], base: usize, strict: bool, out: &mut Out) {
+    let dsc = !strict && trim_start(d).starts_with(b"%!PS-Adobe-");
     let mut s = PsScan {
         d,
         base,
@@ -488,6 +650,21 @@ fn scan_ps(d: &[u8], base: usize, out: &mut Out) {
         fail_hex: 0,
         skipped: Vec::new(),
         dict_watch: None,
+        idioms: dsc,
+        ctr: 0,
+        last_dict_src: None,
+        depth: 0,
+        stack: Vec::new(),
+        overflow: 0,
+        closed_dict: false,
+        pending_name: None,
+        proc_names: Default::default(),
+        get_ok: false,
+        cvx_ok: false,
+        in_font: false,
+        eexec_pending: false,
+        eexec_count: 0,
+        bin_tok: false,
     };
     s.run(out);
     s.raw_pass(out);
@@ -519,12 +696,13 @@ impl<'a> PsScan<'a> {
                     while i < n && d[i] != b'\n' && d[i] != b'\r' {
                         i += 1;
                     }
+                    self.comment(&d[start..i]);
                 }
                 b'(' => {
                     let (end, val, closed) = scan_string(d, i);
                     i = end;
                     if !closed {
-                        out.add(
+                        out.dynamic(
                             self.base + start,
                             "unterminated PostScript string (the scanner cannot follow the rest)",
                         );
@@ -543,7 +721,7 @@ impl<'a> PsScan<'a> {
                         self.token(Tok::Hex, start, out);
                     }
                     None => {
-                        out.add(self.base + start, "unterminated ASCII85 string");
+                        out.dynamic(self.base + start, "unterminated ASCII85 string");
                         return;
                     }
                 },
@@ -553,7 +731,7 @@ impl<'a> PsScan<'a> {
                         self.token(Tok::Hex, start, out);
                     }
                     None => {
-                        out.add(self.base + start, "unterminated hex string");
+                        out.dynamic(self.base + start, "unterminated hex string");
                         return;
                     }
                 },
@@ -578,6 +756,7 @@ impl<'a> PsScan<'a> {
                     while i < n && !is_ps_ws(d[i]) && !is_delim(d[i]) {
                         i += 1;
                     }
+                    self.binary_token(&d[s0..i], start, out);
                     self.token(Tok::Lit(&d[s0..i]), start, out);
                 }
                 _ => {
@@ -585,10 +764,64 @@ impl<'a> PsScan<'a> {
                         i += 1;
                     }
                     let w = &d[start..i];
+                    self.binary_token(w, start, out);
                     self.token(Tok::Word(w), start, out);
+                    if self.eexec_pending {
+                        self.eexec_pending = false;
+                        i = self.skip_eexec(i, out);
+                    }
                 }
             }
         }
+    }
+
+    /// Bytes 0x80 to 0x9f start a PostScript Level 2 binary token: a name such
+    /// as `setsystemparams` can be written as two bytes, with no letters.
+    fn binary_token(&mut self, w: &[u8], at: usize, out: &mut Out) {
+        if !self.bin_tok && w.iter().any(|b| (0x80..=0x9f).contains(b)) {
+            self.bin_tok = true;
+            out.dynamic(
+                self.base + at,
+                "PostScript binary token (bytes 0x80 to 0x9f): any operator name can be hidden in two bytes",
+            );
+        }
+    }
+
+    /// DSC comments that say a Type 1 font follows.
+    fn comment(&mut self, line: &[u8]) {
+        if line.starts_with(b"%%BeginResource: font") || line.starts_with(b"%%BeginFont") {
+            self.in_font = true;
+        } else if line.starts_with(b"%%EndResource") || line.starts_with(b"%%EndFont") {
+            self.in_font = false;
+        }
+    }
+
+    /// The encrypted part of a Type 1 font (`currentfile eexec` in a font
+    /// resource): it is decrypted (a fixed, public cipher) and the plain text
+    /// is searched for the named device operations and a few code-making
+    /// words. Everything else a font program can do stays unchecked (see
+    /// docs/SCANNER.md).
+    fn skip_eexec(&mut self, from: usize, out: &mut Out) -> usize {
+        self.eexec_count += 1;
+        if self.eexec_count > 64 {
+            out.dynamic(self.base + from, "more than 64 embedded font programs");
+            return from;
+        }
+        let d = self.d;
+        let mut s = from;
+        while s < d.len() && is_ps_ws(d[s]) {
+            s += 1;
+        }
+        // the encrypted part ends at the 512 zeros that precede `cleartomark`
+        let zeros = [b'0'; 64];
+        let e = find(d, &zeros, s)
+            .or_else(|| find(d, b"%%EndResource", s))
+            .or_else(|| find(d, b"%%EndFont", s))
+            .unwrap_or(d.len());
+        self.skipped.push((s, e));
+        let plain = eexec_decrypt(&d[s..e.min(s + (64 << 20))]);
+        check_font_plain(&plain, self.base + s, out);
+        e
     }
 
     /// A block of ASCII85 / ASCIIHex data at `from`: it runs to its
@@ -656,12 +889,38 @@ impl<'a> PsScan<'a> {
         }
     }
 
-    fn flag(&self, at: usize, out: &mut Out, what: String) {
-        out.add(self.base + at, what);
+    fn dynf(&self, at: usize, out: &mut Out, what: impl Into<String>) {
+        out.dynamic(self.base + at, what);
+    }
+
+    /// The `k`th token back (1 = the last one).
+    fn prev(&self, k: usize) -> Option<&Tok<'a>> {
+        self.hist.len().checked_sub(k).and_then(|i| self.hist.get(i))
+    }
+
+    fn prev_word(&self, k: usize, w: &[u8]) -> bool {
+        matches!(self.prev(k), Some(Tok::Word(x)) if *x == w)
+    }
+
+    fn dict_recent(&self, within: usize) -> bool {
+        self.last_dict_src.is_some_and(|c| self.ctr.saturating_sub(c) <= within)
     }
 
     fn token(&mut self, t: Tok<'a>, at: usize, out: &mut Out) {
-        // currentfile may only feed an ASCII85/ASCIIHex filter
+        self.ctr += 1;
+        // the name under which a procedure is stored: `/p { ... } def`
+        if let Some(name) = self.pending_name.take() {
+            match &t {
+                Tok::Word(w) if *w == b"bind" => self.pending_name = Some(name),
+                Tok::Word(w) if !PS_CONTROL.iter().any(|c| c.as_bytes() == *w) => {
+                    if self.proc_names.len() < 100_000 {
+                        self.proc_names.insert(name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // currentfile may only feed an ASCII85/ASCIIHex filter (or `cvx`)
         match (&t, self.cf) {
             (Tok::Lit(n), 1) if *n == b"ASCII85Decode" || *n == b"A85" => {
                 self.cf = 2;
@@ -671,59 +930,69 @@ impl<'a> PsScan<'a> {
                 self.cf = 2;
                 self.pend_hex = true;
             }
+            // `currentfile cvx exec` runs what follows in the clear (the
+            // scanner reads it too); `currentfile eexec` is a font
+            (Tok::Word(w), 1) if *w == b"cvx" || *w == b"eexec" => self.cf = 0,
+            // a DSC prolog may read the job stream with its own procedures
+            // (`currentfile buf readline`): documented as a residual risk,
+            // the named operations are found wherever the bytes are read
+            (Tok::Word(_), 1) if self.idioms => self.cf = 0,
             (_, 1) => {
-                self.flag(
-                    at,
-                    out,
-                    "currentfile is read directly (the scanner cannot follow where the data ends)".into(),
-                );
+                self.dynf(at, out, "currentfile is read directly (the scanner cannot follow where the data ends)");
                 self.cf = 0;
             }
             (Tok::Word(w), 2) if *w == b"filter" => self.cf = 0,
             (_, 2) => {
-                self.flag(at, out, "currentfile filter chain is not '/ASCII85Decode filter'".into());
+                self.dynf(at, out, "currentfile filter chain is not '/ASCII85Decode filter'");
                 self.cf = 0;
             }
             _ => {}
         }
         match &t {
-            Tok::Word(w) => {
-                let name = String::from_utf8_lossy(w).into_owned();
-                if *w == b"currentfile" {
-                    self.cf = 1;
-                } else if name == "token" || name == "run" || name == "quit" {
-                    self.flag(
-                        at,
-                        out,
-                        format!("PostScript operator {name} (parses or runs data, or stops the interpreter)"),
-                    );
-                } else if name == "exec" {
-                    if !matches!(self.hist.last(), Some(Tok::Close(b'}'))) {
-                        self.flag(at, out, "PostScript exec on something other than a procedure".into());
-                    }
-                } else if *w == b"file" {
-                    self.check_file(at, out);
-                } else if matches!(*w, b"put" | b"def" | b"store" | b"undef" | b"begin") {
-                    self.check_dict_write(w, at, out);
-                } else if *w == b"statusdict" || *w == b"systemdict" {
-                    self.dict_watch = Some((w, 5));
-                }
-            }
+            Tok::Word(w) => self.word(w, at, out),
             Tok::Lit(n) => {
                 let name = String::from_utf8_lossy(n).into_owned();
-                if PS_SOFT.contains(&name.as_str()) || name.to_ascii_lowercase().contains("password") {
-                    self.flag(at, out, format!("PostScript name /{name}"));
+                if name.to_ascii_lowercase().contains("password") {
+                    out.add(self.base + at, format!("PostScript name /{name}"));
+                } else if PS_DYNAMIC_NAMES.contains(&name.as_str()) {
+                    self.dynf(at, out, format!("PostScript name /{name} (can be used to fetch and run an operator)"));
                 }
-                if *n == b"statusdict" || *n == b"systemdict" {
-                    self.dict_watch = Some((n, 5));
+                if is_dict_source(n) {
+                    self.last_dict_src = Some(self.ctr);
+                    if *n != b"currentdict" {
+                        self.dict_watch = Some((n, 5));
+                    }
                 }
             }
             Tok::Str(s) if is_device(s) => {
-                self.flag(
-                    at,
-                    out,
+                out.add(
+                    self.base + at,
                     format!("PostScript file device name ({})", String::from_utf8_lossy(&s[..s.len().min(24)])),
                 );
+            }
+            Tok::Open(b'{') => {
+                self.depth += 1;
+                let dict = matches!(self.prev(1), Some(Tok::Word(x) | Tok::Lit(x)) if is_dict_source(x));
+                let name = match self.prev(1) {
+                    Some(Tok::Lit(x)) => Some(x.to_vec()),
+                    _ => None,
+                };
+                if self.stack.len() < 4096 {
+                    self.stack.push((dict, name));
+                } else {
+                    self.overflow += 1;
+                }
+            }
+            Tok::Close(b'}') => {
+                self.depth = self.depth.saturating_sub(1);
+                let info = if self.overflow > 0 {
+                    self.overflow -= 1;
+                    (false, None)
+                } else {
+                    self.stack.pop().unwrap_or((false, None))
+                };
+                self.closed_dict = info.0;
+                self.pending_name = info.1;
             }
             _ => {}
         }
@@ -736,6 +1005,112 @@ impl<'a> PsScan<'a> {
         self.hist.push(t);
         if self.hist.len() > 6 {
             self.hist.remove(0);
+        }
+    }
+
+    /// An executable word (or number).
+    fn word(&mut self, w: &'a [u8], at: usize, out: &mut Out) {
+        let after_proc = matches!(self.prev(1), Some(Tok::Close(b'}')));
+        match w {
+            b"currentfile" => self.cf = 1,
+            b"cvx" => {
+                let ok = matches!(self.prev(1), Some(Tok::Close(b']' | b'}')))
+                    || self.prev_word(1, b"currentfile")
+                    || (self.idioms && self.prev_word(1, b"version"));
+                self.cvx_ok = ok;
+                if !ok {
+                    self.dynf(at, out, "PostScript cvx (makes computed data executable)");
+                }
+            }
+            b"exec" => {
+                let ok = after_proc
+                    || (self.prev_word(1, b"get") && self.get_ok)
+                    || (self.prev_word(1, b"cvx") && self.cvx_ok);
+                if !ok {
+                    self.dynf(at, out, "PostScript exec on something other than a procedure (an object computed at run time)");
+                }
+            }
+            b"stopped" if !(after_proc || (self.idioms && self.prev_word(1, b"load"))) => {
+                self.dynf(at, out, "PostScript stopped on a computed object (runs any object)");
+            }
+            b"eexec" => {
+                if self.idioms && self.in_font {
+                    self.eexec_pending = true;
+                } else {
+                    self.dynf(at, out, "PostScript eexec outside a font resource (decrypts and runs data)");
+                }
+            }
+            b"quit" => {
+                if !(self.idioms && self.depth > 0) {
+                    self.dynf(at, out, "PostScript quit (stops the interpreter; what follows is read by the printer's language detection)");
+                }
+            }
+            b"runlibfile" => {
+                if !self.idioms {
+                    self.dynf(at, out, "PostScript runlibfile (runs a file stored on the printer)");
+                }
+            }
+            b"token" | b"run" | b"dictstack" | b"execuserobject" | b"internaldict" => {
+                self.dynf(
+                    at,
+                    out,
+                    format!("PostScript {} (parses or runs data, or reads the dictionary stack)", String::from_utf8_lossy(w)),
+                );
+            }
+            b"forall" => {
+                if (after_proc && self.closed_dict) || self.dict_recent(3) {
+                    self.dynf(at, out, "PostScript forall over a dictionary (walks systemdict: every operator is reachable)");
+                }
+            }
+            b"get" => {
+                let lit_key = matches!(self.prev(1), Some(Tok::Lit(_)));
+                // `/key 2 copy known { get exec }`
+                let idiom = matches!(self.prev(1), Some(Tok::Open(b'{')))
+                    && self.prev_word(2, b"known")
+                    && self.prev_word(3, b"copy");
+                self.get_ok = lit_key || idiom;
+                if !self.get_ok && self.dict_recent(6) {
+                    self.dynf(at, out, "an entry of systemdict or statusdict fetched by a computed name");
+                }
+            }
+            b"load" | b"where" => {
+                let computed = matches!(self.prev(1), Some(Tok::Str(_) | Tok::Hex))
+                    || self.prev_word(1, b"cvs")
+                    || self.prev_word(1, b"cvn")
+                    || self.prev_word(1, b"getinterval");
+                if computed {
+                    self.dynf(
+                        at,
+                        out,
+                        format!("PostScript {} of a name built from a string", String::from_utf8_lossy(w)),
+                    );
+                }
+            }
+            b"put" | b"putinterval" => {
+                if let Some(Tok::Word(c)) = self.prev(3)
+                    && (*c == b"load" || self.proc_names.contains(*c))
+                {
+                    self.dynf(
+                        at,
+                        out,
+                        format!(
+                            "PostScript {} into the procedure {} (code patched at run time)",
+                            String::from_utf8_lossy(w),
+                            String::from_utf8_lossy(c)
+                        ),
+                    );
+                }
+                self.check_dict_write(w, at, out);
+            }
+            b"file" => self.check_file(at, out),
+            b"def" | b"store" | b"undef" | b"begin" => self.check_dict_write(w, at, out),
+            _ => {}
+        }
+        if is_dict_source(w) {
+            self.last_dict_src = Some(self.ctr);
+            if w != b"currentdict" {
+                self.dict_watch = Some((w, 5));
+            }
         }
     }
 
@@ -760,23 +1135,27 @@ impl<'a> PsScan<'a> {
         match mode {
             Some(m) if m == b"r" || std => {
                 if m != b"r" && !std {
-                    self.flag(at, out, "PostScript file in write mode".into());
+                    out.add(self.base + at, "PostScript file in write mode");
                 }
             }
-            Some(_) => self.flag(at, out, "PostScript file opened for writing".into()),
-            None => self.flag(at, out, "PostScript file with a mode that is not a literal string".into()),
+            Some(_) => out.add(self.base + at, "PostScript file opened for writing"),
+            None => self.dynf(at, out, "PostScript file with a mode that is not a literal string"),
         }
     }
 
     fn check_dict_write(&mut self, w: &[u8], at: usize, out: &mut Out) {
-        if let Some((dict, _)) = self.dict_watch {
-            let dict = String::from_utf8_lossy(dict).into_owned();
-            let w = String::from_utf8_lossy(w).into_owned();
-            let sys = dict != "statusdict";
-            // `systemdict begin`/`serverdict begin` open the dictionary for
-            // writing; a put/def into statusdict changes printer state
-            if (sys && w == "begin") || (w == "put" || w == "def" || w == "store" || w == "undef") {
-                self.flag(at, out, format!("PostScript write to {dict} ({w})"));
+        let Some((dict, _)) = self.dict_watch else { return };
+        let dname = String::from_utf8_lossy(dict).into_owned();
+        let w = String::from_utf8_lossy(w).into_owned();
+        // `systemdict begin` / `serverdict begin` open the dictionary for
+        // writing (operators can be redefined)
+        if dname != "statusdict" && w == "begin" {
+            self.dynf(at, out, format!("PostScript write to {dname} ({w}): operators can be redefined"));
+        } else if matches!(w.as_str(), "put" | "def" | "store" | "undef") {
+            let key_ok = dname == "statusdict"
+                && matches!(self.prev(2), Some(Tok::Lit(k)) if STATUSDICT_KEYS.iter().any(|a| a.as_bytes() == *k));
+            if !key_ok {
+                self.dynf(at, out, format!("PostScript write to {dname} ({w}) with a key that is not a known driver setting"));
             }
         }
     }
@@ -821,10 +1200,73 @@ impl<'a> PsScan<'a> {
             }
             if !binary_seen && c < 0x20 && !is_ps_ws(c) {
                 binary_seen = true;
-                out.add(self.base + i, "binary data inside PostScript (the scanner cannot follow where it ends)");
+                out.dynamic(self.base + i, "binary data inside PostScript (the scanner cannot follow where it ends)");
             }
             i += 1;
         }
+    }
+}
+
+/// Decrypt the encrypted part of a Type 1 font (Adobe Type 1 Font Format,
+/// chapter 7: key 55665). Hex form when the first four bytes are hex digits.
+fn eexec_decrypt(c: &[u8]) -> Vec<u8> {
+    let bytes: Vec<u8> = if c.len() >= 4 && c[..4].iter().all(u8::is_ascii_hexdigit) {
+        let mut v = Vec::with_capacity(c.len() / 2);
+        let mut hi: Option<u8> = None;
+        for &b in c {
+            let n = match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                b'A'..=b'F' => b - b'A' + 10,
+                x if is_ps_ws(x) => continue,
+                _ => break,
+            };
+            match hi.take() {
+                Some(h) => v.push(h << 4 | n),
+                None => hi = Some(n),
+            }
+        }
+        v
+    } else {
+        c.to_vec()
+    };
+    let mut r: u16 = 55665;
+    let mut plain = Vec::with_capacity(bytes.len());
+    for &cb in &bytes {
+        plain.push(cb ^ (r >> 8) as u8);
+        r = (cb as u16).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+    }
+    plain.drain(..4.min(plain.len()));
+    plain
+}
+
+/// The plain text of an embedded font program: the named device operations
+/// anywhere, and the words that make code, as separate words.
+fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
+    let sep = |b: u8| is_ps_ws(b) || is_delim(b);
+    let mut i = 0;
+    while i < p.len() && !out.full() {
+        if is_word(p[i]) {
+            let s = i;
+            while i < p.len() && is_word(p[i]) {
+                i += 1;
+            }
+            let w = &p[s..i];
+            let bounded = (s == 0 || sep(p[s - 1])) && (i == p.len() || sep(p[i]));
+            if w.len() >= 7 && PS_HARD.iter().any(|h| h.as_bytes() == w) {
+                out.add(at, format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)));
+            } else if bounded && [&b"cvx"[..], b"cvn", b"token", b"dictstack", b"runlibfile", b"execuserobject"].contains(&w)
+            {
+                out.dynamic(at, format!("PostScript word {} inside an embedded font program", String::from_utf8_lossy(w)));
+            }
+            continue;
+        }
+        if p[i] == b'%'
+            && let Some(dev) = device_at(&p[i..])
+        {
+            out.add(at, format!("PostScript device name %{dev} inside an embedded font program"));
+        }
+        i += 1;
     }
 }
 
@@ -1155,5 +1597,113 @@ mod tests {
         let mut d = b"%!PS-Adobe-3.0\ngsave\n<< /ImageType 1 /Width 8 /Height 8 /BitsPerComponent 8 /Decode [0 1] /ImageMatrix [8 0 0 -8 0 8] /DataSource currentfile /ASCII85Decode filter /RunLengthDecode filter >> image\n".to_vec();
         d.extend_from_slice(b"s8W-!(%/<>[]\n87cURD]i,\"Ebo80~>\ngrestore\nshowpage\n");
         assert!(scan(&d).is_empty(), "{:?}", scan(&d));
+    }
+
+    // Round 2.
+
+    #[test]
+    fn high_bytes_in_strings_and_comments_are_not_binary_tokens() {
+        assert!(scan(b"%!PS\n(caf\xe9 \x92 ok) pop % comment \x92\x93\n").is_empty());
+        assert!(bad(b"%!PS\n1 \x93 pop\n"));
+        assert!(bad(b"%!PS\n/\x92 pop\n"));
+    }
+
+    #[test]
+    fn the_first_enter_language_wins_and_later_ones_do_not_hide_anything() {
+        let evil = b"<< /Password 0 >> setsystemparams\r\n";
+        for names in [("POSTSCRIPT", "PCL"), ("PCL", "POSTSCRIPT"), ("PCL", "KPDL3"), ("PCLXL", "BR-SCRIPT3")] {
+            let mut d = format!("\x1b%-12345X@PJL ENTER LANGUAGE={}\r\n@PJL ENTER LANGUAGE={}\r\n", names.0, names.1)
+                .into_bytes();
+            d.extend_from_slice(evil);
+            assert!(bad(&d), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn postscript_clones_are_scanned_as_postscript() {
+        for lang in ["KPDL3", "BR-SCRIPT3", "PS3", "POSTSCRIPT3", "Adobe PostScript"] {
+            let d = format!("\x1b%-12345X@PJL ENTER LANGUAGE={lang}\r\n0 startjob\r\n");
+            assert!(bad(d.as_bytes()), "{lang}");
+            let ok = format!("\x1b%-12345X@PJL ENTER LANGUAGE={lang}\r\n72 72 moveto (hi) show showpage\r\n");
+            assert!(!bad(ok.as_bytes()), "{lang}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_language_gets_the_strictest_scan() {
+        // no DSC idiom is accepted, and the segment itself is reported
+        let d = b"\x1b%-12345X@PJL ENTER LANGUAGE=ZZZ9\r\n%!PS-Adobe-3.0\n/g {version cvx exec} def\n";
+        let f = scan(d);
+        assert!(f.iter().any(|x| x.what.contains("does not know")), "{f:?}");
+        assert!(f.iter().any(|x| x.what.contains("cvx")), "{f:?}");
+        // a known raster language is not scanned as PostScript
+        assert!(scan(b"\x1b%-12345X@PJL ENTER LANGUAGE=PCL3GUI\r\n\x00\x01\x02 setsystemp \x03").is_empty());
+    }
+
+    #[test]
+    fn the_idiom_allow_list_needs_a_dsc_document() {
+        let idiom = b"/gt38? mark {version cvx exec} stopped {cleartomark true} {pop false} ifelse def\n";
+        let mut dsc = b"%!PS-Adobe-3.0\n%%EndComments\n".to_vec();
+        dsc.extend_from_slice(idiom);
+        assert!(scan(&dsc).is_empty(), "{:?}", scan(&dsc));
+        let mut plain = b"%!PS\n".to_vec();
+        plain.extend_from_slice(idiom);
+        assert!(bad(&plain));
+        // quit inside an error procedure, but not at the top level
+        assert!(!bad(b"%!PS-Adobe-3.0\n/Fatal { showpage quit } def\n"));
+        assert!(bad(b"%!PS-Adobe-3.0\nquit\n"));
+        assert!(bad(b"%!PS\n/Fatal { showpage quit } def\n"));
+    }
+
+    #[test]
+    fn dynamic_findings_are_dynamic_and_named_operations_hard() {
+        let f = scan(b"%!PS\nsystemdict { pop pop } forall\n");
+        assert!(!f.is_empty() && f.iter().all(|x| x.class == Class::Dynamic), "{f:?}");
+        let f = scan(b"%!PS\n0 startjob\n");
+        assert!(f.iter().all(|x| x.class == Class::Hard), "{f:?}");
+        // both at once: both classes are reported
+        let f = scan(b"%!PS\nsystemdict { pop pop } forall 0 startjob\n");
+        assert!(f.iter().any(|x| x.class == Class::Hard) && f.iter().any(|x| x.class == Class::Dynamic));
+    }
+
+    #[test]
+    fn a_computed_get_from_a_dictionary_source_is_dynamic() {
+        assert!(bad(b"%!PS\nsystemdict /k load get pop\n"));
+        // a literal key is visible text, and names are found anywhere
+        assert!(!bad(b"%!PS\nsystemdict /languagelevel get pop\n"));
+        assert!(bad(b"%!PS\nsystemdict /setsystemparams get pop\n"));
+        assert!(bad(b"%!PS\ncurrentdict { pop pop } forall\n"));
+        assert!(!bad(b"%!PS\n[1 2 3] { pop } forall\n"));
+    }
+
+    #[test]
+    fn an_eexec_font_is_decrypted_and_checked() {
+        // the tests of the corpus build real fonts; here: a blob that is not
+        // a font inside a font resource is still decrypted, not trusted
+        let mut d = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n".to_vec();
+        d.extend((0..4000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8));
+        d.extend_from_slice(b"\n");
+        d.extend_from_slice(&[b'0'; 64]);
+        d.extend_from_slice(b"\ncleartomark\n%%EndResource\n");
+        assert!(scan(&d).is_empty(), "{:?}", scan(&d));
+    }
+
+    #[test]
+    fn pjl_after_any_control_byte_is_a_pjl_line() {
+        for b in [&b"\x0c@PJL FSDOWNLOAD NAME=\"0:/x\"\r\n"[..], b"\x00@PJL DEFAULT PASSWORD=0\r\n", b"\x0b@PJL INITIALIZE\r\n"] {
+            assert!(bad(b), "{:?}", String::from_utf8_lossy(b));
+        }
+        assert!(!bad(b"text @PJL INITIALIZE in a sentence"));
+    }
+
+    #[test]
+    fn a_bare_ps_marker_inside_other_data_is_found() {
+        for m in ["%!Adobe-3.0", "%!", "%!PS"] {
+            let d = format!("\x1bE\x1b&l26A text\n{m}\n0 startjob\n");
+            assert!(bad(d.as_bytes()), "{m}");
+        }
+        // an embedded font header is not a program
+        assert!(!bad(b"\x1bE data\n%!PS-AdobeFont-1.0: X\n"));
+        assert!(!bad(b"\x1bE data\n%!FontType1-1.0: X\n"));
     }
 }

@@ -20,7 +20,7 @@
 //! prologs of Ghostscript's `ps2write`, `statusdict ... put`): the documented
 //! false positives, measured here as well.
 
-use axross_printer_engine::scan::scan;
+use axross_printer_engine::scan::{Class, scan};
 use axross_printer_raster::pclm::{PclmOptions, write_pclm};
 use axross_printer_raster::pwg::{SheetBack, write_pwg, write_urf};
 use axross_printer_raster::{JobSpec, Page, PixelFormat};
@@ -195,22 +195,143 @@ fn hand_written() -> Vec<(&'static str, Vec<u8>)> {
     v
 }
 
-/// Files that are normal in the wild and that the scanner still refuses.
-fn by_design() -> Vec<(&'static str, Vec<u8>)> {
+/// The cipher of Adobe Type 1 fonts (eexec), to build real embedded fonts.
+fn eexec_encrypt(plain: &[u8], hex: bool) -> Vec<u8> {
+    let mut r: u16 = 55665;
+    let mut cipher = Vec::new();
+    for &p in [0x11u8, 0x22, 0x33, 0x44].iter().chain(plain) {
+        let c = p ^ (r >> 8) as u8;
+        r = (c as u16).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+        cipher.push(c);
+    }
+    if !hex {
+        return cipher;
+    }
+    let mut v = Vec::new();
+    for (i, c) in cipher.iter().enumerate() {
+        v.extend_from_slice(format!("{c:02x}").as_bytes());
+        if i % 32 == 31 {
+            v.push(b'\n');
+        }
+    }
+    v
+}
+
+/// A DSC document with one Type 1 font resource whose private part is `plain`.
+fn font_document(plain: &[u8], hex: bool) -> Vec<u8> {
+    let mut d = b"%!PS-Adobe-3.0\n%%DocumentNeededResources: font Foo\n%%EndComments\n%%BeginProlog\n%%BeginResource: font Foo\n%!PS-AdobeFont-1.0: Foo 1.0\n11 dict begin /FontName /Foo def /FontType 1 def currentdict end\ncurrentfile eexec\n".to_vec();
+    d.extend(eexec_encrypt(plain, hex));
+    d.push(b'\n');
+    for _ in 0..8 {
+        d.extend_from_slice(&[b'0'; 64]);
+        d.push(b'\n');
+    }
+    d.extend_from_slice(b"cleartomark\n%%EndResource\n%%EndProlog\n%%Page: 1 1\n/Foo findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n%%EOF\n");
+    d
+}
+
+const TYPE1_PRIVATE: &[u8] = b"dup /Private 8 dict dup begin /RD {string currentfile exch readstring pop} executeonly def /ND {noaccess def} executeonly def /BlueValues [-15 0 700 715] def /OtherSubrs [ {} {} {} {systemdict /internaldict known not {pop 3} {1183615869 systemdict /internaldict get exec dup /startlock known {/startlock get exec} {dup /strtlck known {/strtlck get exec} {pop 3} ifelse} ifelse} ifelse} executeonly] def /Subrs 1 array dup 0 5 RD 12345 NP ND end readonly put noaccess put dup /FontName get exch definefont pop mark currentfile closefile";
+
+/// Documents that real drivers write, rebuilt from the published formats and
+/// from what the idioms are known to look like (no driver output was
+/// available: see docs/SCANNER.md). The scanner must let all of them pass.
+fn driver_idioms() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         (
-            "embedded-type1-font-eexec",
-            b"%!PS-Adobe-3.0\n%%BeginResource: font Foo\n%!PS-AdobeFont-1.0: Foo 1.0\n11 dict begin /FontName /Foo def currentdict end\ncurrentfile eexec\nd9d66f633b846a989b9974b0179fc6cc445bc2c03103c68570a7b354a4a280ae\n0000000000000000000000000000000000000000000000000000000000000000\ncleartomark\n%%EndResource\n"
+            "type1-font-eexec-binary",
+            font_document(TYPE1_PRIVATE, false),
+        ),
+        ("type1-font-eexec-hex", font_document(TYPE1_PRIVATE, true)),
+        (
+            "mspscript5-prolog",
+            b"%!PS-Adobe-3.0\n%%Title: Doc\n%%Creator: PScript5.dll Version 5.2.2\n%%LanguageLevel: 3\n%%EndComments\n%%BeginProlog\n%%BeginResource: file Pscript_WinNT_ErrorHandler 5.0 0\n/currentpacking where{pop/oldpack currentpacking def/setpacking where{pop false setpacking}if}if\nuserdict /Pscript_Win_Driver_Incr 200 dict dup begin put\n/FatalErrorIf{{initgraphics findfont exch scalefont setfont counttomark 3 div cvi{moveto show}repeat showpage quit}{cleartomark}ifelse}bind def\n/VM? {vmstatus exch sub exch pop gt { [(This job requires more memory than is available in this printer.) 100 500] 12 /Times-Roman FatalErrorIf}if} bind def\n/ps_ver /languagelevel where {pop languagelevel} {1} ifelse def\n/Pscript_Win_Utils_L2 {/Pscript_Win_Utils_L2 where{pop}{ /ct_Pad where { }{}ifelse }ifelse} def\n[/Pscript_Win_Compat /Pscript_Win_Driver_L2] {/ProcSet findresource pop} forall\n%%EndResource\n%%EndProlog\n%%BeginSetup\nmark {\n%%BeginFeature: *PageSize A4\n<</PageSize [595 842] /ImagingBBox null>> setpagedevice\n%%EndFeature\n} stopped cleartomark\n%%EndSetup\n%%Page: 1 1\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n%%EOF\n"
                 .to_vec(),
         ),
         (
-            "ps2write-style-cvx-exec",
-            b"%!PS-Adobe-3.0\n%%BeginProlog\ncurrentfile /ASCII85Decode filter /LZWDecode filter cvx exec\n+<VdL~>\n"
+            "adobe-level-check-idioms",
+            b"%!PS-Adobe-3.0\n%%BoundingBox: 0 0 100 100\n%%EndComments\n%%BeginProlog\n/gt38? mark {version cvx exec} stopped {cleartomark true} {38 gt exch pop} ifelse def\n/L2? /languagelevel where {pop languagelevel 2 ge} {false} ifelse def\nuserdict /annotatepage 2 copy known {get exec} {pop pop} ifelse\nsystemdict /languagelevel 2 copy known {get exec} {pop pop 1} ifelse pop\n/Adobe_x 20 dict def Adobe_x begin /initialize {} def end\nAdobe_x /initialize get exec\n/bd {bind def} bind def\n/currentdistillerparams where {pop currentdistillerparams /CoreDistVersion get 5000 lt} {true} ifelse {} if\n%%EndProlog\n%%Page: 1 1\n0 0 moveto 100 100 lineto stroke showpage\n%%EOF\n"
                 .to_vec(),
         ),
-        ("operator-words-in-printed-text", b"%!PS\n/Courier findfont 11 scalefont setfont 72 700 moveto (a2ps listing: x = deletefile(name); cvx(y);) show showpage\n".to_vec()),
-        ("statusdict-manualfeed-put", b"%!PS\nstatusdict /manualfeed true put\n(x) show showpage\n".to_vec()),
-        ("binary-communications-protocol", b"%!PS\n/s 4 string def currentfile s readstring pop\nABCD\nshowpage\n".to_vec()),
+        (
+            "adobe-illustrator-reads-its-own-stream",
+            b"%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n%%EndComments\n%%BeginProlog\n/buffer 256 string def\n/readline_ai { currentfile buffer readline pop pop } def\n/readblock { currentfile 100 string readstring pop pop } def\n%%EndProlog\nreadline_ai\n%AI5_Begin\nshowpage\n%%EOF\n"
+                .to_vec(),
+        ),
+        (
+            "ghostscript-ps2write-style",
+            b"%!PS-Adobe-3.0\n%%Creator: GPL Ghostscript\n%%LanguageLevel: 2\n%%EndComments\n%%BeginProlog\n/pdfmark where {pop} {userdict /pdfmark /cleartomark load put} ifelse\nsystemdict /setdistillerparams known {} if\n/FontSetInit /ProcSet findresource begin\n/GS_Dict 40 dict def GS_Dict begin /showpage_hook {} def end\n[/Foo] cvx bind pop\n/img { currentfile /ASCII85Decode filter /RunLengthDecode filter } bind def\n%%EndProlog\n%%Page: 1 1\n1 1 8 [1 0 0 -1 0 1] currentfile /ASCII85Decode filter image\n!!~>\nshowpage\n%%EOF\n"
+                .to_vec(),
+        ),
+        (
+            "level1-statusdict-driver",
+            b"%!PS-Adobe-2.0\n%%EndComments\nstatusdict /manualfeed true put\nstatusdict begin 1 setduplexmode end\n/legal where {pop} {userdict /legal {} put} ifelse\n(x) show showpage\n"
+                .to_vec(),
+        ),
+    ]
+}
+
+/// Constructs the scanner must flag as dynamic code (the printer would run
+/// something it cannot see), each with a reason.
+fn dynamic_code() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        // the review's bypass probes (round 2, F1)
+        (
+            "ps1-dictstack-patched-procedure",
+            b"%!PS\n/hit null def\ncountdictstack array dictstack 0 get\n{ exch dup 100 string cvs length 15 eq { /hit exch def } { pop } ifelse pop } forall\n/p { 0 } def\np 0 hit put\n<< /X 0 >> p\n".to_vec(),
+        ),
+        (
+            "ps2-dictstack-stopped",
+            b"%!PS\n/hit null def\ncountdictstack array dictstack 0 get { exch pop dup 100 string cvs length 15 eq { /hit exch def } { pop } ifelse } forall\n<< /X 0 >> hit stopped pop\n".to_vec(),
+        ),
+        (
+            "ps3-systemdict-forall",
+            b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\n".to_vec(),
+        ),
+        ("patched-procedure-without-dictstack", b"%!PS\n/p { 0 } def\n/q { 1 } def\np 0 q put\np\n".to_vec()),
+        ("stopped-on-a-computed-object", b"%!PS\n/f 1 def f stopped pop\n".to_vec()),
+        ("computed-key-from-systemdict", b"%!PS\n/k (abc) def systemdict k get exec\n".to_vec()),
+        ("name-built-from-a-string-then-load", b"%!PS\n(abc) cvn load pop\n".to_vec()),
+        ("cvx-exec-of-a-computed-string", b"%!PS-Adobe-3.0\n(1 2 add) cvx exec\n".to_vec()),
+        ("cvx-exec-without-dsc-idiom", b"%!PS\nversion cvx exec\n".to_vec()),
+        ("token-from-a-string", b"%!PS\n(1 2 add) token pop pop\n".to_vec()),
+        ("quit-at-the-top-level", b"%!PS-Adobe-3.0\nquit\n".to_vec()),
+        ("eexec-outside-a-font-resource", b"%!PS-Adobe-3.0\ncurrentfile eexec\nabcd\n".to_vec()),
+        ("systemdict-begin-redefines-operators", b"%!PS\nsystemdict begin /add { sub } def end\n".to_vec()),
+        ("statusdict-unknown-key", b"%!PS\nstatusdict /foo 1 put\n".to_vec()),
+        // binary tokens (round 2, F3)
+        ("binary-token-system-name", b"%!PS\n<< /X 0 >> \x92@\n".to_vec()),
+        ("binary-token-object-sequence", b"%!PS\n\x80\x03\x00\x08\x00\x00\x00\x00\n".to_vec()),
+        // PostScript passthrough in a PDF (round 2, F4)
+        (
+            "pdf-ps-xobject",
+            b"%PDF-1.4\n1 0 obj<</Type/XObject/Subtype/PS/Length 8>>stream\nshowpage\nendstream endobj\n%%EOF\n".to_vec(),
+        ),
+        ("pdf-ps-xobject-no-space", b"%PDF-1.4\n1 0 obj<</Subtype/PS>>endobj\n".to_vec()),
+        ("ps-program-in-a-pdf", b"%PDF-1.4\n1 0 obj<<>>\nstream\n%!PS\n1 2 add\nendstream endobj\n".to_vec()),
+        // a page language that the scanner does not know (round 2, F2)
+        (
+            "unknown-language",
+            b"\x1b%-12345X@PJL ENTER LANGUAGE=FOOLANG9\r\n1 2 add pop\n\x1b%-12345X".to_vec(),
+        ),
+    ]
+}
+
+/// Named device operations: refused whatever else is allowed.
+fn named_device_operations() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("setsystemparams", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n".to_vec()),
+        ("startjob", b"%!PS-Adobe-3.0\n0 startjob pop\n".to_vec()),
+        ("disk-write", b"%!PS-Adobe-3.0\n(%disk0%x) (w) file closefile\n".to_vec()),
+        ("deletefile", b"%!PS-Adobe-3.0\n(x) deletefile\n".to_vec()),
+        ("first-ENTER-is-postscript", b"\x1b%-12345X@PJL ENTER LANGUAGE=POSTSCRIPT\r\n@PJL ENTER LANGUAGE=PCL\r\n<< /Password 0 >> setsystemparams\r\n\x1b%-12345X".to_vec()),
+        ("kyocera-kpdl3", b"\x1b%-12345X@PJL ENTER LANGUAGE=KPDL3\r\n<< /Password 0 >> setsystemparams\r\n\x1b%-12345X".to_vec()),
+        ("brother-br-script3", b"\x1b%-12345X@PJL ENTER LANGUAGE=BR-SCRIPT3\r\n(%disk0%x) (w) file closefile\r\n\x1b%-12345X".to_vec()),
+        (
+            "named-operator-inside-an-embedded-font",
+            font_document(b"dup /Private 8 dict dup begin (x) deletefile end", false),
+        ),
+        ("pjl-fsdownload", b"@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n".to_vec()),
+        ("pjl-after-a-form-feed", b"\x0c@PJL FSDOWNLOAD NAME=\"0:/x\"\r\n".to_vec()),
     ]
 }
 
@@ -233,15 +354,74 @@ fn false_positives_on_the_clean_corpus_are_zero() {
 }
 
 #[test]
-fn the_refused_by_design_corpus_is_refused() {
-    let corpus = by_design();
-    let mut n = 0;
+fn driver_idioms_pass_as_benign() {
+    let corpus = driver_idioms();
+    let mut bad = Vec::new();
     for (name, data) in &corpus {
         let f = scan(data);
-        assert!(!f.is_empty(), "{name} was not flagged");
-        n += 1;
+        if !f.is_empty() {
+            bad.push(format!("{name}: {:?}", f.iter().take(3).collect::<Vec<_>>()));
+        }
     }
-    println!("SCANNER CORPUS by design: {n} of {} flagged (documented false positives)", corpus.len());
+    println!("SCANNER CORPUS drivers: {} files, {} flagged", corpus.len(), bad.len());
+    assert!(bad.is_empty(), "false positives on driver idioms:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn dynamic_code_is_classified_as_dynamic_not_hard() {
+    for (name, data) in dynamic_code() {
+        let f = scan(&data);
+        assert!(!f.is_empty(), "{name} was not flagged");
+        assert!(f.iter().all(|x| x.class == Class::Dynamic), "{name}: {f:?}");
+    }
+}
+
+#[test]
+fn named_device_operations_are_always_hard() {
+    for (name, data) in named_device_operations() {
+        let f = scan(&data);
+        assert!(f.iter().any(|x| x.class == Class::Hard), "{name}: {f:?}");
+    }
+}
+
+/// Every PostScript and EPS file under the usual system directories (the
+/// review found 35 here: Tk's logos, vim's print prologs). All must pass;
+/// the test says so when a machine has none.
+#[test]
+fn real_postscript_files_on_this_machine_pass() {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && depth < 6 {
+                walk(&p, depth + 1, out);
+            } else if t.is_file()
+                && p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "ps" | "eps" | "epsf"))
+            {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for d in ["/usr/share", "/usr/lib", "/opt"] {
+        walk(std::path::Path::new(d), 0, &mut files);
+    }
+    files.sort();
+    let (mut n, mut flagged) = (0, Vec::new());
+    for p in &files {
+        let Ok(data) = std::fs::read(p) else { continue };
+        if !(data.starts_with(b"%!") && data.len() < 20 << 20) {
+            continue;
+        }
+        n += 1;
+        let f = scan(&data);
+        if !f.is_empty() {
+            flagged.push(format!("{}: {} at {}", p.display(), f[0].what, f[0].offset));
+        }
+    }
+    println!("SCANNER CORPUS real files on this machine: {n} files, {} flagged", flagged.len());
+    assert!(flagged.is_empty(), "refused real files:\n{}", flagged.join("\n"));
 }
 
 #[test]
