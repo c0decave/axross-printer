@@ -41,6 +41,18 @@ pub struct SavedPrinter {
     /// setting (`None`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_is: Option<bool>,
+    /// "Do not probe": no traffic at all to look for other protocols of this
+    /// printer (docs/DESIGN.md 2.7).
+    #[serde(default)]
+    pub no_probe: bool,
+    /// "Never for this printer": stop suggesting (and looking for) a better
+    /// protocol.
+    #[serde(default)]
+    pub upgrade_never: bool,
+    /// The profile this printer had before the last switch to a better
+    /// protocol (one level deep); `upgrade --revert` and "Switch back" restore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Box<SavedPrinter>>,
 }
 
 fn yes() -> bool {
@@ -90,12 +102,74 @@ pub struct Settings {
     /// takes its format (off by default; a printer can override it).
     #[serde(default)]
     pub as_is: bool,
+    /// Switch a printer to IPPS by itself when the same printer offers it
+    /// (off by default; a certificate seen for the first time is still
+    /// confirmed by the user).
+    #[serde(default)]
+    pub auto_upgrade_ipps: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { scan_warnings: true, strict_scan: false, as_is: false }
+        Settings { scan_warnings: true, strict_scan: false, as_is: false, auto_upgrade_ipps: false }
     }
+}
+
+/// One endpoint another protocol of a printer was found on (the cache of the
+/// capability probe, `alternatives.toml`). Plain strings: the engine owns
+/// their meaning.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AltEndpoint {
+    pub uri: String,
+    /// `same`, `different` or `unproven`.
+    pub verdict: String,
+    /// What proved it (`uuid`, `serial`, `mac`, `dns-sd uuid`, ...).
+    #[serde(default)]
+    pub proof: String,
+    /// IPPS: the certificate is not pinned, the user has to confirm it.
+    #[serde(default)]
+    pub needs_trust: bool,
+    /// What the endpoint offers (`status`, `supplies`, `formats:5`, `duplex`, ...).
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// What the last probe of one printer found.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AltEntry {
+    pub name: String,
+    /// The printer's address when it was checked (a change re-checks).
+    pub uri: String,
+    /// Unix seconds.
+    pub checked: u64,
+    /// The last connection to the printer failed (re-check at the next success).
+    #[serde(default)]
+    pub failed: bool,
+    /// "Not now": do not suggest `snooze_uri` until `snooze_until` (unix seconds).
+    #[serde(default)]
+    pub snooze_uri: String,
+    #[serde(default)]
+    pub snooze_until: u64,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub serial: String,
+    #[serde(default)]
+    pub mac: String,
+    #[serde(default, rename = "endpoint")]
+    pub endpoints: Vec<AltEndpoint>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+struct AltFile {
+    #[serde(default, rename = "printer")]
+    printers: Vec<AltEntry>,
+}
+
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// What the GUI's file browser remembers (`ui.toml`): bookmarks, the folders
@@ -300,8 +374,49 @@ impl Store {
             let removed = c.printers.len() != n;
             if removed {
                 self.save(&c)?;
+                // (the probe cache of a printer that is gone goes with it)
+                let mut a = self.alt_file().unwrap_or_default();
+                let m = a.printers.len();
+                a.printers.retain(|e| e.name != name);
+                if a.printers.len() != m {
+                    let _ = self.write_alt(&a);
+                }
             }
             Ok(removed)
+        })
+    }
+
+    fn alt_file(&self) -> Result<AltFile> {
+        let t = self.read("alternatives.toml")?;
+        toml::from_str(&t).map_err(|e| Error::Local(format!("alternatives.toml: {e}")))
+    }
+
+    fn write_alt(&self, a: &AltFile) -> Result<()> {
+        let t = toml::to_string(a).map_err(|e| Error::Local(format!("alternatives.toml: {e}")))?;
+        self.write("alternatives.toml", &t)
+    }
+
+    /// What the last probe of `name` found (a damaged cache is no cache).
+    pub fn load_alt(&self, name: &str) -> Option<AltEntry> {
+        self.alt_file().ok()?.printers.into_iter().find(|e| e.name == name)
+    }
+
+    /// Read, change and write the cache entry of a printer under the lock.
+    /// `f` gets the entry (a new empty one for a printer not seen yet).
+    pub fn update_alt(&self, name: &str, f: impl FnOnce(&mut AltEntry)) -> Result<()> {
+        self.locked(|| {
+            let mut a = self.alt_file().unwrap_or_default();
+            let i = match a.printers.iter().position(|e| e.name == name) {
+                Some(i) => i,
+                None => {
+                    a.printers.push(AltEntry { name: name.to_string(), ..Default::default() });
+                    a.printers.len() - 1
+                }
+            };
+            f(&mut a.printers[i]);
+            a.printers[i].endpoints.truncate(16);
+            a.printers.truncate(256);
+            self.write_alt(&a)
         })
     }
 
@@ -461,9 +576,15 @@ mod tests {
     fn settings_default_to_warnings_on_and_strict_off() {
         let d = tmp("settings");
         let s = Store::at(&d);
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: false, as_is: false });
+        assert_eq!(
+            s.load_settings().unwrap(),
+            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: false, as_is: false }
+        );
         s.update_settings(|x| x.strict_scan = true).unwrap();
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true, as_is: false });
+        assert_eq!(
+            s.load_settings().unwrap(),
+            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: true, as_is: false }
+        );
         s.update_settings(|x| {
             x.strict_scan = false;
             x.scan_warnings = false;
@@ -473,7 +594,10 @@ mod tests {
         assert!(t.contains("scan_warnings = false") && t.contains("strict_scan = false"), "{t}");
         // a missing key keeps its default
         std::fs::write(d.join("settings.toml"), "strict_scan = true\n").unwrap();
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true, as_is: false });
+        assert_eq!(
+            s.load_settings().unwrap(),
+            Settings { auto_upgrade_ipps: false, scan_warnings: true, strict_scan: true, as_is: false }
+        );
         std::fs::write(d.join("settings.toml"), "= broken").unwrap();
         assert!(s.load_settings().is_err());
         s.update_settings(|x| x.strict_scan = true).unwrap();

@@ -321,6 +321,7 @@ fn add(rest: &[String]) -> Result<i32> {
             ("pjl", ' ', false),
             ("no-pjl", ' ', false),
             ("no-snmp", ' ', false),
+            ("no-probe", ' ', false),
             ("as-is", ' ', false),
             ("render", ' ', false),
             ("no-check", ' ', false),
@@ -368,6 +369,9 @@ fn add(rest: &[String]) -> Result<i32> {
                 None
             },
             snmp: !p.flag("no-snmp"),
+            no_probe: p.flag("no-probe"),
+            upgrade_never: false,
+            fallback: None,
         };
     if uri.scheme == Scheme::Ipp {
         if !saved.allow_plain_ipp {

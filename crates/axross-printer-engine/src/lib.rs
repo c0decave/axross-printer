@@ -10,6 +10,7 @@ pub mod info;
 pub mod plan;
 pub mod run;
 pub mod scan;
+pub mod upgrade;
 
 pub use ctx::{Ctx, PrinterSpec, ScanPolicy, resolve};
 pub use info::{PrinterInfo, cancel_job, identify, jobs, printer_info, printer_status, probe_printer};

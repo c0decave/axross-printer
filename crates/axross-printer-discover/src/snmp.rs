@@ -17,6 +17,10 @@ pub const HR_PRINTER_STATUS: &[u32] = &[1, 3, 6, 1, 2, 1, 25, 3, 5, 1, 1];
 pub const HR_PRINTER_ERROR: &[u32] = &[1, 3, 6, 1, 2, 1, 25, 3, 5, 1, 2];
 pub const SUPPLIES: &[u32] = &[1, 3, 6, 1, 2, 1, 43, 11, 1, 1];
 pub const INTERPRETERS: &[u32] = &[1, 3, 6, 1, 2, 1, 43, 15, 1, 1];
+/// prtGeneralSerialNumber (RFC 3805) and ifPhysAddress (RFC 1213): what says
+/// which device this is. **[verify OIDs against RFC 3805]**
+pub const PRT_SERIAL: &[u32] = &[1, 3, 6, 1, 2, 1, 43, 5, 1, 1, 17];
+pub const IF_PHYS_ADDRESS: &[u32] = &[1, 3, 6, 1, 2, 1, 2, 2, 1, 6];
 pub const LIFE_COUNT: &[u32] = &[1, 3, 6, 1, 2, 1, 43, 10, 2, 1, 4];
 
 pub const MAX_VARBINDS: usize = 64;
@@ -213,6 +217,50 @@ pub struct SnmpInfo {
     pub name: String,
     pub languages: Vec<Language>,
     pub status: PrinterStatus,
+}
+
+/// What identifies the device: the serial number and the MAC address (empty
+/// when the printer does not say).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SnmpIdentity {
+    pub serial: String,
+    /// Twelve lowercase hex digits.
+    pub mac: String,
+}
+
+/// Ask for the serial number and the first real MAC address, within `budget`.
+pub fn identity(
+    host: &str,
+    port: u16,
+    community: &str,
+    budget: Duration,
+    cancel: &CancelToken,
+) -> Result<SnmpIdentity> {
+    let deadline = Deadline::after(budget);
+    let mut s = Snmp::new(host, port, community, Version::V2c)?;
+    let rem = || deadline.remaining().max(Duration::from_millis(300));
+    let rows = match s.walk(PRT_SERIAL, 1, budget.min(Duration::from_secs(2)), cancel) {
+        Ok(r) => r,
+        Err(Error::Timeout(_)) => {
+            s.version = Version::V1;
+            s.walk(PRT_SERIAL, 1, rem(), cancel)?
+        }
+        Err(e) => return Err(e),
+    };
+    let mut id = SnmpIdentity { serial: rows.first().map(|(_, v)| text(v)).unwrap_or_default(), ..Default::default() };
+    if let Ok(rows) = s.walk(IF_PHYS_ADDRESS, 8, rem(), cancel) {
+        id.mac = rows
+            .iter()
+            .filter_map(|(_, v)| match v {
+                Value::Str(b) if b.len() == 6 && b.iter().any(|x| *x != 0) => {
+                    Some(b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_default();
+    }
+    Ok(id)
 }
 
 /// prtInterpLangFamily (RFC 3805, PrtInterpreterLangFamilyTC) **[verify]**.
@@ -495,6 +543,19 @@ mod tests {
         assert_eq!(i.status.supplies[2].level, Some(10));
         assert!(i.status.supplies[2].low);
         assert_eq!(i.languages, vec![Language::Pcl, Language::PostScript, Language::Pclxl]);
+    }
+
+    #[test]
+    fn identity_from_a_fake_agent() {
+        let mut t = printer_table();
+        t.insert([PRT_SERIAL, &[1]].concat(), Value::Str(b"CN12345678".to_vec()));
+        t.insert([IF_PHYS_ADDRESS, &[1]].concat(), Value::Str(vec![0, 0, 0, 0, 0, 0]));
+        t.insert([IF_PHYS_ADDRESS, &[2]].concat(), Value::Str(vec![0x00, 0x1b, 0xa9, 0x0a, 0xbc, 0xde]));
+        let (port, h, stop) = agent(t, false);
+        let i = identity("127.0.0.1", port, "public", Duration::from_secs(5), &CancelToken::new()).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        h.join().unwrap();
+        assert_eq!((i.serial.as_str(), i.mac.as_str()), ("CN12345678", "001ba90abcde"));
     }
 
     #[test]

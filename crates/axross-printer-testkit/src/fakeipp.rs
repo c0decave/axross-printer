@@ -228,6 +228,23 @@ impl FakeIpp {
         self.state.lock().unwrap().jobs.clone()
     }
 
+    /// Say who this printer is: the `printer-uuid` and the serial number in
+    /// the Device ID (`SN:`).
+    pub fn set_identity(&self, uuid: &str, serial: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.attrs.retain(|a| a.name != "printer-uuid" && a.name != "printer-device-id");
+        st.attrs.push(Attribute::new("printer-uuid", Value::Uri(format!("urn:uuid:{uuid}"))));
+        st.attrs.push(Attribute::new(
+            "printer-device-id",
+            Value::Text(format!("MFG:Axross;MDL:Test LaserJet 9000;CMD:PDF,PWG,URF;CLS:PRINTER;SN:{serial};")),
+        ));
+    }
+
+    /// Requests answered so far.
+    pub fn requests(&self) -> usize {
+        self.state.lock().unwrap().requests
+    }
+
     pub fn sha256_of_cert1() -> String {
         sha_hex(crate::CERT1)
     }
