@@ -53,7 +53,15 @@ pub struct ConflictAsk {
 pub enum FilesDialog {
     None,
     NewFolder(String),
-    Rename { path: PathBuf, text: String },
+    Rename {
+        path: PathBuf,
+        text: String,
+    },
+    /// The new name belongs to a different file: replace it, keep both, or give up.
+    RenameTaken {
+        path: PathBuf,
+        name: String,
+    },
     ConfirmDelete(Vec<PathBuf>),
 }
 
@@ -726,6 +734,7 @@ impl App {
                 }
                 Err(e) => self.files.notice = Some((false, vec![format!("Rename: {e}")])),
             },
+            BRes::RenameTaken { path, name } => self.files.dialog = FilesDialog::RenameTaken { path, name },
             BRes::Preview { id, result } => {
                 if id != self.files.preview.id {
                     return;

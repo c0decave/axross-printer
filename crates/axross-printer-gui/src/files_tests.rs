@@ -313,8 +313,14 @@ fn file_operations_new_folder_rename_copy_cut_paste_conflicts_and_delete() {
     }
     h.step();
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply").click();
-    assert!(pump(&mut h, 10, |a| a.files.notice.as_ref().is_some_and(|n| n.1[0].contains("already exists"))));
-    h.state_mut().files.dialog = crate::files::FilesDialog::None;
+    // the name is taken by a different file: the window asks, and nothing has changed yet
+    assert!(pump(&mut h, 10, |a| matches!(a.files.dialog, crate::files::FilesDialog::RenameTaken { .. })));
+    assert!(dir.join("todo.txt").exists() && dir.join("a.pdf").exists());
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel").click();
+    h.step();
+    assert!(matches!(h.state().files.dialog, crate::files::FilesDialog::None));
+    assert!(dir.join("todo.txt").exists(), "cancelling replaces nothing");
+    assert!(std::fs::metadata(dir.join("a.pdf")).unwrap().len() > 100);
     // copy with Ctrl+C, paste into the new folder with Ctrl+V
     assert!(pump(&mut h, 10, |a| a.files.rows().iter().any(|e| e.name == "a.pdf")));
     h.state_mut().files.select_only(&dir.join("a.pdf"));

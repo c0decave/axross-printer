@@ -891,6 +891,7 @@ impl App {
             None,
             Make(String),
             Rename(PathBuf, String),
+            RenameAs(PathBuf, String, crate::fsops::Choice),
             Delete,
             Close,
         }
@@ -939,6 +940,25 @@ impl App {
                     });
                 });
             }
+            FilesDialog::RenameTaken { path, name } => {
+                egui::Modal::new(egui::Id::unique("files-rename-taken")).show(ctx, |ui| {
+                    ui.set_width(420.0);
+                    ui.label(RichText::new("A file with this name is already there").heading().color(p.ink));
+                    ui.label(RichText::new(name.as_str()).monospace().color(p.ink2));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Replace").clicked() {
+                            d = D::RenameAs(path.clone(), name.clone(), crate::fsops::Choice::Replace);
+                        }
+                        if ui.button("Keep both").clicked() {
+                            d = D::RenameAs(path.clone(), name.clone(), crate::fsops::Choice::KeepBoth);
+                        }
+                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            d = D::Close;
+                        }
+                    });
+                });
+            }
             FilesDialog::ConfirmDelete(paths) => {
                 egui::Modal::new(egui::Id::unique("files-delete")).show(ctx, |ui| {
                     ui.set_width(460.0);
@@ -974,7 +994,8 @@ impl App {
                 let parent = self.files.cwd.clone();
                 self.files.send(crate::browser::BReq::NewFolder { parent, name });
             }
-            D::Rename(path, name) => self.files.send(crate::browser::BReq::Rename { path, name }),
+            D::Rename(path, name) => self.files.send(crate::browser::BReq::Rename { path, name, choice: None }),
+            D::RenameAs(path, name, c) => self.files.send(crate::browser::BReq::Rename { path, name, choice: Some(c) }),
             D::Delete => self.files.confirm_delete(),
         }
         // a name conflict during a copy or a move
@@ -1049,6 +1070,11 @@ impl App {
                         (None, n) => {
                             format!("{n} printable file(s){}", if d.truncated { " (the first ones only)" } else { "" })
                         }
+                    };
+                    let count = if d.skipped_links > 0 {
+                        format!("{count}; {} link(s) to files left out", d.skipped_links)
+                    } else {
+                        count
                     };
                     ui.label(RichText::new(count).small().color(p.muted));
                 });

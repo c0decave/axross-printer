@@ -58,6 +58,8 @@ pub enum BReq {
     Rename {
         path: PathBuf,
         name: String,
+        /// The answer to "that name is taken" (None: not asked yet).
+        choice: Option<fsops::Choice>,
     },
     Preview {
         id: u64,
@@ -129,6 +131,11 @@ pub enum BRes {
     Renamed {
         from: PathBuf,
         result: Result<PathBuf, String>,
+    },
+    /// A different file already has the new name: the window asks.
+    RenameTaken {
+        path: PathBuf,
+        name: String,
     },
     Preview {
         id: u64,
@@ -279,10 +286,14 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::Answer { .. } => {}
         BReq::NewFolder { parent, name } => send(BRes::Folder(fsops::new_folder(&parent, &name))),
-        BReq::Rename { path, name } => {
-            let result = fsops::rename(&path, &name);
-            send(BRes::Renamed { from: path, result });
-        }
+        BReq::Rename { path, name, choice } => match fsops::rename_checked(&path, &name, choice) {
+            Err(fsops::RenameError::Exists(_)) if choice != Some(fsops::Choice::Skip) => {
+                send(BRes::RenameTaken { path, name })
+            }
+            Err(fsops::RenameError::Exists(_)) => send(BRes::Renamed { from: path, result: Err("cancelled".into()) }),
+            Err(e) => send(BRes::Renamed { from: path, result: Err(e.to_string()) }),
+            Ok(p) => send(BRes::Renamed { from: path, result: Ok(p) }),
+        },
         BReq::Preview { id, path } => {
             let Some(_slot) = Slot::take(sh) else {
                 return send(BRes::Preview { id, result: Err(TOO_MANY.into()) });
@@ -296,7 +307,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             let (mut files, mut dirs, mut errors) = (Vec::new(), Vec::new(), Vec::new());
             for p in paths.into_iter().take(5000) {
                 match std::fs::metadata(&p) {
-                    Ok(m) if m.is_dir() => dirs.push(fsops::printable_in(sh.fs.as_ref(), &p, recursive)),
+                    Ok(m) if m.is_dir() => dirs.push(fsops::printable_in(sh.fs.as_ref(), &p, recursive, false)),
                     Ok(m) if m.is_file() => files.push(p),
                     Ok(_) => errors.push((p, "not a regular file".into())),
                     Err(e) => errors.push((p, e.to_string())),

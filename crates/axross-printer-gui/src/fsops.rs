@@ -431,10 +431,31 @@ pub fn valid_file_name(name: &str) -> Result<(), String> {
     if n.chars().any(|c| c == '/' || c == '\\' || c == '\0' || c.is_control()) {
         return Err("a name cannot hold / \\ or control characters".into());
     }
-    if cfg!(windows) && n.chars().any(|c| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-        return Err("a name cannot hold : * ? \" < > |".into());
+    // direction overrides make a name read as another one (`gpj.exe` shown as `exe.jpg`)
+    if n.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')) {
+        return Err("a name cannot hold text-direction control characters".into());
+    }
+    if cfg!(windows) {
+        if n.chars().any(|c| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+            return Err("a name cannot hold : * ? \" < > |".into());
+        }
+        if n.ends_with('.') {
+            return Err("a name cannot end with a dot".into());
+        }
+    }
+    if is_reserved_device_name(n) && cfg!(windows) {
+        return Err("that name is reserved by Windows (CON, NUL, COM1, ...)".into());
     }
     Ok(())
+}
+
+/// `CON`, `NUL`, `COM1`, `LPT3.txt` ...: names Windows hands to a device.
+pub fn is_reserved_device_name(n: &str) -> bool {
+    let stem = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'0'..=b'9'))
 }
 
 pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
@@ -444,21 +465,149 @@ pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-/// Rename inside the same folder. Never replaces anything.
+/// Why a rename did not happen.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RenameError {
+    /// A different file is already there under the new name: the caller asks.
+    Exists(String),
+    Other(String),
+}
+
+impl std::fmt::Display for RenameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RenameError::Exists(n) => write!(f, "{n} already exists"),
+            RenameError::Other(e) => f.write_str(e),
+        }
+    }
+}
+
+/// Rename inside the same folder. Never replaces anything: a different
+/// file under the new name is reported as [`RenameError::Exists`]. The only
+/// existing name that is accepted is the file's own, differing in letter
+/// case, on a file system that does not tell the cases apart.
+#[cfg(test)]
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
-    valid_file_name(new_name)?;
-    let parent = path.parent().ok_or("this cannot be renamed")?;
-    let target = parent.join(new_name.trim());
+    rename_checked(path, new_name, None).map_err(|e| e.to_string())
+}
+
+/// [`rename`], with the user's answer to a name that is taken (Replace or
+/// Keep both; Skip does nothing).
+pub fn rename_checked(path: &Path, new_name: &str, choice: Option<Choice>) -> Result<PathBuf, RenameError> {
+    let other = |e: String| RenameError::Other(e);
+    valid_file_name(new_name).map_err(other)?;
+    let parent = path.parent().ok_or_else(|| other("this cannot be renamed".into()))?;
+    let new = new_name.trim();
+    let mut target = parent.join(new);
     if target == path {
         return Ok(target);
     }
-    let old = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let case_only = old == new_name.trim().to_lowercase();
-    if !case_only && std::fs::symlink_metadata(&target).is_ok() {
-        return Err(format!("{} already exists", new_name.trim()));
+    let fail = |e: &io::Error| other(format!("{}: {}", path.display(), err_text(e)));
+    match std::fs::symlink_metadata(&target) {
+        Ok(tm) => {
+            let old = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let case_only = old == new.to_lowercase();
+            let pm = std::fs::symlink_metadata(path).map_err(|e| fail(&e))?;
+            if case_only && same_object(path, &pm, &target, &tm) {
+                return rename_case_only(path, &target).map_err(other);
+            }
+            match choice {
+                None | Some(Choice::Skip) => return Err(RenameError::Exists(new.to_string())),
+                Some(Choice::KeepBoth) => target = unique_name(parent, new),
+                Some(Choice::Replace) => {
+                    // only like with like: a folder is never swapped for a file or the other way round
+                    if pm.is_dir() != tm.is_dir() {
+                        return Err(other("a file and a folder cannot replace each other".into()));
+                    }
+                    if tm.is_dir() {
+                        return Err(other("a folder is already there: it is not replaced".into()));
+                    }
+                    std::fs::rename(path, &target).map_err(|e| fail(&e))?;
+                    return Ok(target);
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(fail(&e)),
     }
-    std::fs::rename(path, &target).map_err(|e| format!("{}: {}", path.display(), err_text(&e)))?;
+    rename_no_replace(path, &target).map_err(|e| {
+        if e.kind() == io::ErrorKind::AlreadyExists { RenameError::Exists(new.to_string()) } else { fail(&e) }
+    })?;
     Ok(target)
+}
+
+/// Is `b` the very file `a` is (same device and inode; elsewhere the same
+/// resolved path)? Different names of one hard link count as one file.
+fn same_object(a: &Path, am: &std::fs::Metadata, b: &Path, bm: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = (a, b);
+        am.dev() == bm.dev() && am.ino() == bm.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (am, bm);
+        same_file(a, b)
+    }
+}
+
+/// `a.txt` -> `A.txt` where both names are one file (a case-insensitive file
+/// system): through a temporary name, because some systems ignore a rename
+/// that changes only the case. If the new name turns out to be a second
+/// entry after all (a hard link on a case-sensitive system), nothing changes.
+fn rename_case_only(path: &Path, target: &Path) -> Result<PathBuf, String> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut tmp = None;
+    for i in 0..32u32 {
+        let cand = dir.join(format!(".axp-case-{}-{i}", std::process::id()));
+        if std::fs::symlink_metadata(&cand).is_err() {
+            tmp = Some(cand);
+            break;
+        }
+    }
+    let tmp = tmp.ok_or("no free temporary name")?;
+    rename_no_replace(path, &tmp).map_err(|e| format!("{}: {}", path.display(), err_text(&e)))?;
+    if std::fs::symlink_metadata(target).is_ok() {
+        // the target is a name of its own: put it back, change nothing
+        let _ = rename_no_replace(&tmp, path);
+        return Err(format!("{} already exists", target.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    if let Err(e) = rename_no_replace(&tmp, target) {
+        let _ = rename_no_replace(&tmp, path);
+        return Err(format!("{}: {}", path.display(), err_text(&e)));
+    }
+    Ok(target.to_path_buf())
+}
+
+/// A rename that fails with `AlreadyExists` instead of replacing. For
+/// anything but a folder it is a hard link followed by removing the old name:
+/// `link(2)` refuses an existing name atomically, so a file appearing under the
+/// new name in the meantime is never overwritten. A folder (no hard links),
+/// and a file system without hard links, get the best check that is left: a
+/// look, then the rename.
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    let is_dir = std::fs::symlink_metadata(from).map(|m| m.is_dir())?;
+    if !is_dir {
+        match std::fs::hard_link(from, to) {
+            Ok(()) => {
+                return match std::fs::remove_file(from) {
+                    Ok(()) => Ok(()),
+                    Err(e) => {
+                        // both names exist: undo the new one so nothing is doubled
+                        let _ = std::fs::remove_file(to);
+                        Err(e)
+                    }
+                };
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+            Err(_) => {} // no hard links here: the check below
+        }
+    }
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(from, to)
 }
 
 /// `name (copy).ext`, `name (copy 2).ext`, ... the first that is free.
@@ -477,6 +626,12 @@ pub fn unique_name(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem} (copy {}){ext}", std::process::id()))
 }
 
+/// Remove a symbolic link itself (a link to a folder is a folder entry on
+/// Windows), never what it points to.
+fn remove_link(p: &Path) -> io::Result<()> {
+    std::fs::remove_file(p).or_else(|e| if cfg!(windows) { std::fs::remove_dir(p) } else { Err(e) })
+}
+
 fn exists_nofollow(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
 }
@@ -486,6 +641,133 @@ fn same_file(a: &Path, b: &Path) -> bool {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,
     }
+}
+
+/// Folders the tests declare to be mount points (a real mount needs root).
+#[cfg(test)]
+pub static FAKE_MOUNTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The mount points of this system (Linux: from `/proc/self/mountinfo`, which
+/// also shows a bind mount of the same file system).
+#[cfg(target_os = "linux")]
+fn system_mounts() -> &'static [PathBuf] {
+    static M: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    M.get_or_init(|| {
+        let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") else { return Vec::new() };
+        text.lines()
+            .take(20_000)
+            .filter_map(|l| l.split(' ').nth(4))
+            .map(|mp| {
+                // the kernel writes space, tab, newline and backslash as \040 style octal
+                let b = mp.as_bytes();
+                let (mut out, mut i) = (Vec::new(), 0);
+                while i < b.len() {
+                    if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+                        let v = (b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0');
+                        out.push(v);
+                        i += 4;
+                    } else {
+                        out.push(b[i]);
+                        i += 1;
+                    }
+                }
+                use std::os::unix::ffi::OsStringExt;
+                PathBuf::from(std::ffi::OsString::from_vec(out))
+            })
+            .collect()
+    })
+}
+
+/// Is the folder `p` (metadata `md`, not a link) the root of another file
+/// system: a different device than its parent folder, a mount listed by the
+/// system, or on Windows a reparse point that is not a link (a volume mount
+/// point). Neither deleting nor copying goes into such a folder.
+fn is_mount_point(p: &Path, md: &std::fs::Metadata) -> bool {
+    #[cfg(test)]
+    if FAKE_MOUNTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m == p) {
+        return true;
+    }
+    if !md.is_dir() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Some(parent) = p.parent().filter(|x| !x.as_os_str().is_empty())
+            && let Ok(pm) = std::fs::symlink_metadata(parent)
+            && pm.dev() != md.dev()
+        {
+            return true;
+        }
+        #[cfg(target_os = "linux")]
+        if let (Some(parent), Some(name)) = (p.parent(), p.file_name()) {
+            let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+            if let Ok(abs) = std::fs::canonicalize(parent) {
+                let abs = abs.join(name);
+                return system_mounts().iter().any(|m| *m == abs);
+            }
+        }
+        false
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        md.file_attributes() & 0x400 != 0 && !md.file_type().is_symlink()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
+}
+
+/// The first mount point at or below `top` (links are not entered).
+fn find_mount(top: &Path, cancel: &AtomicBool) -> Option<PathBuf> {
+    let mut stack = vec![top.to_path_buf()];
+    let mut seen = 0usize;
+    while let Some(p) = stack.pop() {
+        seen += 1;
+        if seen > 2_000_000 || cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        if !m.is_dir() {
+            continue;
+        }
+        if is_mount_point(&p, &m) {
+            return Some(p);
+        }
+        if let Ok(rd) = std::fs::read_dir(&p) {
+            stack.extend(rd.flatten().map(|e| e.path()));
+        }
+    }
+    None
+}
+
+/// A new, empty temporary file in `dir`: created with `O_EXCL` (and
+/// `O_NOFOLLOW`, mode 0600 where there is such a thing), so a link planted
+/// under a guessed name is never written through; the name is random, and a
+/// taken one is simply tried again.
+fn create_temp(dir: &Path) -> io::Result<(std::fs::File, PathBuf)> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
+    for _ in 0..32 {
+        // RandomState is seeded from the system's random source
+        let r = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let p = dir.join(format!(".axp-part-{:016x}", r ^ u64::from(std::process::id())));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        match o.open(&p) {
+            Ok(f) => return Ok((f, p)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
 }
 
 /// The bytes and files below the sources (links count as one file of no
@@ -522,6 +804,10 @@ struct Copier<'a, 'b> {
     rep: OpReport,
     last_report: Instant,
     last_bytes: u64,
+    /// A move: what was copied is remembered, so that only that is removed afterwards.
+    track: bool,
+    copied_files: Vec<PathBuf>,
+    copied_dirs: Vec<PathBuf>,
 }
 
 enum Flow {
@@ -597,6 +883,10 @@ impl Copier<'_, '_> {
         };
         self.prog.current = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let is_dir = md.is_dir();
+        if is_dir && !top && is_mount_point(src, &md) {
+            self.fail(src, "a mount point (another volume): not copied");
+            return Flow::Go;
+        }
         let dest = match self.resolve(src, dest, is_dir) {
             Ok(Some(d)) => d,
             Ok(None) => {
@@ -616,7 +906,21 @@ impl Copier<'_, '_> {
             }
             match std::fs::create_dir(&dest) {
                 Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && dest.is_dir() => {}
+                // a real folder is merged into; a link (even to a folder) is never
+                // followed: after "Replace" the link itself gives way to a new folder
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match std::fs::symlink_metadata(&dest) {
+                    Ok(m) if m.is_dir() => {}
+                    Ok(m) if m.file_type().is_symlink() => {
+                        if let Err(e) = remove_link(&dest).and_then(|()| std::fs::create_dir(&dest)) {
+                            self.fail(src, err_text(&e));
+                            return Flow::Go;
+                        }
+                    }
+                    _ => {
+                        self.fail(src, "a file is in the way");
+                        return Flow::Go;
+                    }
+                },
                 Err(e) => {
                     self.fail(src, err_text(&e));
                     return Flow::Go;
@@ -643,6 +947,9 @@ impl Copier<'_, '_> {
             {
                 let _ = std::fs::set_permissions(&dest, md.permissions());
             }
+            if self.track {
+                self.copied_dirs.push(src.to_path_buf());
+            }
             return Flow::Go;
         }
         let res = if md.file_type().is_symlink() {
@@ -656,6 +963,9 @@ impl Copier<'_, '_> {
             Ok(()) => {
                 self.rep.done += 1;
                 self.prog.files_done += 1;
+                if self.track {
+                    self.copied_files.push(src.to_path_buf());
+                }
                 if top {
                     self.rep.created.push(dest);
                 }
@@ -695,11 +1005,8 @@ impl Copier<'_, '_> {
         if std::fs::symlink_metadata(dest).map(|m| m.is_dir()).unwrap_or(false) {
             return Err("a folder is in the way".into());
         }
-        let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let tmp = dest.with_file_name(format!(".{name}.axp-part-{}", std::process::id()));
         let mut input = std::fs::File::open(src).map_err(|e| err_text(&e))?;
-        let mut out =
-            std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp).map_err(|e| err_text(&e))?;
+        let (mut out, tmp) = create_temp(dest.parent().unwrap_or(Path::new("."))).map_err(|e| err_text(&e))?;
         let mut buf = vec![0u8; 256 * 1024];
         let r: Result<(), String> = (|| {
             loop {
@@ -752,6 +1059,9 @@ pub fn transfer(
         rep: OpReport::default(),
         last_report: Instant::now(),
         last_bytes: 0,
+        track: mv,
+        copied_files: Vec::new(),
+        copied_dirs: Vec::new(),
     };
     c.tick(true);
     for src in srcs {
@@ -764,6 +1074,12 @@ pub fn transfer(
         };
         let dest = dest_dir.join(name);
         if mv {
+            // a volume mounted here is not ours to move (the rename fails, and the copy
+            // fallback would then empty the volume)
+            if std::fs::symlink_metadata(src).is_ok_and(|m| is_mount_point(src, &m)) {
+                c.fail(src, "a mount point (another volume): not moved");
+                continue;
+            }
             // moving something onto itself is nothing to do
             if same_file(src, &dest) && exists_nofollow(&dest) {
                 c.rep.skipped += 1;
@@ -779,7 +1095,7 @@ pub fn transfer(
                     c.fail(src, "a folder cannot be moved into itself");
                     continue;
                 }
-                if std::fs::rename(src, &dest).is_ok() {
+                if rename_no_replace(src, &dest).is_ok() {
                     c.rep.done += 1;
                     c.rep.created.push(dest);
                     continue;
@@ -790,20 +1106,36 @@ pub fn transfer(
             if let Flow::Stop = c.copy_one(src, &dest, true) {
                 break;
             }
-            // remove the source only when all of it arrived
+            // remove the source only when all of it arrived, and only what was copied:
+            // files that appeared in it meanwhile stay
             if c.rep.errors.len() == before_errors
                 && c.rep.skipped == before_skipped
                 && c.rep.created.len() > before_created
             {
-                let r = match std::fs::symlink_metadata(src) {
-                    Ok(m) if m.is_dir() => std::fs::remove_dir_all(src),
-                    Ok(_) => std::fs::remove_file(src),
-                    Err(e) => Err(e),
-                };
-                if let Err(e) = r {
-                    c.fail(src, format!("copied, but the original could not be removed: {}", err_text(&e)));
+                let (files, dirs) = (std::mem::take(&mut c.copied_files), std::mem::take(&mut c.copied_dirs));
+                let mut left = false;
+                for f in &files {
+                    if let Err(e) =
+                        std::fs::remove_file(f).or_else(|e| if cfg!(windows) { remove_link(f) } else { Err(e) })
+                        && e.kind() != io::ErrorKind::NotFound
+                    {
+                        c.fail(f, format!("copied, but the original could not be removed: {}", err_text(&e)));
+                        left = true;
+                    }
+                }
+                // children come before their parent in the list; a folder that still holds something new is kept
+                for d in &dirs {
+                    if let Err(e) = std::fs::remove_dir(d)
+                        && e.kind() != io::ErrorKind::NotFound
+                        && !left
+                    {
+                        c.fail(d, "copied, but the original folder holds new files and was kept");
+                        left = true;
+                    }
                 }
             }
+            c.copied_files.clear();
+            c.copied_dirs.clear();
         } else if let Flow::Stop = c.copy_one(src, &dest, true) {
             break;
         }
@@ -831,7 +1163,22 @@ pub fn delete(paths: &[PathBuf], cancel: &AtomicBool, progress: &mut ProgressFn<
             continue;
         }
         let r = match std::fs::symlink_metadata(p) {
-            Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
+            Ok(m) if m.is_dir() => {
+                // never into a mounted volume: remove_dir_all does not stop at a mount point
+                if let Some(mp) = find_mount(p, cancel) {
+                    rep.errors.push((
+                        p.clone(),
+                        if mp == *p {
+                            "this is a mount point (another volume): not deleted".into()
+                        } else {
+                            format!("contains a mount point ({}): not deleted", mp.display())
+                        },
+                    ));
+                    prog.files_done += 1;
+                    continue;
+                }
+                std::fs::remove_dir_all(p)
+            }
             Ok(_) => std::fs::remove_file(p),
             Err(e) => Err(e),
         };
@@ -852,19 +1199,33 @@ pub fn delete(paths: &[PathBuf], cancel: &AtomicBool, progress: &mut ProgressFn<
 pub struct DirFiles {
     pub path: PathBuf,
     pub files: Vec<PathBuf>,
-    /// There were more than the cap.
+    /// There were more than the caps (files or folders looked at).
     pub truncated: bool,
     pub error: Option<String>,
+    /// Links to files that were left out (a link can point anywhere).
+    pub skipped_links: usize,
 }
 
 pub const MAX_DROP_FILES: usize = 500;
+/// Folders a drop looks into at most (a drop of `/usr` must not walk the disk).
+pub const MAX_DROP_DIRS: usize = 2000;
 
 /// The printable files in `dir` (not below it unless `recursive`, then at
-/// most 4 levels deep), sorted by name, at most [`MAX_DROP_FILES`].
-pub fn printable_in(fs: &dyn Fs, dir: &Path, recursive: bool) -> DirFiles {
-    let mut out = DirFiles { path: dir.to_path_buf(), files: Vec::new(), truncated: false, error: None };
+/// most 4 levels deep), sorted by name, at most [`MAX_DROP_FILES`] files in
+/// at most [`MAX_DROP_DIRS`] folders. Only regular files are listed: a link
+/// (it may point at any file of the user, such as a key) is counted and left
+/// out unless `follow_links`; pipes, devices and sockets never are listed.
+pub fn printable_in(fs: &dyn Fs, dir: &Path, recursive: bool, follow_links: bool) -> DirFiles {
+    let mut out =
+        DirFiles { path: dir.to_path_buf(), files: Vec::new(), truncated: false, error: None, skipped_links: 0 };
     let mut queue = VecDeque::from([(dir.to_path_buf(), 0usize)]);
+    let mut dirs_seen = 0usize;
     while let Some((d, depth)) = queue.pop_front() {
+        dirs_seen += 1;
+        if dirs_seen > MAX_DROP_DIRS {
+            out.truncated = true;
+            return out;
+        }
         let mut entries = match fs.list(&d) {
             Ok(e) => e,
             Err(e) => {
@@ -884,6 +1245,14 @@ pub fn printable_in(fs: &dyn Fs, dir: &Path, recursive: bool) -> DirFiles {
                     queue.push_back((e.path, depth + 1));
                 }
             } else if e.kind.printable() {
+                if e.is_link && !follow_links {
+                    out.skipped_links += 1;
+                    continue;
+                }
+                // a pipe or a device named `x.txt` is not a file to print
+                if !e.is_link && std::fs::symlink_metadata(&e.path).is_ok_and(|m| !m.is_file()) {
+                    continue;
+                }
                 if out.files.len() >= MAX_DROP_FILES {
                     out.truncated = true;
                     return out;
@@ -1261,12 +1630,291 @@ mod tests {
         put(&d.join("f/c.zip"), "x");
         put(&d.join("f/.hidden.pdf"), "x");
         put(&d.join("f/sub/d.pdf"), "x");
-        let flat = printable_in(&RealFs, &d.join("f"), false);
+        let flat = printable_in(&RealFs, &d.join("f"), false, false);
         assert_eq!(flat.files.len(), 2);
-        let deep = printable_in(&RealFs, &d.join("f"), true);
+        let deep = printable_in(&RealFs, &d.join("f"), true, false);
         assert_eq!(deep.files.len(), 3);
-        let missing = printable_in(&RealFs, &d.join("nope"), false);
+        let missing = printable_in(&RealFs, &d.join("nope"), false, false);
         assert!(missing.error.is_some() && missing.files.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---- review 3
+
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    #[test]
+    fn rename_onto_a_name_that_differs_only_in_case_never_replaces_a_different_file() {
+        let d = tmp("r3-rename-case");
+        put(&d.join("a.txt"), "small");
+        put(&d.join("A.txt"), "capital");
+        // on a case-sensitive file system these are two files: the rename is refused ...
+        let same_fs_entry = std::fs::read_dir(&d).unwrap().count() == 1;
+        if !same_fs_entry {
+            let e = rename_checked(&d.join("a.txt"), "A.txt", None).unwrap_err();
+            assert_eq!(e, RenameError::Exists("A.txt".into()));
+            assert_eq!((read(&d.join("a.txt")).as_str(), read(&d.join("A.txt")).as_str()), ("small", "capital"));
+            // ... and the user can decide: keep both
+            let kept = rename_checked(&d.join("a.txt"), "A.txt", Some(Choice::KeepBoth)).unwrap();
+            assert_eq!(read(&kept), "small");
+            assert_eq!(read(&d.join("A.txt")), "capital");
+            // ... or replace
+            put(&d.join("b.txt"), "bee");
+            put(&d.join("B.txt"), "BEE");
+            rename_checked(&d.join("b.txt"), "B.txt", Some(Choice::Replace)).unwrap();
+            assert_eq!(read(&d.join("B.txt")), "bee");
+            assert!(!d.join("b.txt").exists());
+            // skip: nothing happens
+            put(&d.join("c.txt"), "c");
+            put(&d.join("C.txt"), "C");
+            assert!(rename_checked(&d.join("c.txt"), "C.txt", Some(Choice::Skip)).is_err());
+            assert_eq!(read(&d.join("C.txt")), "C");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_link_under_the_other_case_is_not_the_same_directory_entry() {
+        let d = tmp("r3-rename-hardlink");
+        put(&d.join("a.txt"), "x");
+        std::fs::hard_link(d.join("a.txt"), d.join("A.txt")).unwrap();
+        // one inode, two entries: the case-only path through a temporary name must put everything back
+        assert!(rename(&d.join("a.txt"), "A.txt").is_err());
+        assert!(d.join("a.txt").exists() && d.join("A.txt").exists());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "no temporary name is left");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_case_only_rename_of_a_free_name_works() {
+        let d = tmp("r3-rename-free");
+        put(&d.join("a.txt"), "x");
+        let t = rename(&d.join("a.txt"), "A.txt").unwrap();
+        assert_eq!(t, d.join("A.txt"));
+        let names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("A.txt")]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rename_no_replace_refuses_an_existing_name_atomically() {
+        let d = tmp("r3-noreplace");
+        put(&d.join("a"), "A");
+        put(&d.join("b"), "B");
+        let e = rename_no_replace(&d.join("a"), &d.join("b")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!((read(&d.join("a")), read(&d.join("b"))), ("A".into(), "B".into()));
+        std::fs::create_dir(d.join("dir")).unwrap();
+        std::fs::create_dir(d.join("dir2")).unwrap();
+        assert!(rename_no_replace(&d.join("dir"), &d.join("dir2")).is_err());
+        rename_no_replace(&d.join("a"), &d.join("c")).unwrap();
+        assert!(!d.join("a").exists() && read(&d.join("c")) == "A");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_link_under_the_old_temp_name_is_never_written_through() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("r3-plant");
+        put(&d.join("src/f.txt"), "NEW");
+        put(&d.join("victim.txt"), "ORIGINAL");
+        std::fs::create_dir_all(d.join("dst")).unwrap();
+        // the name the old code used (.NAME.axp-part-PID) and a few guesses
+        for n in [format!(".f.txt.axp-part-{}", std::process::id()), ".axp-part-0".to_string()] {
+            std::os::unix::fs::symlink(d.join("victim.txt"), d.join("dst").join(n)).unwrap();
+        }
+        let r = transfer(
+            &[d.join("src/f.txt")],
+            &d.join("dst"),
+            false,
+            &AtomicBool::new(false),
+            &mut no_ask(),
+            &mut |_| {},
+        );
+        assert!(r.errors.is_empty(), "{r:?}");
+        assert_eq!(read(&d.join("victim.txt")), "ORIGINAL");
+        assert_eq!(read(&d.join("dst/f.txt")), "NEW");
+        // the temp file itself: exclusive, private, no link followed
+        let (f, p) = create_temp(&d.join("dst")).unwrap();
+        drop(f);
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        // an existing entry (a link) at a drawn name is skipped, never opened
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        assert_eq!(o.open(&p).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_on_a_folder_conflict_does_not_follow_a_link_out_of_the_tree() {
+        let d = tmp("r3-dirlink");
+        put(&d.join("src/sub/f.txt"), "F");
+        put(&d.join("outside/keep.txt"), "K");
+        std::fs::create_dir_all(d.join("dst")).unwrap();
+        std::os::unix::fs::symlink(d.join("outside"), d.join("dst/sub")).unwrap();
+        let mut ask = |_: &Path| Some(Answer { choice: Choice::Replace, all: true });
+        let r = transfer(&[d.join("src/sub")], &d.join("dst"), false, &AtomicBool::new(false), &mut ask, &mut |_| {});
+        assert!(r.errors.is_empty(), "{r:?}");
+        assert!(!d.join("outside/f.txt").exists(), "nothing was written through the link");
+        assert_eq!(read(&d.join("outside/keep.txt")), "K");
+        let m = std::fs::symlink_metadata(d.join("dst/sub")).unwrap();
+        assert!(m.is_dir() && !m.file_type().is_symlink());
+        assert_eq!(read(&d.join("dst/sub/f.txt")), "F");
+        // a link planted deeper in a merged tree
+        put(&d.join("src2/t/inner/g.txt"), "G");
+        put(&d.join("dst2/t/readme"), "r");
+        std::os::unix::fs::symlink(d.join("outside"), d.join("dst2/t/inner")).unwrap();
+        let r = transfer(&[d.join("src2/t")], &d.join("dst2"), false, &AtomicBool::new(false), &mut ask, &mut |_| {});
+        assert!(r.errors.is_empty(), "{r:?}");
+        assert!(!d.join("outside/g.txt").exists());
+        // and a plain file in the way of a folder is an error, not a merge
+        put(&d.join("src3/x/h.txt"), "H");
+        put(&d.join("dst3/x"), "file");
+        let r = transfer(&[d.join("src3/x")], &d.join("dst3"), false, &AtomicBool::new(false), &mut ask, &mut |_| {});
+        assert_eq!(r.errors.len(), 1, "{r:?}");
+        assert_eq!(read(&d.join("dst3/x")), "file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn fake_mount(p: &Path) {
+        FAKE_MOUNTS.lock().unwrap().push(p.to_path_buf());
+    }
+
+    #[test]
+    fn delete_and_copy_never_go_into_a_mount_point() {
+        let d = tmp("r3-mount");
+        put(&d.join("tree/a.txt"), "A");
+        put(&d.join("tree/usb/precious.txt"), "P");
+        put(&d.join("tree/usb/deep/more.txt"), "M");
+        fake_mount(&d.join("tree/usb"));
+        // delete: refused as a whole, nothing is removed anywhere
+        let r = delete(&[d.join("tree")], &AtomicBool::new(false), &mut |_| {});
+        assert_eq!((r.done, r.errors.len()), (0, 1), "{r:?}");
+        assert!(r.errors[0].1.contains("mount point"), "{:?}", r.errors);
+        assert!(d.join("tree/a.txt").exists() && d.join("tree/usb/deep/more.txt").exists());
+        // the mount itself is not deleted either
+        let r = delete(&[d.join("tree/usb")], &AtomicBool::new(false), &mut |_| {});
+        assert_eq!(r.errors.len(), 1, "{r:?}");
+        assert!(d.join("tree/usb/precious.txt").exists());
+        // copy: the rest arrives, the mounted volume is reported and left out
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        let r = transfer(&[d.join("tree")], &d.join("out"), false, &AtomicBool::new(false), &mut no_ask(), &mut |_| {});
+        assert_eq!(r.errors.len(), 1, "{r:?}");
+        assert!(d.join("out/tree/a.txt").exists() && !d.join("out/tree/usb/precious.txt").exists());
+        // move: the mount is refused, the source of the rest stays complete
+        let r = transfer(
+            &[d.join("tree/usb")],
+            &d.join("moved"),
+            true,
+            &AtomicBool::new(false),
+            &mut no_ask(),
+            &mut |_| {},
+        );
+        assert_eq!(r.errors.len(), 1, "{r:?}");
+        assert!(d.join("tree/usb/precious.txt").exists());
+        let _ = std::fs::remove_dir_all(&d);
+        FAKE_MOUNTS.lock().unwrap().clear();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_real_device_change_is_seen_as_a_mount() {
+        // /proc is its own file system below /: the same test the code uses for a USB stick
+        if let Ok(m) = std::fs::symlink_metadata("/proc") {
+            if m.is_dir() && std::fs::symlink_metadata("/proc/self").is_ok() {
+                assert!(is_mount_point(Path::new("/proc"), &m));
+            }
+        }
+        let d = tmp("r3-notmount");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        assert!(!is_mount_point(&d.join("sub"), &std::fs::symlink_metadata(d.join("sub")).unwrap()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_folder_lists_regular_files_only() {
+        let d = tmp("r3-droplinks");
+        put(&d.join("f/real.txt"), "x");
+        put(&d.join("secret/id_rsa"), "KEY");
+        std::os::unix::fs::symlink(d.join("secret/id_rsa"), d.join("f/notes.txt")).unwrap();
+        std::os::unix::fs::symlink(d.join("secret"), d.join("f/linked")).unwrap();
+        let r = printable_in(&RealFs, &d.join("f"), true, false);
+        assert_eq!(r.files, vec![d.join("f/real.txt")]);
+        assert_eq!(r.skipped_links, 1);
+        // only when the user chose to
+        let r = printable_in(&RealFs, &d.join("f"), true, true);
+        assert_eq!(r.files.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_drop_of_a_big_tree_is_bounded_in_folders() {
+        let d = tmp("r3-dropdirs");
+        for i in 0..(MAX_DROP_DIRS + 50) {
+            std::fs::create_dir_all(d.join(format!("f/d{i:05}"))).unwrap();
+        }
+        let r = printable_in(&RealFs, &d.join("f"), true, false);
+        assert!(r.truncated && r.files.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn names_with_direction_overrides_or_windows_device_names_are_checked() {
+        assert!(valid_file_name("photo\u{202E}gpj.exe").is_err());
+        assert!(valid_file_name("a\u{2066}b").is_err());
+        assert!(
+            is_reserved_device_name("CON") && is_reserved_device_name("nul.txt") && is_reserved_device_name("com1")
+        );
+        assert!(!is_reserved_device_name("console.txt") && !is_reserved_device_name("COM10"));
+        if cfg!(windows) {
+            assert!(valid_file_name("NUL").is_err() && valid_file_name("x.").is_err());
+        }
+    }
+
+    #[test]
+    fn a_move_removes_only_what_was_copied() {
+        let d = tmp("r3-move-new");
+        put(&d.join("src/big.bin"), &"x".repeat(5 << 20));
+        put(&d.join("src/small.txt"), "s");
+        let src = d.join("src");
+        let mut added = false;
+        let newfile = d.join("src/arrived-meanwhile.txt");
+        let mut prog = |p: &Progress| {
+            // the first 4 MiB report comes while big.bin is being copied
+            if p.bytes_done > 0 && !added {
+                added = true;
+                std::fs::write(&newfile, "new").unwrap();
+            }
+        };
+        // force the copy path (the destination folder is on the same device, so rename would win): ask for a conflict-free name only
+        let mut c = Copier {
+            cancel: &AtomicBool::new(false),
+            ask: &mut no_ask(),
+            progress: &mut prog,
+            remembered: None,
+            prog: Progress::default(),
+            rep: OpReport::default(),
+            last_report: Instant::now(),
+            last_bytes: 0,
+            track: true,
+            copied_files: Vec::new(),
+            copied_dirs: Vec::new(),
+        };
+        let _ = c.copy_one(&src, &d.join("dst"), true);
+        assert!(newfile.exists(), "the copy was observed");
+        assert!(c.copied_dirs.contains(&src) && c.copied_files.len() == 2);
+        // what transfer() does after a clean copy
+        for f in &c.copied_files {
+            std::fs::remove_file(f).unwrap();
+        }
+        assert!(std::fs::remove_dir(&src).is_err(), "the new file keeps the folder");
+        assert!(newfile.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
