@@ -22,6 +22,9 @@ pub enum Mode {
     WrapPdf,
     /// Rendered by us and encoded.
     Raster,
+    /// The user asked for the bytes as they are (`--as-is`): whatever the
+    /// format, no conversion of any kind.
+    AsIs,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,12 +40,25 @@ pub struct Plan {
     /// Copies are written into the data (raw, LPD, USB), not sent as `copies`.
     pub copies_in_data: bool,
     pub notes: Vec<String>,
+    /// Things that were asked for and cannot be done (a warning for the user:
+    /// the job goes on without them).
+    pub warnings: Vec<String>,
+    /// The document format to announce when it is not one of [`Language`]
+    /// (as-is mode: `image/png`, `application/octet-stream`).
+    pub mime_override: Option<String>,
+    /// How it goes out, for the plan line: IPP, raw 9100, LPD or USB.
+    pub protocol: &'static str,
 }
 
 impl Plan {
     pub fn describe(&self) -> String {
         match self.mode {
             Mode::Passthrough => format!("send the file as {} (unchanged)", self.language),
+            Mode::AsIs => format!(
+                "send the file as it is: {} over {}, bytes unchanged, nothing converted",
+                self.mime_override.as_deref().unwrap_or(self.language.mime()),
+                self.protocol
+            ),
             Mode::WrapPdf => format!("make a PDF ({}) and send it", self.media.name),
             Mode::Raster => format!(
                 "render at {} dpi, {} on {}, encode as {}",
@@ -208,9 +224,142 @@ fn no_language_error(spec: &PrinterSpec) -> Error {
     ))
 }
 
+fn protocol_name(spec: &PrinterSpec) -> &'static str {
+    match spec.uri.scheme {
+        Scheme::Ipp => "IPP",
+        Scheme::Ipps => "IPPS",
+        Scheme::Socket => "raw 9100",
+        Scheme::Lpd => "LPD",
+        Scheme::Usb => "USB",
+    }
+}
+
+/// The document format a file is announced as in as-is mode.
+pub fn as_is_mime(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Pdf => "application/pdf",
+        Kind::Jpeg => "image/jpeg",
+        Kind::Png => "image/png",
+        Kind::PwgRaster => "image/pwg-raster",
+        Kind::Urf => "image/urf",
+        Kind::PclXl => "application/vnd.hp-PCLXL",
+        Kind::Pcl => "application/vnd.hp-PCL",
+        Kind::PostScript => "application/postscript",
+        Kind::Text => "text/plain",
+        Kind::Unknown => "application/octet-stream",
+    }
+}
+
+/// The setting "send files as they are when possible", for this printer: its
+/// own choice wins over the general setting.
+pub fn as_is_preferred(settings: &axross_printer_core::Settings, saved: &axross_printer_core::SavedPrinter) -> bool {
+    saved.as_is.unwrap_or(settings.as_is)
+}
+
+/// Does the printer take this file's format as it is (so "when possible" applies)?
+fn takes_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind) -> bool {
+    if kind == Kind::Unknown {
+        return false;
+    }
+    if spec.is_ipp() {
+        let mime = as_is_mime(kind);
+        return caps.is_some_and(|c| c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime)));
+    }
+    kind_language(kind).is_some_and(|l| spec.saved.language == Some(l))
+}
+
+/// The as-is plan: the bytes go out unchanged, whatever the planner would
+/// have done. What cannot be honoured without rendering is a warning.
+fn plan_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts: &JobOptions) -> Result<Plan> {
+    let ipp = spec.is_ipp();
+    let media = match &opts.media {
+        Some(m) => MediaSize::resolve(m)?,
+        None => MediaSize::resolve("a4").expect("a4"),
+    };
+    let media_pt = ((media.w as f64 * 72.0 / 2540.0).round() as u32, (media.h as f64 * 72.0 / 2540.0).round() as u32);
+    let mime = as_is_mime(kind);
+    let mut warnings = Vec::new();
+    let mut ranges_by_printer = false;
+    if ipp {
+        if let Some(c) = caps
+            && !c.formats.is_empty()
+            && !c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime))
+        {
+            warnings.push(format!(
+                "the printer does not list {mime} as a document format it takes: sent anyway, it may refuse or print garbage"
+            ));
+        }
+        if !opts.ranges.is_all() {
+            if caps.is_none_or(|c| c.page_ranges) {
+                ranges_by_printer = true;
+                if !matches!(kind, Kind::Pdf | Kind::Jpeg) {
+                    warnings.push(format!("page ranges are left to the printer for {mime}: it may ignore them"));
+                }
+            } else {
+                warnings.push("page ranges ignored: the printer does not apply them and the file is not rendered here".into());
+            }
+        }
+    } else {
+        if !opts.ranges.is_all() {
+            warnings.push("page ranges ignored: they need rendering and the file is sent as it is".into());
+        }
+        if opts.pjl_wrap {
+            // copies, duplex and paper go into the PJL envelope
+            if opts.color != Color::Auto {
+                warnings.push("colour mode ignored: it cannot be set for a file sent as it is".into());
+            }
+            if opts.quality != axross_printer_core::Quality::Normal {
+                warnings.push("quality ignored: it cannot be set for a file sent as it is".into());
+            }
+            if opts.media.as_deref().is_some_and(|m| axross_printer_raw::pjl::paper_name(m).is_none()) {
+                warnings.push("paper size ignored: PJL has no name for it".into());
+            }
+        } else {
+            if opts.copies > 1 {
+                warnings.push("copies cannot be set for a file sent as it is without --pjl-wrap: sent once".into());
+            }
+            if opts.duplex != Duplex::Off {
+                warnings.push("two-sided printing cannot be set for a file sent as it is without --pjl-wrap".into());
+            }
+            if opts.media.is_some() {
+                warnings.push("paper size cannot be set for a file sent as it is without --pjl-wrap".into());
+            }
+            if opts.color != Color::Auto || opts.quality != axross_printer_core::Quality::Normal {
+                warnings.push("colour mode and quality cannot be set for a file sent as it is".into());
+            }
+        }
+        if opts.orientation != axross_printer_core::Orientation::Auto {
+            warnings.push("orientation ignored: it needs rendering and the file is sent as it is".into());
+        }
+    }
+    if opts.scaling != axross_printer_core::Scaling::Fit {
+        warnings.push("scaling ignored: it needs rendering and the file is sent as it is".into());
+    }
+    if opts.dpi.is_some() || opts.format.is_some() {
+        warnings.push("--dpi and --format ignored: nothing is rendered or converted".into());
+    }
+    Ok(Plan {
+        language: kind_language(kind).unwrap_or(Language::Pdf),
+        mode: Mode::AsIs,
+        dpi: 0,
+        format: PixelFormat::Rgb8,
+        media,
+        media_pt,
+        ranges_by_printer,
+        copies_in_data: false,
+        notes: Vec::new(),
+        warnings,
+        mime_override: Some(mime.to_string()),
+        protocol: protocol_name(spec),
+    })
+}
+
 /// Decide how to print a document of `kind` with `pages` pages.
 pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts: &JobOptions) -> Result<Plan> {
     opts.validate()?;
+    if opts.as_is || (opts.as_is_when_possible && opts.format.is_none() && takes_as_is(spec, caps, kind)) {
+        return plan_as_is(spec, caps, kind, opts);
+    }
     let ipp = spec.is_ipp();
     let mut accepted = accepted_languages(spec, caps);
     if let Some(f) = opts.format {
@@ -273,6 +422,9 @@ pub fn plan_job(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opt
         ranges_by_printer: false,
         copies_in_data: !ipp,
         notes: Vec::new(),
+        warnings: Vec::new(),
+        mime_override: None,
+        protocol: protocol_name(spec),
     };
 
     // 1. ready-made printer data: only to a printer that speaks it

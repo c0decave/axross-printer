@@ -36,6 +36,11 @@ pub struct SavedPrinter {
     /// Ask the printer for status through SNMP (community `public`).
     #[serde(default = "yes")]
     pub snmp: bool,
+    /// Send files to this printer as they are (`Some(true)`: whenever it takes
+    /// the format), always convert (`Some(false)`), or follow the general
+    /// setting (`None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_is: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -81,11 +86,15 @@ pub struct Settings {
     /// ask before sending code that cannot be checked (the old default).
     #[serde(default)]
     pub strict_scan: bool,
+    /// Send a file as it is, without rendering it here, whenever the printer
+    /// takes its format (off by default; a printer can override it).
+    #[serde(default)]
+    pub as_is: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { scan_warnings: true, strict_scan: false }
+        Settings { scan_warnings: true, strict_scan: false, as_is: false }
     }
 }
 
@@ -370,9 +379,9 @@ mod tests {
     fn settings_default_to_warnings_on_and_strict_off() {
         let d = tmp("settings");
         let s = Store::at(&d);
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: false });
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: false, as_is: false });
         s.update_settings(|x| x.strict_scan = true).unwrap();
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true });
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true, as_is: false });
         s.update_settings(|x| {
             x.strict_scan = false;
             x.scan_warnings = false;
@@ -382,7 +391,7 @@ mod tests {
         assert!(t.contains("scan_warnings = false") && t.contains("strict_scan = false"), "{t}");
         // a missing key keeps its default
         std::fs::write(d.join("settings.toml"), "strict_scan = true\n").unwrap();
-        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true });
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true, as_is: false });
         std::fs::write(d.join("settings.toml"), "= broken").unwrap();
         assert!(s.load_settings().is_err());
         s.update_settings(|x| x.strict_scan = true).unwrap();

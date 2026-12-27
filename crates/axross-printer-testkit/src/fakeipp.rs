@@ -37,6 +37,8 @@ pub struct Job {
 
 #[derive(Default)]
 pub struct State {
+    /// Take a document of any format (a printer that lists less than it prints).
+    pub accept_any_format: bool,
     pub attrs: Vec<Attribute>,
     pub jobs: Vec<Job>,
     pub ops: Vec<u16>,
@@ -450,7 +452,7 @@ fn respond(st: &Arc<Mutex<State>>, req: Message) -> Message {
                 .find(|a| a.name == "document-format-supported")
                 .map(|a| a.values.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
-            if !supported.contains(&format) {
+            if !s.accept_any_format && !supported.contains(&format) {
                 return status_msg(req.version, 0x040a, req.request_id);
             }
             if req.code == 0x0004 {

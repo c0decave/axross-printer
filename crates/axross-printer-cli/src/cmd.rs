@@ -321,6 +321,8 @@ fn add(rest: &[String]) -> Result<i32> {
             ("pjl", ' ', false),
             ("no-pjl", ' ', false),
             ("no-snmp", ' ', false),
+            ("as-is", ' ', false),
+            ("render", ' ', false),
             ("no-check", ' ', false),
             ("usb", ' ', false),
         ],
@@ -358,6 +360,7 @@ fn add(rest: &[String]) -> Result<i32> {
             paper: p.get("paper").map(str::to_string),
             allow_plain_ipp: p.flag("allow-plain-ipp"),
             pjl: p.flag("pjl"),
+            as_is: if p.flag("as-is") { Some(true) } else if p.flag("render") { Some(false) } else { None },
             snmp: !p.flag("no-snmp"),
         };
     if uri.scheme == Scheme::Ipp {
@@ -538,12 +541,24 @@ fn print(rest: &[String]) -> Result<i32> {
             ("save", ' ', true),
             ("offline", ' ', true),
             ("wait", ' ', false),
+            ("as-is", ' ', false),
+            ("raw-file", ' ', false),
+            ("pjl-wrap", ' ', false),
+            ("render", ' ', false),
         ],
     )?;
     if p.pos.is_empty() {
         return Err(Error::Usage("print FILE... -P PRINTER".into()));
     }
-    let opts = opts_of(&p)?;
+    let mut opts = opts_of(&p)?;
+    opts.as_is = p.flag("as-is") || p.flag("raw-file");
+    opts.pjl_wrap = p.flag("pjl-wrap");
+    if opts.pjl_wrap && !opts.as_is {
+        return Err(Error::Usage("--pjl-wrap goes with --as-is (the envelope around a file sent as it is)".into()));
+    }
+    if opts.as_is && p.flag("render") {
+        return Err(Error::Usage("--as-is and --render contradict each other".into()));
+    }
     let store = store()?;
     let ctx = make_ctx(&p, &store)?;
     let json = p.flag("json");
@@ -564,6 +579,13 @@ fn print(rest: &[String]) -> Result<i32> {
     } else {
         printer_arg(&p, &store, &ctx)?
     };
+    // "send files as they are when possible" (the setting, or the printer's own
+    // choice); --render turns it off for this run, --as-is forces it
+    if !opts.as_is && !p.flag("render") {
+        opts.as_is_when_possible =
+            axross_printer_engine::plan::as_is_preferred(&store.load_settings().unwrap_or_default(), &spec.saved);
+    }
+    let opts = opts;
     let save = p.get("save");
     if save.is_some() && p.pos.len() > 1 {
         return Err(Error::Usage("--save takes one file".into()));
@@ -626,7 +648,7 @@ fn print(rest: &[String]) -> Result<i32> {
             Ok((plan, bytes, pages, job_id, state, validated)) => {
                 if json {
                     json_out(
-                        json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "scan_warnings": warnings, "dry_run": dry}),
+                        json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "as_is": plan.mode == axross_printer_engine::Mode::AsIs, "warnings": plan.warnings, "scan_warnings": warnings, "dry_run": dry}),
                     );
                 } else {
                     println!("{file}: {}", plan.describe());

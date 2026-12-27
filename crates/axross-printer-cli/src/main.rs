@@ -15,6 +15,7 @@ USAGE
   axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]
                     [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]
   axross-printer add NAME --usb [N]       save a USB printer (N: its number in `discover --usb`)
+        (add ... --as-is | --render: this printer gets files as they are whenever it takes the format | never)
   axross-printer remove NAME
   axross-printer printers [--json]
   axross-printer info    -P PRINTER [--json]
@@ -34,6 +35,14 @@ PRINT OPTIONS
   --color | --gray | --mono     --quality draft|normal|high     --pages 1-3,7
   --orientation portrait|landscape     --scale fit|fill|none     --dpi N
   --format auto|pdf|pwg|urf|pclm|pclxl|pcl|ps|jpeg|text     --title TEXT     --hide-name
+  --as-is, --raw-file   send the file's bytes exactly as they are: nothing rendered, converted or wrapped. The format
+                    is announced as sniffed (IPP: application/pdf, .../postscript, image/jpeg, ... or application/octet-stream;
+                    a format the printer does not list is warned about and sent anyway). Options that need
+                    rendering (scaling, dpi, orientation, page ranges on raw printers) are ignored with a warning;
+                    IPP job attributes (copies, sides, media, colour, page ranges the printer applies) still go along.
+  --pjl-wrap        with --as-is to raw 9100, LPD or USB: add only the PJL envelope (UEL, JOB, EOJ) and carry
+                    copies, duplex and paper in it. Without it the bytes only, even if the printer's profile says pjl
+  --render          never send as it is in this run (overrides the setting and the printer's own choice)
   --dry-run         show the plan and convert, send nothing
   --save FILE       write the converted data to FILE instead of sending it
   --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg

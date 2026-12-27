@@ -26,6 +26,8 @@ pub enum Event {
     /// The scanner found something in a file that is sent as it is (a
     /// warning; the file is sent).
     ScanWarning(ScanWarning),
+    /// How the file goes out: as it is (nothing converted) or converted here.
+    Mode { as_is: bool },
     Rendering { done: u32, total: u32 },
     Sending { sent: u64, total: u64 },
     Sent { job_id: Option<u32> },
@@ -249,11 +251,31 @@ pub fn prepare_bytes(
     ev: &mut dyn FnMut(Event),
 ) -> Result<Prepared> {
     let kind = sniff(&bytes);
+    // the user's "send it as it is": the bytes go out untouched, whatever the
+    // format; the scanner still looks (as the settings say), only text and
+    // common images are not printer programs
+    let asis_plan = if opts.as_is || opts.as_is_when_possible { Some(plan_job(spec, caps, kind, opts)?) } else { None };
+    if let Some(probe) = asis_plan.filter(|p| p.mode == Mode::AsIs) {
+        if scan_wanted(ctx) && !matches!(kind, Kind::Jpeg | Kind::Png | Kind::PwgRaster | Kind::Urf | Kind::Text) {
+            check_passthrough(&bytes, ctx, ev)?;
+        }
+        let mut plan = probe;
+        if opts.pjl_wrap && !spec.is_ipp() && axross_printer_render::sniff::skip_pjl(&bytes).len() != bytes.len() {
+            plan.warnings.push("the file has its own PJL: it is not wrapped again".into());
+        }
+        ev(Event::Mode { as_is: true });
+        ev(Event::Info(plan.describe()));
+        for w in &plan.warnings {
+            ev(Event::Info(format!("warning: {w}")));
+        }
+        return Ok(Prepared { plan, payload: Arc::new(bytes), pages: 0, name: name.to_string() });
+    }
     // ready-made printer data is looked through first
     if scan_wanted(ctx) && kind.is_printer_language() {
         check_passthrough(&bytes, ctx, ev)?;
     }
     let probe_plan = plan_job(spec, caps, kind, opts)?;
+    ev(Event::Mode { as_is: false });
     let b = budget(ctx);
     if kind.is_printer_language() {
         ev(Event::Info(probe_plan.describe()));
@@ -279,6 +301,8 @@ pub fn prepare_bytes(
             }
             _ => (Arc::new(wrap::image_to_pdf(&doc, plan.media_pt, opts.scaling, opts.orientation, &b)?), 1),
         },
+        // (handled above, before anything is read or rendered)
+        Mode::AsIs => return Err(Error::Local("internal error: an as-is plan reached the renderer".into())),
         Mode::Raster => {
             let (v, n) = encode_raster(&doc, &plan, spec, caps, opts, ctx, ev)?;
             (Arc::new(v), n)
@@ -345,13 +369,26 @@ pub fn send(
     let mut final_state = None;
     match spec.uri.scheme {
         Scheme::Ipp | Scheme::Ipps => {
-            let attrs = job_attributes(opts, caps, p.plan.ranges_by_printer);
-            let mime = p.plan.language.mime();
+            let as_is = p.plan.mode == Mode::AsIs;
+            // as it is: nothing is scaled here (a pure rendering option), the rest are job attributes
+            let eff;
+            let attr_opts = if as_is {
+                eff = JobOptions { scaling: axross_printer_core::Scaling::Fit, ..opts.clone() };
+                &eff
+            } else {
+                opts
+            };
+            let attrs = job_attributes(attr_opts, caps, p.plan.ranges_by_printer);
+            let mime = p.plan.mime_override.as_deref().unwrap_or(p.plan.language.mime());
+            // a format the printer does not list is sent anyway (warned about
+            // when planned): Validate-Job would only refuse it first
+            let unlisted = as_is
+                && caps.is_some_and(|c| !c.formats.is_empty() && !c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime)));
             let payload = p.payload.clone();
             let name = p.name.clone();
             let id = spec.with_ipp(ctx, |c| {
                 // an unsupported option fails before any data is sent
-                if caps.is_none_or(|c| c.operations.is_empty() || c.operations.contains(&0x04)) {
+                if !unlisted && caps.is_none_or(|c| c.operations.is_empty() || c.operations.contains(&0x04)) {
                     c.validate_job(attrs.clone(), mime, &name)?;
                 }
                 ev(Event::Sending { sent: 0, total });
@@ -413,6 +450,22 @@ pub fn send(
 /// The job wrapped in PJL when the profile says so (never for data that
 /// already carries its own PJL).
 fn pjl_wrap(spec: &PrinterSpec, p: &Prepared, opts: &JobOptions) -> Result<Arc<Vec<u8>>> {
+    if p.plan.mode == Mode::AsIs {
+        // as it is: the bytes only, whatever the profile says; only with
+        // --pjl-wrap the envelope (UEL, JOB, EOJ), and no ENTER LANGUAGE
+        if !opts.pjl_wrap || axross_printer_render::sniff::skip_pjl(&p.payload).len() != p.payload.len() {
+            return Ok(p.payload.clone());
+        }
+        let job = PjlJob {
+            name: p.name.clone(),
+            language: None,
+            copies: (opts.copies > 1).then_some(opts.copies),
+            duplex: (opts.duplex != axross_printer_core::Duplex::Off).then_some(opts.duplex),
+            paper: opts.media.as_deref().and_then(axross_printer_raw::pjl::paper_name).map(str::to_string),
+            resolution: None,
+        };
+        return job.wrap(&p.payload).map(Arc::new);
+    }
     let lang = p.plan.language;
     if !spec.saved.pjl
         || lang.pjl_language().is_none()
@@ -579,6 +632,9 @@ mod tests {
                 ranges_by_printer: false,
                 copies_in_data: true,
                 notes: vec![],
+                warnings: vec![],
+                mime_override: None,
+                protocol: "raw 9100",
             },
             payload: Arc::new(payload.to_vec()),
             pages: 1,

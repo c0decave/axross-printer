@@ -712,3 +712,227 @@ fn the_policy_comes_from_the_settings_file() {
     store.update_settings(|s| s.strict_scan = true).unwrap();
     assert_eq!(axross_printer_engine::Ctx::new(&store).scan, ScanPolicy::Strict, "strict wins");
 }
+
+// ------------------------------------------------------------ send as it is
+
+fn as_is() -> JobOptions {
+    JobOptions { as_is: true, ..Default::default() }
+}
+
+fn events_of(
+    spec: &axross_printer_engine::PrinterSpec,
+    path: &str,
+    o: &JobOptions,
+    ctx: &Ctx,
+) -> (axross_printer_core::Result<axross_printer_engine::JobResult>, Vec<Event>) {
+    let mut evs = Vec::new();
+    let r = print_file(spec, path, o, ctx, false, &mut |e| evs.push(e));
+    (r, evs)
+}
+
+fn warnings_of(evs: &[Event]) -> Vec<String> {
+    evs.iter()
+        .filter_map(|e| match e {
+            Event::Info(m) => m.strip_prefix("warning: ").map(str::to_string),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn as_is_puts_the_files_own_bytes_on_the_wire_for_ipp_raw_and_lpd() {
+    let e = env("asis-wire");
+    let pdf = sample_pdf(3);
+    let path = e.file("d.pdf", &pdf);
+    // IPP: the PDF, byte for byte, announced as application/pdf; copies and sides still go as attributes
+    let fi = FakeIpp::start(false);
+    e.save("laser", &fi.uri(), |_| {});
+    let o = JobOptions { copies: 2, duplex: axross_printer_core::Duplex::Long, ..as_is() };
+    let (r, evs) = events_of(&resolve(&e.store, "laser").unwrap(), &path, &o, &e.ctx);
+    let r = r.unwrap();
+    assert_eq!(r.plan.mode, Mode::AsIs);
+    assert!(evs.iter().any(|v| matches!(v, Event::Mode { as_is: true })));
+    let j = &fi.jobs()[0];
+    assert_eq!((sha_hex(&j.data), j.format.as_str()), (sha_hex(&pdf), "application/pdf"));
+    let names: Vec<_> = j.attrs.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"copies") && names.contains(&"sides"), "{names:?}");
+    // raw 9100 whose profile says PJL and PCL XL: as it is means the bytes only, no wrapper, no conversion
+    let f9 = Fake9100::start();
+    e.save("rawprn", &f9.uri(), |p| {
+        p.language = Some(Language::Pclxl);
+        p.pjl = true;
+        p.snmp = false;
+    });
+    let (r, evs) = events_of(&resolve(&e.store, "rawprn").unwrap(), &path, &as_is(), &e.ctx);
+    r.unwrap();
+    assert!(warnings_of(&evs).is_empty(), "{:?}", warnings_of(&evs));
+    let got = f9.wait_jobs(1).remove(0);
+    assert_eq!(sha_hex(&got), sha_hex(&pdf), "the PDF to a PCL XL printer, untouched");
+    // LPD: the data file is the file
+    let fl = FakeLpd::start();
+    e.save("lpdprn", &fl.uri("raw"), |p| {
+        p.language = Some(Language::Pcl);
+        p.snmp = false;
+    });
+    let (r, _) = events_of(&resolve(&e.store, "lpdprn").unwrap(), &path, &as_is(), &e.ctx);
+    r.unwrap();
+    let job = fl.wait_jobs(1).remove(0);
+    assert_eq!(sha_hex(&job.data), sha_hex(&pdf));
+    assert!(job.control.contains("\nlraw") || job.control.contains("l"), "binary data file: {}", job.control);
+    // a raw printer with no language at all takes it too: nothing here needs one
+    let f2 = Fake9100::start();
+    e.save("nolang", &f2.uri(), |p| p.snmp = false);
+    let (r, _) = events_of(&resolve(&e.store, "nolang").unwrap(), &path, &as_is(), &e.ctx);
+    r.unwrap();
+    assert_eq!(sha_hex(&f2.wait_jobs(1)[0]), sha_hex(&pdf));
+}
+
+#[test]
+fn as_is_announces_the_sniffed_format_and_warns_about_an_unlisted_one_but_sends() {
+    let e = env("asis-format");
+    let f = FakeIpp::start(false);
+    e.save("laser", &f.uri(), |_| {});
+    let spec = resolve(&e.store, "laser").unwrap();
+    // a printer that prints more than it lists
+    let ps = b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n".to_vec();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&[0u8; 64]);
+    let blob = vec![0x13u8, 0x37, 0x00, 0xff, 0x42, 0x42, 0x01, 0x02, 0x03];
+    // first against a printer that refuses what it did not list: the warning came, the printer said no
+    let refused = e.file("a.ps", &ps);
+    let (r, evs) = events_of(&spec, &refused, &as_is(), &e.ctx);
+    assert!(matches!(r, Err(Error::Rejected { .. })), "{r:?}");
+    assert!(warnings_of(&evs).iter().any(|x| x.contains("does not list application/postscript")), "{:?}", warnings_of(&evs));
+    f.state.lock().unwrap().accept_any_format = true;
+    for (name, data, mime) in [
+        ("a.ps", ps.clone(), "application/postscript"),
+        ("b.png", png.clone(), "image/png"),
+        ("c.bin", blob.clone(), "application/octet-stream"),
+    ] {
+        let path = e.file(name, &data);
+        let before = f.jobs().len();
+        let (r, evs) = events_of(&spec, &path, &as_is(), &e.ctx);
+        r.unwrap_or_else(|err| panic!("{name}: {err}"));
+        let j = &f.jobs()[before];
+        assert_eq!((j.format.as_str(), sha_hex(&j.data)), (mime, sha_hex(&data)), "{name}");
+        let w = warnings_of(&evs);
+        let listed = f.state.lock().unwrap().attrs.iter().any(|a| {
+            a.name == "document-format-supported"
+                && a.values.iter().any(|v| format!("{v:?}").to_lowercase().contains(&mime.to_lowercase()))
+        });
+        assert_eq!(
+            w.iter().any(|x| x.contains("does not list") && x.contains(mime)),
+            !listed,
+            "{name}: listed={listed} warnings={w:?}"
+        );
+    }
+    assert!(f.jobs().len() == 3, "all three were sent");
+}
+
+#[test]
+fn as_is_ignores_what_needs_rendering_with_a_warning() {
+    use axross_printer_core::{Orientation, Scaling};
+    let e = env("asis-ignored");
+    let pdf = sample_pdf(2);
+    let path = e.file("d.pdf", &pdf);
+    // IPP: scaling and dpi are ignored (no print-scaling attribute), the pure attributes stay
+    let fi = FakeIpp::start(false);
+    e.save("laser", &fi.uri(), |_| {});
+    let o = JobOptions { scaling: Scaling::Fill, dpi: Some(150), orientation: Orientation::Landscape, copies: 3, ..as_is() };
+    let (r, evs) = events_of(&resolve(&e.store, "laser").unwrap(), &path, &o, &e.ctx);
+    r.unwrap();
+    let w = warnings_of(&evs);
+    assert!(w.iter().any(|x| x.contains("scaling ignored")), "{w:?}");
+    assert!(w.iter().any(|x| x.contains("--dpi")), "{w:?}");
+    let names: Vec<_> = fi.jobs()[0].attrs.iter().map(|a| a.name.clone()).collect();
+    assert!(!names.iter().any(|n| n == "print-scaling"), "{names:?}");
+    assert!(names.iter().any(|n| n == "copies") && names.iter().any(|n| n == "orientation-requested"), "{names:?}");
+    // raw: page ranges, copies, duplex and paper cannot be done without the envelope
+    let f9 = Fake9100::start();
+    e.save("rawprn", &f9.uri(), |p| {
+        p.language = Some(Language::Pclxl);
+        p.snmp = false;
+        p.duplex = true;
+    });
+    let o = JobOptions {
+        copies: 2,
+        duplex: axross_printer_core::Duplex::Long,
+        media: Some("a4".into()),
+        ranges: PageRanges::parse("1").unwrap(),
+        ..as_is()
+    };
+    let (r, evs) = events_of(&resolve(&e.store, "rawprn").unwrap(), &path, &o, &e.ctx);
+    r.unwrap();
+    let w = warnings_of(&evs);
+    for needle in ["page ranges ignored", "copies cannot be set", "two-sided", "paper size"] {
+        assert!(w.iter().any(|x| x.contains(needle)), "{needle}: {w:?}");
+    }
+    assert_eq!(sha_hex(&f9.wait_jobs(1)[0]), sha_hex(&pdf), "still the file, once");
+}
+
+#[test]
+fn pjl_wrap_adds_only_the_envelope_and_carries_copies_duplex_and_paper() {
+    let e = env("asis-pjl");
+    let ps = b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n".to_vec();
+    let path = e.file("job.ps", &ps);
+    let f = Fake9100::start();
+    e.save("psprn", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "psprn").unwrap();
+    let o = JobOptions {
+        copies: 3,
+        duplex: axross_printer_core::Duplex::Short,
+        media: Some("a4".into()),
+        pjl_wrap: true,
+        ..as_is()
+    };
+    let (r, evs) = events_of(&spec, &path, &o, &e.ctx);
+    r.unwrap();
+    assert!(warnings_of(&evs).is_empty(), "{:?}", warnings_of(&evs));
+    let got = f.wait_jobs(1).remove(0);
+    let text = String::from_utf8_lossy(&got).to_string();
+    assert!(got.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"job.ps\"\r\n"), "{text:?}");
+    assert!(text.contains("@PJL SET QTY=3") && text.contains("DUPLEX=ON") && text.contains("BINDING=SHORTEDGE") && text.contains("@PJL SET PAPER=A4"));
+    assert!(!text.contains("ENTER LANGUAGE"), "the envelope only: the file says what it is");
+    let start = got.windows(ps.len()).position(|w| w == ps.as_slice()).expect("the file inside, unchanged");
+    let tail = String::from_utf8_lossy(&got[start + ps.len()..]).to_string();
+    assert!(tail.contains("@PJL EOJ NAME=\"job.ps\""), "{tail:?}");
+    // a file with its own PJL is not wrapped twice
+    let own = e.file("own.prn", b"\x1b%-12345X@PJL JOB NAME=\"x\"\r\n@PJL ENTER LANGUAGE=POSTSCRIPT\r\n%!PS\nshowpage\n\x1b%-12345X");
+    let (r, evs) = events_of(&spec, &own, &o, &e.ctx);
+    r.unwrap();
+    assert!(warnings_of(&evs).iter().any(|w| w.contains("own PJL")), "{:?}", warnings_of(&evs));
+    let second = f.wait_jobs(2).remove(1);
+    assert_eq!(second.windows(10).filter(|w| *w == b"@PJL JOB N").count(), 1);
+}
+
+#[test]
+fn as_is_when_possible_applies_only_to_formats_the_printer_takes() {
+    let e = env("asis-possible");
+    let f = Fake9100::start();
+    e.save("psprn", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+        p.pjl = true;
+    });
+    let spec = resolve(&e.store, "psprn").unwrap();
+    let ps = e.file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let pdf = e.file("a.pdf", &sample_pdf(1));
+    let o = JobOptions { as_is_when_possible: true, ..Default::default() };
+    let (r, _) = events_of(&spec, &ps, &o, &e.ctx);
+    assert_eq!(r.unwrap().plan.mode, Mode::AsIs, "PostScript to a PostScript printer");
+    let got = f.wait_jobs(1).remove(0);
+    assert!(!got.starts_with(b"\x1b%-12345X"), "no PJL profile wrapping when sent as it is");
+    let (r, _) = events_of(&spec, &pdf, &o, &e.ctx);
+    assert_eq!(r.unwrap().plan.mode, Mode::Raster, "a PDF is not PostScript: converted as usual");
+    // the setting and the printer's own choice
+    let s = axross_printer_core::Settings { as_is: true, ..Default::default() };
+    let mut saved = spec.saved.clone();
+    assert!(axross_printer_engine::plan::as_is_preferred(&s, &saved));
+    saved.as_is = Some(false);
+    assert!(!axross_printer_engine::plan::as_is_preferred(&s, &saved), "the printer's choice wins");
+    saved.as_is = Some(true);
+    assert!(axross_printer_engine::plan::as_is_preferred(&Default::default(), &saved));
+}

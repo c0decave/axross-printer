@@ -325,3 +325,56 @@ fn password_from_a_file_goes_only_over_tls() {
     assert_eq!(code(&o), 2, "{}", err(&o));
     assert!(p.state.lock().unwrap().auth_headers.is_empty());
 }
+
+#[test]
+fn as_is_sends_the_bytes_and_the_settings_and_flags_decide() {
+    let t = T::new("asis");
+    let f = Fake9100::start();
+    let o = t.run(&["add", "raw1", &f.uri(), "--no-snmp"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let pdf_bytes = sample_pdf(2);
+    let pdf = t.file("b.pdf", &pdf_bytes);
+    // --as-is (and its alias): the file's bytes, no PJL although the profile says pjl
+    for flag in ["--as-is", "--raw-file"] {
+        let o = t.run(&["print", &pdf, "-P", "raw1", flag]);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        assert!(out(&o).contains("send the file as it is: application/pdf over raw 9100"), "{}", out(&o));
+    }
+    let jobs = f.wait_jobs(2);
+    assert!(jobs.iter().all(|j| j == &pdf_bytes), "byte for byte");
+    // options that need rendering: warned about, not refused
+    let o = t.run(&["print", &pdf, "-P", "raw1", "--as-is", "-n", "2", "--scale", "fill", "--json"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["as_is"], true);
+    let w = j["warnings"].to_string();
+    assert!(w.contains("copies cannot be set") && w.contains("scaling ignored"), "{w}");
+    let o = t.run(&["print", &pdf, "-P", "raw1", "--as-is", "-n", "2"]);
+    assert!(err(&o).contains("warning: copies cannot be set"), "{}", err(&o));
+    // --pjl-wrap: the envelope only, with the copies in it
+    let o = t.run(&["print", &pdf, "-P", "raw1", "--as-is", "--pjl-wrap", "-n", "2"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let wrapped = f.wait_jobs(5).remove(4);
+    assert!(wrapped.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"b.pdf\""), "{:?}", String::from_utf8_lossy(&wrapped[..40]));
+    assert!(String::from_utf8_lossy(&wrapped[..80]).contains("QTY=2") && !String::from_utf8_lossy(&wrapped[..120]).contains("ENTER LANGUAGE"));
+    assert!(wrapped.windows(pdf_bytes.len()).any(|w| w == pdf_bytes.as_slice()));
+    // usage errors
+    assert_eq!(code(&t.run(&["print", &pdf, "-P", "raw1", "--pjl-wrap"])), 2);
+    assert_eq!(code(&t.run(&["print", &pdf, "-P", "raw1", "--as-is", "--render"])), 2);
+    // the setting: "as they are when possible" applies to a format the printer takes (PCL XL here), a PDF is still converted
+    std::fs::write(t.dir.join("cfg/settings.toml"), "as_is = true\n").unwrap();
+    let o = t.run(&["print", &pdf, "-P", "raw1", "--dry-run"]);
+    assert!(out(&o).contains("render at"), "{}", out(&o));
+    let ps = t.file("c.ps", b"%!PS-Adobe-3.0\nshowpage\n");
+    let o = t.run(&["add", "psp", &f.uri(), "--language", "ps", "--no-snmp"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = t.run(&["print", &ps, "-P", "psp", "--dry-run"]);
+    assert!(out(&o).contains("send the file as it is: application/postscript"), "{}", out(&o));
+    // --render beats the setting; the printer's own --as-is beats it the other way round
+    let o = t.run(&["print", &ps, "-P", "psp", "--dry-run", "--render"]);
+    assert!(!out(&o).contains("as it is"), "{}", out(&o));
+    let o = t.run(&["add", "psq", &f.uri(), "--language", "ps", "--no-snmp", "--render"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let o = t.run(&["print", &ps, "-P", "psq", "--dry-run"]);
+    assert!(!out(&o).contains("as it is"), "{}", out(&o));
+}

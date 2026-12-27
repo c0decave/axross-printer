@@ -208,6 +208,18 @@ pub struct JobOptions {
     pub format: Option<Language>,
     /// Force a resolution in dpi (square).
     pub dpi: Option<u32>,
+    /// Send the file's bytes as they are: no rendering, no conversion, no
+    /// wrapping (CLI `--as-is`). Options that would need rendering are ignored
+    /// with a warning.
+    pub as_is: bool,
+    /// Send as it is whenever the printer takes the file's format (the
+    /// setting "always send files as they are when possible"); otherwise the
+    /// file is converted as usual.
+    pub as_is_when_possible: bool,
+    /// With `as_is` to a raw, LPD or USB printer: wrap the bytes in the PJL
+    /// envelope (UEL, `@PJL JOB`, `EOJ`) and let it carry copies, duplex and
+    /// paper. Off: the bytes only.
+    pub pjl_wrap: bool,
 }
 
 impl Default for JobOptions {
@@ -225,6 +237,9 @@ impl Default for JobOptions {
             hide_name: false,
             format: None,
             dpi: None,
+            as_is: false,
+            as_is_when_possible: false,
+            pjl_wrap: false,
         }
     }
 }
