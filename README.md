@@ -2,7 +2,7 @@
 
 Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port 9100 with PJL, LPD and USB. No CUPS, no Windows spooler. Linux, macOS and Windows, as a CLI and an egui GUI that share one engine.
 
-**Status: before the first release (0.1.0).** Built and tested against fake printers on loopback and against reference files written by CUPS; **not yet run on real printers, and the Windows and macOS code is not yet run at all** (see [what is verified](docs/README-full.md#what-is-verified)).
+**Status: before 0.1.0, not yet tested on real printers.** Built and tested against fake printers on loopback and against reference files written by CUPS; **not yet run on real printers, and the Windows and macOS code is not yet run at all** (see [what is verified](docs/README-full.md#what-is-verified)).
 
 ![The printer list, status, supplies and the queue](docs/screenshots/main-dark.png)
 
@@ -21,9 +21,13 @@ Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port
 5. **IPPS by default, with certificate pinning** (trust on first use): you see the fingerprint, a changed certificate is a hard error. Plain `ipp://` only per printer, with a warning.
 6. **Status you can read**: state, reasons, supplies, page count, job queue, cancel, identify (IPP, SNMP Printer-MIB, PJL).
 7. **Discovery**: mDNS/DNS-SD, an opt-in subnet probe, USB printers.
-8. **Careful by construction**: PJL is a typed builder (no file system or settings commands); ready-made PS/PCL files (and PDFs sent as they are) are scanned as a heuristic guard, not a sandbox, and refused when they contain printer control or can hide code, unless you say so ([docs/SCANNER.md](docs/SCANNER.md)).
+8. **Careful by construction**: PJL is a typed builder (no file system or settings commands); ready-made PS/PCL files (and PDFs sent as they are) are scanned, and the scan is a heuristic guard, not a sandbox: named printer-control operations (PJL file system, `setsystemparams`, the printer's disk) are refused; PostScript that builds code while it runs is a warning that the printer would run arbitrary code, and you agree per job (`--allow-dynamic-ps`, or the dialog in the GUI) ([docs/SCANNER.md](docs/SCANNER.md)).
 9. **Never freezes**: every socket, USB handle and render runs on a worker with a time budget and a cancel; tested against printers that accept and then stall.
 10. **No telemetry, no listening sockets**: the only traffic is to printers you name or find on the local link.
+
+### Sending a ready-made `.ps`, `.pcl` or `.prn` file
+
+The scanner is honest about what it can do: PostScript is a programming language, so it cannot prove a file harmless. What it **does** reliably: it finds named device operations in the text (and refuses them), and PJL outside an allow-list. What it **cannot** do: see through a program that computes what it runs. Such a file gets a clear warning with the reasons, and you decide for this one job. Many drivers write files like this, so it is not proof of an attack; sending one still means the printer runs the file's code. Printing a PDF or an image never has the problem. Details, what is verified and the limits: [docs/SCANNER.md](docs/SCANNER.md).
 
 ## Quickstart
 

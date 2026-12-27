@@ -5,37 +5,121 @@ Applies to files that axross-printer sends **as they are**: a ready `.ps`, `.pcl
 unchanged. Files that the tool converts itself (images, text, a PDF that is rendered
 to raster) never reach the printer as the user wrote them and are not scanned.
 
-## It is a heuristic guard, not a sandbox
+## Threat model, in one page
 
-PostScript is Turing-complete. It can build, decode and run any program at run time,
-so **no scanner can prove that a PostScript file is harmless**, and a blocklist of
-dangerous operators can never be complete. The scanner is therefore a guard for files
-the **user chooses to send raw**: it works the other way round (an allow-list for PJL;
-"anything that can hide code is suspicious" for PostScript), it reduces the accident
-and the lazy attack, and it says so when it refuses. It does not stop a determined
-attacker who controls the file **and** can make the user pass `--allow-printer-control`,
-and it cannot know what a particular printer's firmware does with a data stream.
+**What is attacked.** A printer runs the PostScript, PJL and PCL it is sent. A file you
+are given can use them to change the printer (set a password, write its disk, change
+its network settings, leave data behind for the next user), or to make the printer
+run a program of the author's choice. The user wants to print the file, not to hand
+the printer to its author.
+
+**What a scanner can honestly promise.** PostScript is Turing-complete. A program can
+build any operator name at run time, walk `systemdict`, patch a procedure with `put`,
+or decode its own code from data. **No scanner can prove a PostScript file harmless**,
+and a list of forbidden operators always loses. So the scanner does not try to be a
+blocklist. It sorts what it finds into two classes and says which is which.
+
+| Class | What it is | What happens |
+|---|---|---|
+| **Control** (hard) | A *named* device operation in plain text: PJL outside the allow-list (file system, `DEFAULT`, `INITIALIZE`, ...), `setsystemparams`, `setdevparams`, `setpassword`, `startjob`, `exitserver`, `deletefile`, `filenameforall`, a file on `%disk` / `%flash` / `%rom` / `%os` / ..., a file opened for writing, PCL escapes that change permanent state | Refused. Only `--allow-printer-control` (CLI) lifts it. The GUI never sends it. `--allow-dynamic-ps` does **not** lift it. |
+| **Dynamic code** | PostScript that builds or looks up code while it runs, so the scanner cannot say what it does (details below), or a page language the scanner does not know | A **warning**, not a silent refusal: "the printer would run arbitrary PostScript from this file". CLI: refused with the reasons, sent for this one job with `--allow-dynamic-ps` (which still warns). GUI: a confirmation dialog that lists the reasons; the safe button ("Do not send") is the default, the other is "Send anyway (this file only)". |
+
+Many ordinary printer drivers write dynamic code, so it is not proof of an attack. It is
+a statement that the file is not just a page description.
+
+### What is reliable
+
+* A **named** dangerous operation, device name or PJL command in the **plain text** of the
+  file is found wherever it stands: in code, in a string, in a comment, in a block the
+  tokeniser skipped, in a segment after any number of UEL sequences, in a PostScript
+  program that sits inside PCL data, a PDF or a KPDL/BR-Script segment. The tokeniser can
+  be desynchronised by a program that reads the job stream (it is, deliberately, by
+  `currentfile ... readstring` in a DSC document): the check for these words does not
+  depend on the tokeniser.
+* PJL is checked against an allow-list, line by line; anything else is refused.
+* PCL 5 escape sequences that delete or make fonts and macros permanent, or configure
+  the printer, are found by a walk of the escape grammar.
+* The scan is linear in the size of the file and bounded (50 findings, 100000 UEL).
+
+### What is best effort
+
+* **Dynamic code is recognised by patterns**, and a determined author can write a program
+  that reaches an operator by a path none of them covers. The patterns are:
+  * `dictstack`, `execuserobject`, `internaldict`, `token`, `run`, `cvn` of a name that is
+    then looked up, `cvx` on anything but a literal array/procedure, `exec` on anything but
+    a procedure literal, `stopped` on a computed object, `load` / `where` of a name built
+    from a string, `get` from `systemdict`/`statusdict` with a computed key;
+  * `forall` over `systemdict`, `statusdict`, `currentdict` (a dictionary walk reaches every
+    operator), and `put` / `putinterval` into a procedure that was defined earlier
+    (patched code);
+  * writes into `systemdict` or `statusdict` outside a short list of driver settings;
+  * `quit` at the top level, `eexec` outside a font resource, `runlibfile` outside a DSC
+    document, reads of the job stream (`currentfile`) other than the ASCII85/ASCIIHex
+    filter that carries image data;
+  * binary tokens (bytes 0x80 to 0x9f outside strings and comments), control bytes inside the
+    program, an unterminated string, and "encoded data" that is really words;
+  * a PJL language the scanner does not know (scanned as PostScript *and* PCL, with no
+    idiom allowed), `/Subtype /PS` in a PDF, a PostScript program inside a PDF.
+* **Idioms of real drivers are allowed** when the document is DSC-conforming (`%!PS-Adobe-`)
+  and the language is not an unknown one: `{version cvx exec} stopped`, `get exec` of a
+  literal key (`systemdict /languagelevel get exec`, `statusdict /setpage get exec`,
+  `/key 2 copy known {get exec}`), `[ ... ] cvx`, `currentfile cvx exec` (the rest of the
+  file is read in the clear, by the scanner too), `quit` inside a procedure
+  (Microsoft's `FatalErrorIf`), `runlibfile`, a Type 1 font in `%%BeginResource: font` or
+  `%%BeginFont` (below), reading the job stream with the document's own procedures
+  (`currentfile buf readline`, Adobe Illustrator prologs), `statusdict` settings such as
+  `manualfeed`. **This list is a statement of provenance, not of safety**: a file can forge
+  a DSC header and then use the same idioms, so a clean result of such a file means "no known
+  pattern", never "harmless".
+* An embedded **Type 1 font** (`currentfile eexec` in a font resource) is decrypted with
+  the public cipher of the font format. In the plain text the named operations and
+  device names are refused, and `cvx`, `cvn`, `token`, `dictstack`, `runlibfile` are dynamic
+  code. Everything else a font program can do is not checked.
+
+### What is not covered (known limits)
+
+* **When you pass `--allow-dynamic-ps` (or click "Send anyway"), the printer runs the file.**
+  A program that is dynamic can reach `setsystemparams`, `startjob`, the printer's disk and
+  the rest *without naming them in plain text*, and nothing here stops that. The named-operation
+  refusal is a guarantee about plain text only. This is the residual risk of the override.
+  Never send dynamic PostScript from a source you do not trust. Printing a PDF or an image
+  does not have the problem.
+* Compressed or encrypted data is not looked into: a PDF's streams, Flate / LZW / DCT data,
+  an ASCII85 block (its words are searched as text, not decoded). `/Subtype /PS` and `%!PS`
+  in a PDF are found only in the clear.
+* How a particular printer's firmware parses a stream (what it does with a NUL, a form feed
+  or a vendor language) is not known. The scanner follows the documented grammars
+  (UEL, PJL, PostScript, PCL 5, DSC) and, where printers differ, takes the stricter reading
+  (the first `ENTER LANGUAGE` wins as on a printer, and a later one that names PostScript or an
+  unknown language is scanned too; any control byte may end a line before `@PJL`).
+* No interpreter is run. Everything above was written from the language references and
+  checked against fixtures, never against a printer or a PostScript interpreter.
+* A DSC document may read the job stream with its own procedures (`currentfile buf readline`,
+  as Adobe Illustrator prologs do). The printer then skips bytes that the scanner reads as
+  program text, or the other way round: a program can use that to hide code from the
+  tokeniser. Named operations are still found (that check does not use the tokeniser), but
+  dynamic code can be hidden this way. Only a DSC document gets this allowance.
 
 What really protects: print PDF or images (the tool renders them to raster itself, the
-printer never sees the author's program), or restrict the printer (disable raw
-ports, PJL file system access, set the PJL/PostScript passwords).
-
-A suspicious file is refused with the first finding and its byte offset, and with the
-way out: `--allow-printer-control` (CLI only; the GUI has no such switch).
+printer never sees the author's program), or restrict the printer (disable raw ports,
+PJL file system access, set the PJL and PostScript passwords).
 
 ## What is looked at
 
 The **whole file**, not a prefix, in segments:
 
-* Every `UEL` (`ESC%-12345X`) starts a new segment. The segment's language is the one
-  its `@PJL ENTER LANGUAGE=` line names, else the one the data looks like (`%!` PostScript,
-  `) HP-PCL XL` PCL XL, `%PDF` PDF, `ESC` PCL). A PCL file that switches to PostScript by
-  PJL or UEL gets that segment scanned **as PostScript**.
-* A `%!PS` line at the start of a line **anywhere** in PCL or unknown data is scanned as
-  PostScript from there (printers that detect the language themselves switch there).
-* `@PJL` at the start of a line (spaces allowed, or right after a UEL), in any case,
-  **anywhere in any file**, PDF included: some printers parse UEL and PJL inside a data
-  stream they otherwise treat as PDF.
+* Every `UEL` (`ESC%-12345X`) starts a new segment. The segment's language is the one the
+  **first** `@PJL ENTER LANGUAGE=` of its header names (as on a printer), else the one the
+  data looks like (`%!` PostScript, `) HP-PCL XL` PCL XL, `%PDF` PDF, `ESC` PCL). The names
+  `POSTSCRIPT*`, `PS*`, `*SCRIPT*` (BR-SCRIPT3, ...), `KPDL*` are PostScript. A name the scanner
+  does not know gets the strictest scan: dynamic code is reported, no driver idiom is accepted,
+  and the body is scanned as PostScript and as PCL. PCL3GUI, HP-GL/2, PWG, URF and ZJ names are
+  opaque raster languages (only a hidden PostScript line is looked for).
+* A `%!` line (`%!PS`, `%!Adobe`, or a bare `%!`, not a font file header) at the start of
+  a line **anywhere** in PCL, unknown data or a PDF is scanned as PostScript from there
+  (printers that detect the language themselves switch there).
+* `@PJL` at the start of a line (any control byte or spaces before it, in any case),
+  **anywhere in any file**, PDF included.
 
 ### PJL: an allow-list
 
@@ -43,92 +127,46 @@ Allowed: `JOB` (`NAME`, `START`, `END`, `DISPLAY`), `EOJ`, `ENTER LANGUAGE=`, `C
 the read-only `INFO`, `INQUIRE`, `ECHO`, `USTATUS`, `USTATUSOFF`, and `SET` of these
 variables: `COPIES QTY DUPLEX BINDING PAPER PAPERLENGTH PAPERWIDTH ORIENTATION
 RENDERMODE RESOLUTION ECONOMODE RET DENSITY MANUALFEED OUTBIN MEDIASOURCE MEDIATYPE
-PLANESINUSE JOBNAME JOBATTR PLEX PAGEPROTECT` and `SET LPARM:<lang> SYMSET |
-FONTSOURCE | FONTNUMBER | PITCH | PTSIZE | FORMLINES | LINETERMINATION | PRTPSERRS`.
-Everything else is refused: `DEFAULT`, `INITIALIZE`, `FSDOWNLOAD`, `FSUPLOAD`,
-`FSDELETE`, `FSDIRLIST`, `FSQUERY`, `FSMKDIR`, `DMCMD`, `OPMSG`, `RDYMSG`, `SET` of
-anything not listed (`PASSWORD`, `SERVICEMODE`, ...), disk and NVRAM commands.
-
-### PostScript: anything that can hide code or reach the printer is suspicious
-
-The file is tokenised (comments, strings with escapes, hex, ASCII85, names, procedures).
-Suspicious:
-
-* `cvx`, `cvn`, `eexec`, `token`, `run`, `runlibfile`, `quit`, and `exec` on anything but a
-  procedure literal: they make data executable or parse it. This covers the review's
-  bypasses: `<7365...> cvn cvx exec`, `currentfile /ASCIIHexDecode filter cvx exec`,
-  `(\163etsystemparams) token pop exec`, `(%os%x) run`.
-* `currentfile` used for anything but the source of an `/ASCII85Decode` or
-  `/ASCIIHexDecode` filter (the usual way to embed image data). A raw `readstring`
-  from the job stream hides where the data ends, so it is suspicious.
-* Operators that change the printer: `setsystemparams setdevparams setpassword
-  exitserver startjob initializedisk deletefile renamefile filenameforall setprintername
-  setsccbatch setsccinteractive sethardwareiomode setdostartpage setidlefonts
-  setrealtime serverdict`, anywhere in the file, **strings, comments and data included**
-  (a program can build a name out of a string; the words are rare in real text).
-* Writes to `statusdict`, `systemdict`, `serverdict` (`put`, `def`, `store`, `undef`;
-  `systemdict begin`), any name containing `password`.
-* Device names: strings like `(%Disk0%...)`, `(%Flash%...)`, `(%Rom%...)`, `(%hdd%`, `(%os%`,
-  `(%nvram%`, ... in any case; `file` with a write or append mode, or a mode that is not a
-  literal.
-* Binary data inside the text (control bytes the tokeniser cannot follow), an unterminated
-  string, and "encoded data" that is not data (a block after an ASCII85 filter that holds
-  short separate words, operator names or device names: code that uses the alphabet).
-
-A block of ASCII85 or hex data of a filter on `currentfile` is recognised (it sits on
-lines of its own, only the characters of the encoding, up to `~>` or `>`), skipped by the
-tokeniser, and searched for the long operator names above.
+PLANESINUSE JOBNAME JOBATTR PLEX PAGEPROTECT USERNAME STRINGCODESET HOLD HOLDKEY COLORMODE
+SORT STAPLE PUNCH` and `SET LPARM:<lang> SYMSET | FONTSOURCE | FONTNUMBER | PITCH | PTSIZE |
+FORMLINES | LINETERMINATION | PRTPSERRS`. Everything else is refused: `DEFAULT`, `INITIALIZE`,
+`FSDOWNLOAD`, `FSUPLOAD`, `FSDELETE`, `FSDIRLIST`, `FSQUERY`, `FSMKDIR`, `DMCMD`, `OPMSG`,
+`RDYMSG`, `SET` of anything not listed (`PASSWORD`, `SERVICEMODE`, ...), disk and NVRAM
+commands. The variables added in round 2 are those that HP, Xerox and Ricoh drivers are known
+to send; they were not checked against real driver output.
 
 ### PCL 5
 
-The escape sequence grammar is parsed (parameterised, combined commands, binary data
-lengths), and sequences that change permanent printer state are suspicious: `ESC*c0F`,
+The escape sequence grammar is parsed (parameterised sequences, combined commands, binary data
+lengths), and sequences that change permanent printer state are Control findings: `ESC*c0F`,
 `2F`, `3F`, `5F` (delete fonts, make permanent), `ESC&f6X`, `8X`, `10X` (delete macros,
 make permanent) and `ESC&b#W` (configuration).
 
-## What it cannot do (known limits)
+## Measured
 
-* It cannot prove anything harmless. It finds the patterns above; a program that
-  computes its dangerous operator names without `cvn`, `cvx`, `token`, `run`, `eexec`,
-  or that depends on something the printer's firmware does outside the PostScript
-  language, is not recognised. No interpreter is run.
-* **False positives are expected on real PostScript**: embedded Type 1 fonts (`eexec`:
-  `dvips` and Word PostScript with downloaded fonts), Ghostscript `ps2write` output
-  (`cvx exec` prologs), old Level 1 drivers (`statusdict /manualfeed true put`), binary
-  communication protocol files, and programmer's text that prints words like `cvx` or
-  `deletefile`. Such files are refused with a message that names the first finding; send
-  them with `--allow-printer-control` if you trust them, or convert them to PDF first.
-* A file with an ASCII85 block whose lines are all shorter than eight characters is not
-  recognised as data (and is then read as PostScript: usually a false positive, never a
-  hole).
-* Compressed data (a PDF's streams) is not decompressed or searched. UEL and PJL in a PDF
-  are found only as plain bytes.
-* The scan is time-linear (a 75 MB mixed corpus in a few seconds in a debug build); it
-  stops at 50 findings.
+`cargo test -p axross-printer-engine --test scan_corpus -- --nocapture` prints these.
 
-## Measured false positives
+| Set | Files | Result |
+|---|---|---|
+| Our own encoders (PostScript, PCL 5, PCL XL, PWG, URF, PCLm, all pixel formats, noise, with and without PJL) and hand-written HP/CUPS/poppler/cairo/Ghostscript starts, PDFs, text | 58 | 0 flagged |
+| Driver idioms rebuilt from the formats (below), incl. real Type 1 fonts made with the eexec cipher, binary and hex | 7 | 0 flagged |
+| **PostScript and EPS files found on the build machine** (Tk's `logo.eps` and `pwrdLogo.eps`, vim's `prolog.ps`, `cidfont.ps` and 31 encoding files) | **35** | **0 flagged** (round 2 had 4 flagged) |
+| Dynamic code, among them the review's bypass probes `ps1` (dictstack plus a patched procedure), `ps2` (`stopped` on a computed object), `ps3` (`systemdict forall`), binary tokens, PDF PS XObjects, an unknown language | 20 | 20 flagged **as dynamic code**, none as control |
+| Named device operations (incl. first `ENTER LANGUAGE`, KPDL3, BR-SCRIPT3, an operator inside an embedded font, PJL after a form feed) | 10 | 10 flagged as control |
+| A 76 MB noisy raster (PCL XL, PCL 5) | 2 | 0 flagged, about 2 s in a debug build |
 
-`cargo test -p axross-printer-engine --test scan_corpus -- --nocapture` prints them.
-Clean corpus (58 files, 4.1 MB): the output of our own encoders (PostScript, PCL 5, PCL XL,
-PWG Raster, URF, PCLm in all pixel formats, noisy data, with and without PJL framing), HP PCL
-driver framing, a Ghostscript `ljet4` start, a PCL XL header, CUPS `pstops`/Adobe Level 2
-`setpagedevice` features, poppler `pdftops` and cairo style PostScript, PostScript that
-prints the words `run`, `token`, `exec`, `quit`, PDFs, text: **0 flagged**. A 76 MB noisy
-raster (PCL XL and PCL 5): 0 flagged. The "refused by design" set (embedded font through
-`eexec`, `cvx exec` prologs, `statusdict ... put`, program text with operator names,
-`readstring` from the job stream): 5 of 5 refused. Real files: the 11 example PostScript, EPS and PDF files of the Ghostscript repository
-(`tiger.eps`, `golfer.eps`, `escher.ps`, `vasarely.ps`, `annots.pdf`, ...; not stored here,
-`AXP_REAL_FILES=DIR cargo test -p axross-printer-engine --test scan_corpus real_world -- --ignored --nocapture`):
-0 flagged. These numbers measure files written from public documentation, our own encoders
-and a few dozen real files, not the files of the world: expect more false positives on
-PostScript from other sources.
+The "driver idioms" are **reconstructions** of Microsoft PSCRIPT5, Adobe level-check and Distiller,
+CUPS, Ghostscript `ps2write` and Level 1 `statusdict` prologs from the formats and from what the
+idioms are known to look like. **No real driver output was available**: expect false positives on
+PostScript from other sources, and check the idiom list against real Windows `.prn` and
+Distiller files before 0.1.0 is called done. The 35 real files are small prologs and logos; they
+are a floor, not a sample of the world.
 
 ## Tests
 
-* `crates/axross-printer-engine/src/scan.rs`: the bypasses of review 1 (hex `cvn cvx exec`,
-  `filter cvx exec`, PCL over 4 KB then PJL then PostScript, PostScript without `%!PS`, a
-  PDF with UEL and PJL, the missing operators, device names in several spellings, PCL state
-  changes), desynchronisation attempts, speed.
-* `crates/axross-printer-engine/tests/scan_corpus.rs`: the corpus above.
-* `crates/axross-printer-engine/tests/e2e.rs`: refusal and the override through the whole
-  pipeline.
+* `crates/axross-printer-engine/src/scan.rs`: the bypasses of rounds 1 and 2, the idiom gate,
+  language handling, binary tokens, desynchronisation attempts, speed.
+* `crates/axross-printer-engine/tests/scan_corpus.rs`: the corpora above, including the walk over
+  the PostScript files of the machine it runs on.
+* `crates/axross-printer-engine/tests/e2e.rs`, `crates/axross-printer-cli/tests/cli.rs`, the GUI
+  tests (`ui_tests.rs`): the refusal, the warning, the per-job override and the dialog.
