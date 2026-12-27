@@ -9,6 +9,9 @@
 //! ```
 #![deny(unsafe_code)]
 
+#[macro_use]
+extern crate axross_printer_core;
+
 mod app;
 mod browser;
 mod desktop;
@@ -22,6 +25,8 @@ mod files;
 mod files_tests;
 mod files_ui;
 mod fsops;
+#[cfg(test)]
+mod i18n_tests;
 mod queue;
 #[cfg(test)]
 mod shot;
@@ -40,6 +45,17 @@ mod worker;
 use eframe::egui;
 
 pub use app::App;
+
+/// `--lang xx` of this run (it wins over the setting).
+pub(crate) static CLI_LANG: std::sync::OnceLock<Option<axross_printer_core::i18n::Lang>> = std::sync::OnceLock::new();
+
+/// Switch the language of the window now (the Settings list): the command line's `--lang` still wins.
+pub(crate) fn apply_language(setting: Option<&str>) {
+    let cli = CLI_LANG.get().copied().flatten();
+    let over = cli.map(|l| l.code().to_string()).or_else(|| setting.map(str::to_string));
+    let (lang, _) = axross_printer_core::i18n::detect(over.as_deref());
+    axross_printer_core::i18n::set_lang(lang);
+}
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -91,19 +107,33 @@ impl App {
     }
 }
 
-const HELP: &str = "axross-printer-gui [--foreground|-F] [--debug]\n\n\
-Started from a terminal, the window goes to the background and the prompt comes back\n\
-(its output: ~/.local/state/axross-printer/detached.log).\n\
--F, --foreground   stay in the terminal\n\
---debug            stay in the terminal and log to it\n\
---install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry\n";
+/// The `--help` text, in the language in use.
+fn help() -> String {
+    format!("{}\n", t!("gui.help"))
+}
 
 fn main() -> eframe::Result<()> {
     let marker = detach::take_marker();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
+    // the language: --lang, then the setting (read below), then AXROSS_LANG and the system
+    let cli_lang = match axross_printer_core::i18n::lang_from_args(&args) {
+        Ok(l) => l,
+        Err(msg) => {
+            eprintln!("axross-printer-gui: {msg}");
+            std::process::exit(2);
+        }
+    };
+    let _ = CLI_LANG.set(cli_lang);
+    axross_printer_core::init_language(cli_lang, None);
+    let mut skip_value = false;
     for a in &args {
+        if std::mem::take(&mut skip_value) {
+            continue;
+        }
         match a.as_str() {
+            "--lang" => skip_value = true,
+            o if o.starts_with("--lang=") => {}
             "--foreground" | "-F" => {}
             "--debug" => debug = true,
             "--version" => {
@@ -111,12 +141,12 @@ fn main() -> eframe::Result<()> {
                 return Ok(());
             }
             "--help" | "-h" => {
-                print!("{HELP}");
+                print!("{}", help());
                 return Ok(());
             }
             "--install-desktop-entry" | "--remove-desktop-entry" => {}
             o => {
-                eprintln!("axross-printer-gui: unknown option {o}");
+                eprintln!("axross-printer-gui: {}", t!("gui.err.unknown_option", opt = o));
                 std::process::exit(2);
             }
         }
@@ -160,6 +190,10 @@ fn main() -> eframe::Result<()> {
             }
         },
     };
+    // the language of the setting (the command line's --lang still wins)
+    crate::apply_language(
+        axross_printer_core::Store::at(&store_dir).load_settings().ok().and_then(|s| s.language).as_deref(),
+    );
     let icon = eframe::icon_data::from_png_bytes(crate::desktop::DESKTOP.window_icon_png()).ok();
     let mut vp = egui::ViewportBuilder::default()
         .with_title("axross-printer")

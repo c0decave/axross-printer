@@ -23,19 +23,19 @@ pub fn state_color(p: &Palette, row: &PrinterRow) -> Color32 {
     }
 }
 
-pub fn state_word(row: &PrinterRow) -> &'static str {
+pub fn state_word(row: &PrinterRow) -> String {
     if row.error.is_some() && row.status.is_none() {
-        return "offline";
+        return t!("gui.state.offline");
     }
     match row.state() {
-        Some(PrinterState::Idle) => "ready",
-        Some(PrinterState::Processing) => "printing",
-        Some(PrinterState::Stopped) => "needs attention",
+        Some(PrinterState::Idle) => t!("gui.state.ready"),
+        Some(PrinterState::Processing) => t!("gui.state.printing"),
+        Some(PrinterState::Stopped) => t!("gui.state.attention"),
         _ => {
             if row.loading {
-                "checking..."
+                t!("gui.state.checking")
             } else {
-                "unknown"
+                t!("gui.state.unknown")
             }
         }
     }
@@ -47,7 +47,7 @@ pub fn dot(ui: &mut egui::Ui, color: Color32) {
 }
 
 /// A panel with a title, like the cards of the other axross tools.
-pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub fn card(ui: &mut egui::Ui, title: String, add: impl FnOnce(&mut egui::Ui)) {
     let p = *theme::of(ui);
     egui::Frame::new()
         .fill(p.paper2)
@@ -68,11 +68,7 @@ pub fn transport_chip(ui: &mut egui::Ui, scheme: Scheme, allow_plain: bool) {
     let (fg, bg) = if plain { (p.accent, p.accent_soft) } else { (p.cool, p.cool_soft) };
     let r = theme::chip(ui, scheme.badge(), fg, bg);
     if plain {
-        r.on_hover_text(if allow_plain {
-            "Unencrypted: everything printed to this printer can be read on the network."
-        } else {
-            "Unencrypted ipp://"
-        });
+        r.on_hover_text(if allow_plain { t!("gui.view.plain_allowed") } else { t!("gui.view.plain_chip") });
     }
 }
 
@@ -95,12 +91,12 @@ pub fn supply_bar(ui: &mut egui::Ui, s: &Supply) {
         resp.on_hover_text(format!(
             "{} {}",
             s.kind,
-            s.level.map(|l| format!("{l}%")).unwrap_or_else(|| "level unknown".into())
+            s.level.map(|l| format!("{l}%")).unwrap_or_else(|| t!("gui.view.level_unknown"))
         ));
         let t = s.level.map(|l| format!("{l:>3}%")).unwrap_or_else(|| "  ?".into());
         ui.label(RichText::new(t).monospace().color(if s.low { p.bad } else { p.muted }));
         if s.low {
-            ui.label(RichText::new("low").small().color(p.bad));
+            ui.label(RichText::new(t!("gui.view.low")).small().color(p.bad));
         }
     });
 }
@@ -134,23 +130,23 @@ impl App {
         let p = *theme::of(ui);
         ui.horizontal(|ui| {
             ui.label(RichText::new("axross-printer").strong().color(p.ink));
-            ui.label(RichText::new("direct IPP, raw 9100, LPD and USB printing").small().color(p.muted));
+            ui.label(RichText::new(t!("gui.view.tagline")).small().color(p.muted));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mode = if self.dark { "Paper" } else { "Graphite" };
+                let mode = if self.dark { t!("gui.view.theme_paper") } else { t!("gui.view.theme_graphite") };
                 if ui.button(mode).clicked() {
                     self.dark = !self.dark;
                     theme::apply(ui.ctx(), self.dark);
                 }
-                if ui.button("About").clicked() {
+                if ui.button(t!("gui.view.about")).clicked() {
                     self.about = true;
                 }
-                if ui.selectable_label(self.show_settings, "Settings").clicked() {
+                if ui.selectable_label(self.show_settings, t!("gui.view.settings")).clicked() {
                     self.show_settings = !self.show_settings;
                 }
-                if ui.selectable_label(self.show_history, "History").clicked() {
+                if ui.selectable_label(self.show_history, t!("gui.view.history")).clicked() {
                     self.show_history = !self.show_history;
                 }
-                if ui.add(egui::Button::new(RichText::new("Add printer").color(p.ink))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(t!("gui.view.add_printer")).color(p.ink))).clicked() {
                     self.open_add(None);
                 }
             });
@@ -160,7 +156,7 @@ impl App {
     pub fn printer_list(&mut self, ui: &mut egui::Ui) {
         let p = *theme::of(ui);
         ui.add_space(4.0);
-        ui.label(RichText::new("PRINTERS").small().color(p.muted).strong());
+        ui.label(RichText::new(t!("gui.view.section_printers")).small().color(p.muted).strong());
         ui.add_space(4.0);
         let mut select: Option<String> = None;
         // files dropped on a printer: from the file manager (hover) or from the browser (drag)
@@ -172,7 +168,7 @@ impl App {
             ui,
             |ui| {
                 if self.printers.is_empty() {
-                    ui.label(RichText::new("No printers yet.").color(p.muted));
+                    ui.label(RichText::new(t!("gui.view.no_printers")).color(p.muted));
                 }
                 // (a selectable label would take the click that selects the row)
                 ui.style_mut().interaction.selectable_labels = false;
@@ -243,12 +239,12 @@ impl App {
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("ON THIS NETWORK").small().color(p.muted).strong());
+            ui.label(RichText::new(t!("gui.view.section_network")).small().color(p.muted).strong());
             if self.scanning {
                 ui.spinner();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!self.scanning, egui::Button::new("Scan")).clicked() {
+                if ui.add_enabled(!self.scanning, egui::Button::new(t!("gui.view.scan"))).clicked() {
                     self.start_scan();
                 }
             });
@@ -270,7 +266,7 @@ impl App {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(if d.off_network {
-                                    format!("{} - global IPv6 address, check it is yours", best)
+                                    t!("gui.view.found_ipv6", addr = best.to_string())
                                 } else if d.make_model.is_empty() {
                                     best.to_string()
                                 } else {
@@ -283,7 +279,7 @@ impl App {
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Add").clicked() {
+                        if ui.small_button(t!("gui.view.add")).clicked() {
                             add = Some(best.to_string());
                         }
                         transport_chip(ui, best.scheme, false);
@@ -292,7 +288,7 @@ impl App {
             }
             if !any && !self.scanning {
                 ui.label(
-                    RichText::new(self.scan_note.clone().unwrap_or_else(|| "Nothing new found.".into()))
+                    RichText::new(self.scan_note.clone().unwrap_or_else(|| t!("gui.view.nothing_new")))
                         .small()
                         .color(p.muted),
                 );
@@ -334,26 +330,33 @@ impl App {
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(format!("{} \u{2013} switch?", s.headline())).color(p.ink).strong());
+                    ui.label(RichText::new(t!("gui.view.switch_q", headline = s.headline())).color(p.ink).strong());
                     ui.label(
-                        RichText::new(format!(
-                            "{}  (the same printer, shown by {}). {}The printer keeps its earlier address as a fallback.",
-                            s.target,
-                            if s.proof.is_empty() { "its answers" } else { &s.proof },
-                            if s.needs_trust { "Its certificate has to be confirmed first. " } else { "" }
+                        RichText::new(t!(
+                            "gui.view.switch_detail",
+                            target = s.target.as_str(),
+                            proof = if s.proof.is_empty() { t!("upgrade.its_answers") } else { s.proof.clone() },
+                            trust =
+                                if s.needs_trust { format!("{} ", t!("gui.view.needs_trust")) } else { String::new() }
                         ))
                         .small()
                         .color(p.muted),
                     );
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(RichText::new("Switch").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(t!("gui.view.switch")).color(p.accent_ink).strong())
+                                    .fill(p.accent),
+                            )
+                            .clicked()
+                        {
                             self.send(Req::Switch {
                                 printer: name.to_string(),
                                 target: s.target.clone(),
                                 trust: Trust::default(),
                             });
                         }
-                        if ui.button("Not now").clicked() {
+                        if ui.button(t!("gui.view.not_now")).clicked() {
                             self.send(Req::UpgradeChoice {
                                 printer: name.to_string(),
                                 choice: UpgradeChoice::NotNow(s.target.clone()),
@@ -364,7 +367,7 @@ impl App {
                                 a.suggestion = None;
                             }
                         }
-                        if ui.button("Never for this printer").clicked() {
+                        if ui.button(t!("gui.view.never")).clicked() {
                             self.send(Req::UpgradeChoice { printer: name.to_string(), choice: UpgradeChoice::Never });
                             if let Some(r) = self.row_mut(name) {
                                 r.advice = None;
@@ -382,10 +385,8 @@ impl App {
         }
         if let Some(f) = fallback {
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("Before the switch this printer used {}.", f.uri)).small().color(p.muted),
-                );
-                if ui.small_button("Switch back").clicked() {
+                ui.label(RichText::new(t!("gui.view.before_switch", uri = f.uri.as_str())).small().color(p.muted));
+                if ui.small_button(t!("gui.view.switch_back")).clicked() {
                     self.send(Req::UpgradeChoice { printer: name.to_string(), choice: UpgradeChoice::Revert });
                     if let Some(r) = self.row_mut(name) {
                         r.advice = None;
@@ -402,11 +403,14 @@ impl App {
         let Some(row) = self.selected_row() else {
             ui.add_space(80.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("No printer selected").heading().color(p.ink));
-                ui.label(RichText::new("Add a printer from the network, by its address, or over USB.").color(p.muted));
+                ui.label(RichText::new(t!("gui.view.no_selected")).heading().color(p.ink));
+                ui.label(RichText::new(t!("gui.view.add_hint")).color(p.muted));
                 ui.add_space(12.0);
                 if ui
-                    .add(egui::Button::new(RichText::new("Add printer").color(p.accent_ink).strong()).fill(p.accent))
+                    .add(
+                        egui::Button::new(RichText::new(t!("gui.view.add_printer")).color(p.accent_ink).strong())
+                            .fill(p.accent),
+                    )
                     .clicked()
                 {
                     self.open_add(None);
@@ -447,17 +451,19 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let print = egui::Button::new(RichText::new("Print...").color(p.accent_ink).strong()).fill(p.accent);
+        // (wraps: German and Polish texts are longer than English)
+        ui.horizontal_wrapped(|ui| {
+            let print =
+                egui::Button::new(RichText::new(t!("gui.view.print_dots")).color(p.accent_ink).strong()).fill(p.accent);
             if ui.add(print).clicked() {
                 self.open_print(None);
             }
-            if ui.add_enabled(!loading, egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!loading, egui::Button::new(t!("gui.view.refresh"))).clicked() {
                 self.refresh(&name);
             }
             if ui
-                .add_enabled(is_ipp, egui::Button::new("Identify"))
-                .on_hover_text("beep and flash the printer (IPP Identify-Printer)")
+                .add_enabled(is_ipp, egui::Button::new(t!("gui.view.identify")))
+                .on_hover_text(t!("gui.view.identify_tip"))
                 .clicked()
             {
                 self.send(Req::Identify { printer: name.clone(), trust: Trust::default() });
@@ -466,19 +472,17 @@ impl App {
             let mut as_is = saved_printer.as_is;
             egui::ComboBox::from_id_salt("printer-as-is")
                 .selected_text(match as_is {
-                    None => "files: as the setting says",
-                    Some(true) => "files: as they are",
-                    Some(false) => "files: converted",
+                    None => t!("gui.view.files_setting"),
+                    Some(true) => t!("gui.view.files_asis"),
+                    Some(false) => t!("gui.view.files_converted"),
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut as_is, None, "as the setting says");
-                    ui.selectable_value(&mut as_is, Some(true), "send files as they are when possible");
-                    ui.selectable_value(&mut as_is, Some(false), "always convert");
+                    ui.selectable_value(&mut as_is, None, t!("gui.view.as_setting"));
+                    ui.selectable_value(&mut as_is, Some(true), t!("gui.view.send_asis"));
+                    ui.selectable_value(&mut as_is, Some(false), t!("gui.view.always_convert"));
                 })
                 .response
-                .on_hover_text(
-                    "Send a file as it is, without rendering it here, whenever this printer takes its format",
-                );
+                .on_hover_text(t!("gui.view.asis_tip"));
             if as_is != saved_printer.as_is {
                 let mut s = saved_printer.clone();
                 s.as_is = as_is;
@@ -486,13 +490,7 @@ impl App {
             }
             // "do not probe": this printer gets no traffic to look for other protocols
             let mut look = !saved_printer.no_probe && !saved_printer.upgrade_never;
-            if ui
-                .checkbox(&mut look, "look for better protocols")
-                .on_hover_text(
-                    "After a successful connection the tool checks, in the background and at most once a day, whether the same printer also speaks IPPS or another protocol that suits it better. Off: no traffic for this.",
-                )
-                .changed()
-            {
+            if ui.checkbox(&mut look, t!("gui.view.look_better")).on_hover_text(t!("gui.view.look_tip")).changed() {
                 let mut s = saved_printer.clone();
                 s.no_probe = !look;
                 s.upgrade_never = false;
@@ -504,19 +502,18 @@ impl App {
                 }
                 self.send(Req::Save(Box::new(s)));
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.confirm_remove.as_deref() == Some(name.as_str()) {
-                    if ui.button(RichText::new(format!("Really remove {name}?")).color(p.bad)).clicked() {
-                        self.send(Req::Remove(name.clone()));
-                        self.confirm_remove = None;
-                    }
-                    if ui.button("Keep it").clicked() {
-                        self.confirm_remove = None;
-                    }
-                } else if ui.button("Remove").clicked() {
-                    self.confirm_remove = Some(name.clone());
+            ui.add_space(12.0);
+            if self.confirm_remove.as_deref() == Some(name.as_str()) {
+                if ui.button(RichText::new(t!("gui.view.really_remove", name = name.as_str())).color(p.bad)).clicked() {
+                    self.send(Req::Remove(name.clone()));
+                    self.confirm_remove = None;
                 }
-            });
+                if ui.button(t!("gui.view.keep")).clicked() {
+                    self.confirm_remove = None;
+                }
+            } else if ui.button(t!("gui.view.remove")).clicked() {
+                self.confirm_remove = Some(name.clone());
+            }
         });
         ui.add_space(8.0);
         self.upgrade_banner(ui, &name, advice.as_ref(), saved_printer.fallback.as_deref());
@@ -530,48 +527,56 @@ impl App {
                     .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
                     .inner_margin(Margin::symmetric(12, 8))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(format!("This printer cannot be reached: {e}")).color(p.ink));
+                        ui.label(RichText::new(t!("gui.view.unreachable", error = e.to_string())).color(p.ink));
                     });
                 ui.add_space(8.0);
             }
             if let Some(st) = &status {
-                card(ui, "Status", |ui| {
+                card(ui, t!("gui.view.card_status"), |ui| {
                     egui::Grid::new("status").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
-                        ui.label(RichText::new("state").color(p.muted));
+                        ui.label(RichText::new(t!("gui.view.f_state")).color(p.muted));
                         ui.horizontal(|ui| {
+                            ui.label(RichText::new(st.state.label()).monospace().color(p.cool));
                             ui.label(
-                                RichText::new(match st.state {
-                                    PrinterState::Idle => "idle",
-                                    PrinterState::Processing => "printing",
-                                    PrinterState::Stopped => "stopped",
-                                    PrinterState::Unknown => "unknown",
-                                })
-                                .monospace()
-                                .color(p.cool),
+                                RichText::new(t!("gui.view.from_sources", sources = st.sources.join(", ")))
+                                    .small()
+                                    .color(p.muted),
                             );
-                            ui.label(RichText::new(format!("(from {})", st.sources.join(", "))).small().color(p.muted));
                         });
                         ui.end_row();
                         if !st.reasons.is_empty() && st.reasons != ["none"] {
-                            ui.label(RichText::new("reasons").color(p.muted));
-                            ui.label(RichText::new(st.reasons.join(", ")).monospace().color(p.cool));
+                            ui.label(RichText::new(t!("gui.view.f_reasons")).color(p.muted));
+                            ui.label(
+                                RichText::new(
+                                    st.reasons
+                                        .iter()
+                                        .map(|r| match axross_printer_core::caps::reason_description(r) {
+                                            Some(d) => format!("{r} ({d})"),
+                                            None => r.clone(),
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(", "),
+                                )
+                                .monospace()
+                                .color(p.cool),
+                            );
                             ui.end_row();
                         }
                         if !st.message.is_empty() {
-                            ui.label(RichText::new("message").color(p.muted));
+                            ui.label(RichText::new(t!("gui.view.f_message")).color(p.muted));
                             ui.label(RichText::new(&st.message).color(p.ink2));
                             ui.end_row();
                         }
                         if let Some(n) = st.page_count {
-                            ui.label(RichText::new("printed").color(p.muted));
-                            ui.label(RichText::new(format!("{n} pages")).monospace().color(p.cool));
+                            ui.label(RichText::new(t!("gui.view.f_printed")).color(p.muted));
+                            ui.label(RichText::new(t!("gui.view.pages_n", count = n)).monospace().color(p.cool));
                             ui.end_row();
                         }
                     });
                 });
                 ui.add_space(8.0);
                 if !st.supplies.is_empty() {
-                    card(ui, "Supplies", |ui| {
+                    card(ui, t!("gui.view.card_supplies"), |ui| {
                         for s in &st.supplies {
                             supply_bar(ui, s);
                         }
@@ -580,10 +585,10 @@ impl App {
                 }
             }
             if let Some(c) = &caps {
-                card(ui, "Paper and formats", |ui| {
+                card(ui, t!("gui.view.card_paper"), |ui| {
                     egui::Grid::new("caps").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
                         if !c.media_ready.is_empty() {
-                            ui.label(RichText::new("loaded").color(p.muted));
+                            ui.label(RichText::new(t!("gui.view.f_loaded")).color(p.muted));
                             ui.label(
                                 RichText::new(
                                     c.media_ready
@@ -597,11 +602,11 @@ impl App {
                             ui.end_row();
                         }
                         if !c.sides.is_empty() {
-                            ui.label(RichText::new("sides").color(p.muted));
+                            ui.label(RichText::new(t!("gui.view.f_sides")).color(p.muted));
                             ui.label(RichText::new(c.sides.join(", ")).monospace().color(p.cool));
                             ui.end_row();
                         }
-                        ui.label(RichText::new("takes").color(p.muted));
+                        ui.label(RichText::new(t!("gui.view.f_takes")).color(p.muted));
                         ui.horizontal_wrapped(|ui| {
                             for l in c.languages() {
                                 theme::chip(ui, l.name(), p.cool, p.cool_soft);
@@ -612,19 +617,19 @@ impl App {
                 });
                 ui.add_space(8.0);
             } else if !langs.is_empty() {
-                card(ui, "Speaks", |ui| {
+                card(ui, t!("gui.view.card_speaks"), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (l, src) in &langs {
-                            theme::chip(ui, &format!("{} ({src})", l.name()), p.cool, p.cool_soft);
+                            theme::chip(ui, format!("{} ({src})", l.name()), p.cool, p.cool_soft);
                         }
                     });
                 });
                 ui.add_space(8.0);
             }
             if is_ipp {
-                card(ui, "Queue", |ui| {
+                card(ui, t!("gui.view.card_queue"), |ui| {
                     if jobs.is_empty() {
-                        ui.label(RichText::new("No jobs on the printer.").color(p.muted));
+                        ui.label(RichText::new(t!("gui.view.no_printer_jobs")).color(p.muted));
                     }
                     for j in &jobs {
                         ui.horizontal(|ui| {
@@ -648,7 +653,7 @@ impl App {
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.set_min_width(100.0);
-                                    ui.label(RichText::new(j.state.name()).monospace().color(c));
+                                    ui.label(RichText::new(j.state.label()).monospace().color(c));
                                 },
                             );
                             ui.allocate_ui_with_layout(
@@ -664,7 +669,7 @@ impl App {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.set_min_width(150.0);
-                                    if !j.state.is_final() && ui.small_button("Cancel").clicked() {
+                                    if !j.state.is_final() && ui.small_button(t!("gui.button.cancel")).clicked() {
                                         self.send(Req::CancelPrinterJob {
                                             printer: name.clone(),
                                             id: j.id,
@@ -678,11 +683,8 @@ impl App {
                     }
                 });
             } else {
-                card(ui, "Jobs", |ui| {
-                    ui.label(
-                        RichText::new("Raw, LPD and USB printers keep no job list. Jobs you sent are under History.")
-                            .color(p.muted),
-                    );
+                card(ui, t!("gui.view.card_jobs"), |ui| {
+                    ui.label(RichText::new(t!("gui.view.no_joblist")).color(p.muted));
                 });
             }
         });
@@ -691,10 +693,10 @@ impl App {
     pub fn history_panel(&mut self, ui: &mut egui::Ui) {
         let p = *theme::of(ui);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("HISTORY").small().color(p.muted).strong());
-            ui.label(RichText::new("names and printers only, never the content").small().color(p.muted));
+            ui.label(RichText::new(t!("gui.view.section_history")).small().color(p.muted).strong());
+            ui.label(RichText::new(t!("gui.view.history_note")).small().color(p.muted));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Clear").clicked() {
+                if ui.small_button(t!("gui.view.clear")).clicked() {
                     self.send(Req::ClearHistory);
                 }
             });
@@ -705,16 +707,20 @@ impl App {
                     ui.label(RichText::new(format!("{:<14}", e.printer)).monospace().color(p.cool));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{} p, {}", e.pages, e.result))
-                                .small()
-                                .color(if e.result == "sent" { p.ok } else { p.bad }),
+                            RichText::new(t!(
+                                "gui.view.history_row",
+                                pages = e.pages,
+                                result = if e.result == "sent" { t!("history.sent") } else { e.result.clone() }
+                            ))
+                            .small()
+                            .color(if e.result == "sent" { p.ok } else { p.bad }),
                         );
                         ui.add(egui::Label::new(RichText::new(&e.name).color(p.ink2)).truncate());
                     });
                 });
             }
             if self.history.is_empty() {
-                ui.label(RichText::new("No jobs yet.").color(p.muted));
+                ui.label(RichText::new(t!("gui.view.no_jobs_yet")).color(p.muted));
             }
         });
     }

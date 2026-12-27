@@ -221,10 +221,13 @@ impl Drop for Slot {
     }
 }
 
-const NO_THREAD: &str = "could not start a worker for this (out of threads?)";
+fn no_thread() -> String {
+    t!("gui.files.no_worker")
+}
 
-const TOO_MANY: &str =
-    "too many requests are still waiting for the file system (a network folder that does not answer?): try again later";
+fn too_many() -> String {
+    t!("gui.files.too_many_requests")
+}
 
 pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> BrowserWorker {
     let (tx, req_rx) = channel::<BReq>();
@@ -265,19 +268,17 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
                 // the window waits for an answer to these: give one if the thread does not start
                 let fail: Option<BRes> = match &req {
                     BReq::List { seq, dir, .. } => {
-                        Some(BRes::Listed { seq: *seq, dir: dir.clone(), result: Err(NO_THREAD.into()) })
+                        Some(BRes::Listed { seq: *seq, dir: dir.clone(), result: Err(no_thread()) })
                     }
                     BReq::Search { seq, .. } => Some(BRes::SearchDone { seq: *seq, stats: SearchStats::default() }),
                     BReq::Op { id, kind, .. } => Some(BRes::OpDone {
                         id: *id,
                         kind: *kind,
-                        report: OpReport { errors: vec![(PathBuf::new(), NO_THREAD.into())], ..Default::default() },
+                        report: OpReport { errors: vec![(PathBuf::new(), no_thread())], ..Default::default() },
                     }),
-                    BReq::Preview { id, .. } => Some(BRes::Preview { id: *id, result: Err(NO_THREAD.into()) }),
-                    BReq::Rename { path, .. } => {
-                        Some(BRes::Renamed { from: path.clone(), result: Err(NO_THREAD.into()) })
-                    }
-                    BReq::NewFolder { .. } => Some(BRes::Folder(Err(NO_THREAD.into()))),
+                    BReq::Preview { id, .. } => Some(BRes::Preview { id: *id, result: Err(no_thread()) }),
+                    BReq::Rename { path, .. } => Some(BRes::Renamed { from: path.clone(), result: Err(no_thread()) }),
+                    BReq::NewFolder { .. } => Some(BRes::Folder(Err(no_thread()))),
                     _ => None,
                 };
                 let r = std::thread::Builder::new().name(name.into()).spawn(move || {
@@ -286,7 +287,7 @@ pub fn start(egui_ctx: egui::Context, store_dir: PathBuf, fs: Arc<dyn Fs>) -> Br
                 });
                 if let Err(e) = r {
                     log::error!("cannot start a browser thread: {e}");
-                    let _ = fail_tx.send(fail.unwrap_or_else(|| BRes::Note(NO_THREAD.into())));
+                    let _ = fail_tx.send(fail.unwrap_or_else(|| BRes::Note(no_thread())));
                     fail_ctx.request_repaint();
                 }
             }
@@ -299,7 +300,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
     match req {
         BReq::List { seq, dir, sort, desc } => {
             let Some(_slot) = Slot::take(sh) else {
-                return send(BRes::Listed { seq, dir, result: Err(TOO_MANY.into()) });
+                return send(BRes::Listed { seq, dir, result: Err(too_many()) });
             };
             let result = sh.fs.list(&dir).map_err(|e| format!("{}: {}", dir.display(), e)).map(|mut v| {
                 fsops::sort_entries(&mut v, sort, desc);
@@ -321,7 +322,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::Op { id, kind, srcs, dest, cancel } => {
             let Some(_slot) = Slot::take(sh) else {
-                let report = OpReport { errors: vec![(PathBuf::new(), TOO_MANY.into())], ..Default::default() };
+                let report = OpReport { errors: vec![(PathBuf::new(), too_many())], ..Default::default() };
                 return send(BRes::OpDone { id, kind, report });
             };
             let (atx, arx) = channel::<Option<Answer>>();
@@ -359,12 +360,12 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::Answer { .. } => {}
         BReq::NewFolder { parent, name } => {
-            let Some(_slot) = Slot::take(sh) else { return send(BRes::Folder(Err(TOO_MANY.into()))) };
+            let Some(_slot) = Slot::take(sh) else { return send(BRes::Folder(Err(too_many()))) };
             send(BRes::Folder(fsops::new_folder(&parent, &name)))
         }
         BReq::Rename { path, name, choice } => {
             let Some(_slot) = Slot::take(sh) else {
-                return send(BRes::Renamed { from: path, result: Err(TOO_MANY.into()) });
+                return send(BRes::Renamed { from: path, result: Err(too_many()) });
             };
             match fsops::rename_checked(&path, &name, choice) {
                 Err(fsops::RenameError::Exists(_)) if choice != Some(fsops::Choice::Skip) => {
@@ -379,7 +380,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::Preview { id, path } => {
             let Some(_slot) = Slot::take(sh) else {
-                return send(BRes::Preview { id, result: Err(TOO_MANY.into()) });
+                return send(BRes::Preview { id, result: Err(too_many()) });
             };
             let token = axross_printer_core::CancelToken::new();
             if let Some(old) = sh.preview.lock().unwrap_or_else(|e| e.into_inner()).replace(token.clone()) {
@@ -389,14 +390,14 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::Classify { id, paths, recursive, printer } => {
             let Some(_slot) = Slot::take(sh) else {
-                return send(BRes::Note(TOO_MANY.into()));
+                return send(BRes::Note(too_many()));
             };
             let (mut files, mut dirs, mut errors) = (Vec::new(), Vec::new(), Vec::new());
             for p in paths.into_iter().take(5000) {
                 match std::fs::metadata(&p) {
                     Ok(m) if m.is_dir() => dirs.push(fsops::printable_in(sh.fs.as_ref(), &p, recursive, false)),
                     Ok(m) if m.is_file() => files.push(p),
-                    Ok(_) => errors.push((p, "not a regular file".into())),
+                    Ok(_) => errors.push((p, t!("gui.files.not_regular"))),
                     Err(e) => errors.push((p, e.to_string())),
                 }
             }
@@ -407,7 +408,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
             send(BRes::Places(places()));
         }
         BReq::Reveal(dir) => {
-            let Some(_slot) = Slot::take(sh) else { return send(BRes::Note(TOO_MANY.into())) };
+            let Some(_slot) = Slot::take(sh) else { return send(BRes::Note(too_many())) };
             reveal(&dir, send)
         }
         BReq::LoadSettings => {
@@ -415,7 +416,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
         }
         BReq::SaveSettings(u) => {
             if let Err(e) = Store::at(&sh.store_dir).update_ui(|x| *x = *u.clone()) {
-                send(BRes::Note(format!("browser settings not saved: {e}")));
+                send(BRes::Note(t!("gui.files.settings_not_saved", error = e.to_string())));
             }
         }
     }
@@ -434,7 +435,7 @@ fn preview(path: &Path, store_dir: &Path, cancel: axross_printer_core::CancelTok
     use fsops::Kind;
     let md = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !md.is_file() {
-        return Ok(PreviewData::Info("not a plain file".into()));
+        return Ok(PreviewData::Info(t!("gui.files.not_plain")));
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = fsops::kind_of(&name, false);
@@ -444,7 +445,7 @@ fn preview(path: &Path, store_dir: &Path, cancel: axross_printer_core::CancelTok
             let mut buf = Vec::new();
             std::fs::File::open(path).and_then(|f| f.take(8192).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
             if buf.iter().take(1024).any(|b| *b == 0) {
-                return Ok(PreviewData::Info("binary data".into()));
+                return Ok(PreviewData::Info(t!("gui.files.binary")));
             }
             let text = String::from_utf8_lossy(&buf);
             let lines: Vec<String> =
@@ -453,14 +454,14 @@ fn preview(path: &Path, store_dir: &Path, cancel: axross_printer_core::CancelTok
         }
         Kind::Pdf | Kind::Image => {
             if md.len() > PREVIEW_MAX_FILE {
-                return Ok(PreviewData::Info(format!(
-                    "{}: too large for a preview",
-                    axross_printer_core::text::human_bytes(md.len())
+                return Ok(PreviewData::Info(t!(
+                    "gui.files.too_large",
+                    name = axross_printer_core::text::human_bytes(md.len())
                 )));
             }
             // pwg and urf are printer rasters the picture pipeline does not open
             if name.to_ascii_lowercase().ends_with(".pwg") || name.to_ascii_lowercase().ends_with(".urf") {
-                return Ok(PreviewData::Info("printer raster: no preview".into()));
+                return Ok(PreviewData::Info(t!("gui.files.raster_no_preview")));
             }
             let store = Store::at(store_dir);
             let mut ctx = axross_printer_engine::Ctx::new(&store);
@@ -473,10 +474,8 @@ fn preview(path: &Path, store_dir: &Path, cancel: axross_printer_core::CancelTok
                     .map_err(|e| axross_printer_core::text::sanitize(&e.to_string(), 160))?;
             Ok(PreviewData::Image { page: Box::new(page), pages })
         }
-        Kind::PostScript | Kind::Pcl => {
-            Ok(PreviewData::Info("a printer-language file: sent as it is, no preview".into()))
-        }
-        _ => Ok(PreviewData::Info("no preview for this kind of file".into())),
+        Kind::PostScript | Kind::Pcl => Ok(PreviewData::Info(t!("gui.files.printer_lang_no_preview"))),
+        _ => Ok(PreviewData::Info(t!("gui.files.no_preview"))),
     }
 }
 
@@ -509,15 +508,15 @@ fn xdg_dir(home: &Path, key: &str) -> Option<PathBuf> {
 fn places() -> Vec<Place> {
     let mut v = Vec::new();
     if let Some(h) = home() {
-        v.push(Place { name: "Home".into(), path: h.clone(), kind: PlaceKind::Home });
+        v.push(Place { name: t!("gui.files.home"), path: h.clone(), kind: PlaceKind::Home });
         for (name, key, fallback) in [
-            ("Desktop", "XDG_DESKTOP_DIR", "Desktop"),
-            ("Documents", "XDG_DOCUMENTS_DIR", "Documents"),
-            ("Downloads", "XDG_DOWNLOAD_DIR", "Downloads"),
+            (t!("gui.files.place_desktop"), "XDG_DESKTOP_DIR", "Desktop"),
+            (t!("gui.files.place_documents"), "XDG_DOCUMENTS_DIR", "Documents"),
+            (t!("gui.files.place_downloads"), "XDG_DOWNLOAD_DIR", "Downloads"),
         ] {
             let p = xdg_dir(&h, key).unwrap_or_else(|| h.join(fallback));
             if p.is_dir() && p != h {
-                v.push(Place { name: name.into(), path: p, kind: PlaceKind::Folder });
+                v.push(Place { name, path: p, kind: PlaceKind::Folder });
             }
         }
     }
@@ -619,6 +618,6 @@ fn reveal_now(dir: &Path, send: &dyn Fn(BRes)) {
         Ok(mut child) => {
             let _ = child.wait();
         }
-        Err(e) => send(BRes::Note(format!("cannot open the file manager ({prog}): {e}"))),
+        Err(e) => send(BRes::Note(t!("gui.files.no_file_manager", prog = prog.to_string(), error = e.to_string()))),
     }
 }

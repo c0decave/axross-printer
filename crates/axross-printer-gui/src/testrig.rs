@@ -16,6 +16,8 @@ pub struct Rig {
 
 impl Rig {
     pub fn new(tag: &str) -> Rig {
+        // (the tests compare English texts; the language is a process-wide setting)
+        axross_printer_core::use_english_for_tests();
         let dir = std::env::temp_dir().join(format!("axp-gui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

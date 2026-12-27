@@ -417,6 +417,45 @@ fn screenshots() {
         }
         app.trust = None;
     }
+    // the window in the other languages (the README of each language): the main window and the settings
+    {
+        use axross_printer_core::i18n::{self, Lang};
+        app.dark = true;
+        crate::theme::apply(&ctx, true);
+        app.print = None;
+        app.add = None;
+        app.trust = None;
+        app.queue.clear();
+        app.tab = crate::files::Tab::Printer;
+        app.selected = Some("Office laser".into());
+        for lang in Lang::ALL {
+            i18n::set_lang(lang);
+            let suffix = if lang == Lang::En { String::new() } else { format!("-{}", lang.code()) };
+            for (base, settings) in [("main", false), ("settings", true)] {
+                if lang == Lang::En && !settings {
+                    continue;
+                }
+                app.show_settings = settings;
+                for _ in 0..8 {
+                    frame(&mut app, &mut canvas, false);
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+                frame(&mut app, &mut canvas, true);
+                let name = format!("{base}-dark{suffix}");
+                if let Some(dir) = &write {
+                    canvas.png(&dir.join(format!("{name}.png"))).unwrap();
+                }
+                if let Some(dir) = &check {
+                    let off = canvas.differs_from(&dir.join(format!("{name}.png"))).unwrap();
+                    if off > 0.002 {
+                        stale.push(format!("{name}.png ({:.2} % of the pixels)", off * 100.0));
+                    }
+                }
+            }
+        }
+        app.show_settings = false;
+        i18n::set_lang(Lang::En);
+    }
     assert!(
         stale.is_empty(),
         "screenshots not current, render them again (AXP_SCREENSHOTS=docs/screenshots): {stale:?}"

@@ -46,7 +46,7 @@ pub struct OpState {
 pub struct ConflictAsk {
     pub op: u64,
     pub dest: PathBuf,
-    /// "Do this for all remaining conflicts".
+    /// t!("gui.files.conflict_all").
     pub all: bool,
 }
 
@@ -509,7 +509,14 @@ impl Files {
     pub fn copy_selection(&mut self, cut: bool) {
         let paths: Vec<PathBuf> = self.selected_entries().into_iter().map(|e| e.path).collect();
         if !paths.is_empty() {
-            self.notice = Some((true, vec![format!("{} {} item(s)", if cut { "Cut" } else { "Copied" }, paths.len())]));
+            self.notice = Some((
+                true,
+                vec![if cut {
+                    t!("gui.files.cut_notice", count = paths.len())
+                } else {
+                    t!("gui.files.copied_notice", count = paths.len())
+                }],
+            ));
             self.clipboard = Some((paths, cut));
         }
     }
@@ -517,7 +524,7 @@ impl Files {
     pub fn paste(&mut self) {
         let Some((paths, cut)) = self.clipboard.clone() else { return };
         if self.op.is_some() {
-            self.notice = Some((false, vec!["another operation is still running".into()]));
+            self.notice = Some((false, vec![t!("gui.files.op_running")]));
             return;
         }
         let dest = self.cwd.clone();
@@ -538,9 +545,9 @@ impl Files {
         let id = self.id();
         let cancel = Arc::new(AtomicBool::new(false));
         let label = match kind {
-            OpKind::Copy => format!("Copying {} item(s)", srcs.len()),
-            OpKind::Move => format!("Moving {} item(s)", srcs.len()),
-            OpKind::Delete => format!("Deleting {} item(s)", srcs.len()),
+            OpKind::Copy => t!("gui.files.copying", count = srcs.len()),
+            OpKind::Move => t!("gui.files.moving", count = srcs.len()),
+            OpKind::Delete => t!("gui.files.deleting", count = srcs.len()),
         };
         self.op = Some(OpState { id, kind, label, p: Progress::default(), cancel: cancel.clone() });
         self.notice = None;
@@ -583,7 +590,7 @@ impl Files {
 
     pub fn request_new_folder(&mut self) {
         if self.search.is_none() {
-            self.dialog = FilesDialog::NewFolder("New folder".into());
+            self.dialog = FilesDialog::NewFolder(t!("gui.files.new_folder"));
         }
     }
 
@@ -630,20 +637,16 @@ impl Files {
 }
 
 fn report_lines(kind: OpKind, r: &fsops::OpReport) -> (bool, Vec<String>) {
-    let verb = match kind {
-        OpKind::Copy => "Copied",
-        OpKind::Move => "Moved",
-        OpKind::Delete => "Deleted",
-    };
     let mut lines = Vec::new();
     let head = if r.cancelled {
-        format!("Cancelled after {} item(s)", r.done)
+        t!("gui.files.cancelled_after", count = r.done)
     } else {
-        format!(
-            "{verb} {} item(s){}",
-            r.done,
-            if r.skipped > 0 { format!(", {} skipped", r.skipped) } else { String::new() }
-        )
+        let done = match kind {
+            OpKind::Copy => t!("gui.files.done_copied", count = r.done),
+            OpKind::Move => t!("gui.files.done_moved", count = r.done),
+            OpKind::Delete => t!("gui.files.done_deleted", count = r.done),
+        };
+        format!("{done}{}", if r.skipped > 0 { t!("gui.files.skipped_n", n = r.skipped) } else { String::new() })
     };
     lines.push(head);
     for (p, e) in r.errors.iter().take(6) {
@@ -653,7 +656,7 @@ fn report_lines(kind: OpKind, r: &fsops::OpReport) -> (bool, Vec<String>) {
         ));
     }
     if r.errors.len() > 6 {
-        lines.push(format!("and {} more failed", r.errors.len() - 6));
+        lines.push(t!("gui.files.and_more_failed", n = r.errors.len() - 6));
     }
     (r.errors.is_empty(), lines)
 }
@@ -696,13 +699,7 @@ impl App {
                         self.files.list_order = Some(self.files.pending_sort);
                         self.files.list_err = None;
                         if self.files.list_truncated {
-                            self.say(
-                                false,
-                                format!(
-                                    "this folder has more than {} entries: only the first ones are shown",
-                                    fsops::MAX_ENTRIES
-                                ),
-                            );
+                            self.say(false, t!("gui.files.list_truncated", n = fsops::MAX_ENTRIES));
                         }
                     }
                     Err(e) => {
@@ -770,7 +767,7 @@ impl App {
                     self.files.selected = BTreeSet::from([p]);
                     let _ = from;
                 }
-                Err(e) => self.files.notice = Some((false, vec![format!("Rename: {e}")])),
+                Err(e) => self.files.notice = Some((false, vec![t!("gui.files.rename_failed", error = e.to_string())])),
             },
             BRes::RenameTaken { path, name } => self.files.dialog = FilesDialog::RenameTaken { path, name },
             BRes::Preview { id, result } => {
@@ -831,22 +828,19 @@ impl App {
     pub fn search_summary(&self) -> Option<String> {
         let s = self.files.search.as_ref()?;
         let end = match s.stats.end {
-            SearchEnd::ResultLimit => " (result limit reached)",
-            SearchEnd::DirLimit => " (folder limit reached)",
-            _ => "",
+            SearchEnd::ResultLimit => t!("gui.files.limit_results"),
+            SearchEnd::DirLimit => t!("gui.files.limit_dirs"),
+            _ => String::new(),
         };
-        let skipped = if s.stats.unreadable > 0 {
-            format!(", {} folder(s) unreadable", s.stats.unreadable)
-        } else {
-            String::new()
-        };
-        Some(format!(
-            "{} found in {} folder(s){}{}{}",
-            s.hits.len(),
-            s.stats.dirs,
-            skipped,
-            if s.cancelled { " - stopped" } else { "" },
-            end
+        let skipped =
+            if s.stats.unreadable > 0 { t!("gui.files.unreadable", n = s.stats.unreadable) } else { String::new() };
+        Some(t!(
+            "gui.files.found_summary",
+            hits = s.hits.len(),
+            dirs = s.stats.dirs,
+            skipped = skipped,
+            stopped = if s.cancelled { t!("gui.files.stopped") } else { String::new() },
+            end = end
         ))
     }
 }

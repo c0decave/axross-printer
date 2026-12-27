@@ -33,15 +33,15 @@ impl Kind {
         !matches!(self, Kind::Folder | Kind::Other)
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Kind::Folder => "folder",
-            Kind::Pdf => "PDF",
-            Kind::PostScript => "PostScript",
-            Kind::Pcl => "PCL / PCL XL",
-            Kind::Image => "image",
-            Kind::Text => "text",
-            Kind::Other => "file",
+            Kind::Folder => t!("gui.kind.folder"),
+            Kind::Pdf => "PDF".into(),
+            Kind::PostScript => "PostScript".into(),
+            Kind::Pcl => "PCL / PCL XL".into(),
+            Kind::Image => t!("gui.kind.image"),
+            Kind::Text => t!("gui.kind.text"),
+            Kind::Other => t!("gui.kind.file"),
         }
     }
 
@@ -415,9 +415,9 @@ pub type ProgressFn<'a> = dyn FnMut(&Progress) + 'a;
 
 fn err_text(e: &io::Error) -> String {
     match e.kind() {
-        io::ErrorKind::PermissionDenied => "permission denied".into(),
-        io::ErrorKind::NotFound => "no longer there".into(),
-        io::ErrorKind::AlreadyExists => "already exists".into(),
+        io::ErrorKind::PermissionDenied => t!("gui.fs.denied"),
+        io::ErrorKind::NotFound => t!("gui.fs.gone"),
+        io::ErrorKind::AlreadyExists => t!("gui.fs.exists"),
         _ => e.to_string(),
     }
 }
@@ -427,31 +427,31 @@ fn err_text(e: &io::Error) -> String {
 pub fn valid_file_name(name: &str) -> Result<(), String> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("the name is empty".into());
+        return Err(t!("gui.fs.name_empty"));
     }
     if n == "." || n == ".." {
-        return Err("that name is not allowed".into());
+        return Err(t!("gui.fs.name_bad"));
     }
     if n.len() > 255 {
-        return Err("the name is longer than 255 bytes".into());
+        return Err(t!("gui.fs.name_long"));
     }
     if n.chars().any(|c| c == '/' || c == '\\' || c == '\0' || c.is_control()) {
-        return Err("a name cannot hold / \\ or control characters".into());
+        return Err(t!("gui.fs.name_chars"));
     }
     // direction overrides make a name read as another one (`gpj.exe` shown as `exe.jpg`)
     if n.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')) {
-        return Err("a name cannot hold text-direction control characters".into());
+        return Err(t!("gui.fs.name_bidi"));
     }
     if cfg!(windows) {
         if n.chars().any(|c| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-            return Err("a name cannot hold : * ? \" < > |".into());
+            return Err(t!("gui.fs.name_win_chars"));
         }
         if n.ends_with('.') {
-            return Err("a name cannot end with a dot".into());
+            return Err(t!("gui.fs.name_dot"));
         }
     }
     if is_reserved_device_name(n) && cfg!(windows) {
-        return Err("that name is reserved by Windows (CON, NUL, COM1, ...)".into());
+        return Err(t!("gui.fs.name_reserved"));
     }
     Ok(())
 }
@@ -483,7 +483,7 @@ pub enum RenameError {
 impl std::fmt::Display for RenameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RenameError::Exists(n) => write!(f, "{n} already exists"),
+            RenameError::Exists(n) => write!(f, "{}", t!("gui.fs.already_exists", name = n.as_str())),
             RenameError::Other(e) => f.write_str(e),
         }
     }
@@ -503,7 +503,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 pub fn rename_checked(path: &Path, new_name: &str, choice: Option<Choice>) -> Result<PathBuf, RenameError> {
     let other = |e: String| RenameError::Other(e);
     valid_file_name(new_name).map_err(other)?;
-    let parent = path.parent().ok_or_else(|| other("this cannot be renamed".into()))?;
+    let parent = path.parent().ok_or_else(|| other(t!("gui.fs.no_rename")))?;
     let new = new_name.trim();
     let mut target = parent.join(new);
     if target == path {
@@ -524,10 +524,10 @@ pub fn rename_checked(path: &Path, new_name: &str, choice: Option<Choice>) -> Re
                 Some(Choice::Replace) => {
                     // only like with like: a folder is never swapped for a file or the other way round
                     if pm.is_dir() != tm.is_dir() {
-                        return Err(other("a file and a folder cannot replace each other".into()));
+                        return Err(other(t!("gui.fs.file_vs_folder")));
                     }
                     if tm.is_dir() {
-                        return Err(other("a folder is already there: it is not replaced".into()));
+                        return Err(other(t!("gui.fs.folder_not_replaced")));
                     }
                     std::fs::rename(path, &target).map_err(|e| fail(&e))?;
                     return Ok(target);
@@ -573,12 +573,15 @@ fn rename_case_only(path: &Path, target: &Path) -> Result<PathBuf, String> {
             break;
         }
     }
-    let tmp = tmp.ok_or("no free temporary name")?;
+    let tmp = tmp.ok_or(t!("gui.fs.no_temp_name"))?;
     rename_no_replace(path, &tmp).map_err(|e| format!("{}: {}", path.display(), err_text(&e)))?;
     if std::fs::symlink_metadata(target).is_ok() {
         // the target is a name of its own: put it back, change nothing
         let _ = rename_no_replace(&tmp, path);
-        return Err(format!("{} already exists", target.file_name().unwrap_or_default().to_string_lossy()));
+        return Err(t!(
+            "gui.fs.already_exists",
+            name = target.file_name().unwrap_or_default().to_string_lossy().into_owned()
+        ));
     }
     if let Err(e) = rename_no_replace(&tmp, target) {
         let _ = rename_no_replace(&tmp, path);
@@ -892,7 +895,7 @@ impl Copier<'_, '_> {
         self.prog.current = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let is_dir = md.is_dir();
         if is_dir && !top && is_mount_point(src, &md) {
-            self.fail(src, "a mount point (another volume): not copied");
+            self.fail(src, t!("gui.fs.mount_not_copied"));
             return Flow::Go;
         }
         let dest = match self.resolve(src, dest, is_dir) {
@@ -909,13 +912,13 @@ impl Copier<'_, '_> {
             if let (Ok(s), Some(Ok(d))) = (std::fs::canonicalize(src), dest.parent().map(std::fs::canonicalize))
                 && (d == s || d.starts_with(&s))
             {
-                self.fail(src, "a folder cannot be copied into itself");
+                self.fail(src, t!("gui.fs.into_itself_copy"));
                 return Flow::Go;
             }
             match std::fs::create_dir(&dest) {
                 Ok(()) => {}
                 // a real folder is merged into; a link (even to a folder) is never
-                // followed: after "Replace" the link itself gives way to a new folder
+                // followed: after t!("gui.files.replace") the link itself gives way to a new folder
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match std::fs::symlink_metadata(&dest) {
                     Ok(m) if m.is_dir() => {}
                     Ok(m) if m.file_type().is_symlink() => {
@@ -925,7 +928,7 @@ impl Copier<'_, '_> {
                         }
                     }
                     _ => {
-                        self.fail(src, "a file is in the way");
+                        self.fail(src, t!("gui.fs.file_in_way"));
                         return Flow::Go;
                     }
                 },
@@ -965,7 +968,7 @@ impl Copier<'_, '_> {
         } else if md.is_file() {
             self.copy_file(src, &dest, &md)
         } else {
-            Err("not a regular file (a pipe, device or socket): left alone".into())
+            Err(t!("gui.fs.not_regular_left"))
         };
         match res {
             Ok(()) => {
@@ -980,7 +983,7 @@ impl Copier<'_, '_> {
                 self.tick(false);
                 Flow::Go
             }
-            Err(e) if e == "cancelled" => Flow::Stop,
+            Err(e) if e == t!("gui.queue.s_cancelled") => Flow::Stop,
             Err(e) => {
                 self.fail(src, e);
                 Flow::Go
@@ -995,7 +998,7 @@ impl Copier<'_, '_> {
             if exists_nofollow(dest) {
                 let m = std::fs::symlink_metadata(dest).map_err(|e| err_text(&e))?;
                 if m.is_dir() {
-                    return Err("a folder is in the way".into());
+                    return Err(t!("gui.fs.folder_in_way"));
                 }
                 std::fs::remove_file(dest).map_err(|e| err_text(&e))?;
             }
@@ -1004,14 +1007,14 @@ impl Copier<'_, '_> {
         #[cfg(not(unix))]
         {
             let _ = (src, dest);
-            Err("a symbolic link is not copied on this system".into())
+            Err(t!("gui.fs.symlink_unsupported"))
         }
     }
 
     fn copy_file(&mut self, src: &Path, dest: &Path, md: &std::fs::Metadata) -> Result<(), String> {
         use std::io::{Read, Write};
         if std::fs::symlink_metadata(dest).map(|m| m.is_dir()).unwrap_or(false) {
-            return Err("a folder is in the way".into());
+            return Err(t!("gui.fs.folder_in_way"));
         }
         let mut input = std::fs::File::open(src).map_err(|e| err_text(&e))?;
         let (mut out, tmp) = create_temp(dest.parent().unwrap_or(Path::new("."))).map_err(|e| err_text(&e))?;
@@ -1019,7 +1022,7 @@ impl Copier<'_, '_> {
         let r: Result<(), String> = (|| {
             loop {
                 if self.cancelled() {
-                    return Err("cancelled".into());
+                    return Err(t!("gui.queue.s_cancelled"));
                 }
                 let n = input.read(&mut buf).map_err(|e| err_text(&e))?;
                 if n == 0 {
@@ -1077,7 +1080,7 @@ pub fn transfer(
             break;
         }
         let Some(name) = src.file_name() else {
-            c.fail(src, "this cannot be copied");
+            c.fail(src, t!("gui.fs.no_copy"));
             continue;
         };
         let dest = dest_dir.join(name);
@@ -1085,7 +1088,7 @@ pub fn transfer(
             // a volume mounted here is not ours to move (the rename fails, and the copy
             // fallback would then empty the volume)
             if std::fs::symlink_metadata(src).is_ok_and(|m| is_mount_point(src, &m)) {
-                c.fail(src, "a mount point (another volume): not moved");
+                c.fail(src, t!("gui.fs.mount_not_moved"));
                 continue;
             }
             // moving something onto itself is nothing to do
@@ -1100,7 +1103,7 @@ pub fn transfer(
                     .zip(std::fs::canonicalize(dest_dir).ok())
                     .is_some_and(|(s, d)| src.is_dir() && (d == s || d.starts_with(&s)));
                 if inside {
-                    c.fail(src, "a folder cannot be moved into itself");
+                    c.fail(src, t!("gui.fs.into_itself_move"));
                     continue;
                 }
                 if rename_no_replace(src, &dest).is_ok() {
@@ -1127,7 +1130,7 @@ pub fn transfer(
                         std::fs::remove_file(f).or_else(|e| if cfg!(windows) { remove_link(f) } else { Err(e) })
                         && e.kind() != io::ErrorKind::NotFound
                     {
-                        c.fail(f, format!("copied, but the original could not be removed: {}", err_text(&e)));
+                        c.fail(f, t!("gui.fs.original_not_removed", error = err_text(&e)));
                         left = true;
                     }
                 }
@@ -1137,7 +1140,7 @@ pub fn transfer(
                         && e.kind() != io::ErrorKind::NotFound
                         && !left
                     {
-                        c.fail(d, "copied, but the original folder holds new files and was kept");
+                        c.fail(d, t!("gui.fs.original_kept"));
                         left = true;
                     }
                 }
@@ -1167,7 +1170,7 @@ pub fn delete(paths: &[PathBuf], cancel: &AtomicBool, progress: &mut ProgressFn<
         prog.current = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         progress(&prog);
         if p.file_name().is_none() || p.parent().is_none() {
-            rep.errors.push((p.clone(), "this is a root folder: not deleted".into()));
+            rep.errors.push((p.clone(), t!("gui.fs.root_not_deleted")));
             continue;
         }
         let r = match std::fs::symlink_metadata(p) {
@@ -1177,9 +1180,9 @@ pub fn delete(paths: &[PathBuf], cancel: &AtomicBool, progress: &mut ProgressFn<
                     rep.errors.push((
                         p.clone(),
                         if mp == *p {
-                            "this is a mount point (another volume): not deleted".into()
+                            t!("gui.fs.mount_not_deleted")
                         } else {
-                            format!("contains a mount point ({}): not deleted", mp.display())
+                            t!("gui.fs.contains_mount", path = mp.display().to_string())
                         },
                     ));
                     prog.files_done += 1;
@@ -1525,6 +1528,7 @@ mod tests {
 
     #[test]
     fn pasting_onto_itself_makes_a_copy_and_a_folder_never_enters_itself() {
+        axross_printer_core::use_english_for_tests();
         let d = tmp("self");
         put(&d.join("a.txt"), "A");
         put(&d.join("dir/f.txt"), "F");
@@ -1795,6 +1799,7 @@ mod tests {
 
     #[test]
     fn delete_and_copy_never_go_into_a_mount_point() {
+        axross_printer_core::use_english_for_tests();
         let d = tmp("r3-mount");
         put(&d.join("tree/a.txt"), "A");
         put(&d.join("tree/usb/precious.txt"), "P");

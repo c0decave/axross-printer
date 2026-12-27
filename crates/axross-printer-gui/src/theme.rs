@@ -165,12 +165,12 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 }
 
 /// A small label chip.
-pub fn chip(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) -> egui::Response {
+pub fn chip(ui: &mut egui::Ui, text: impl AsRef<str>, fg: Color32, bg: Color32) -> egui::Response {
     egui::Frame::new()
         .fill(bg)
         .corner_radius(CornerRadius::same(RADIUS_CHIP))
         .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| ui.label(egui::RichText::new(text).color(fg).small()))
+        .show(ui, |ui| ui.label(egui::RichText::new(text.as_ref()).color(fg).small()))
         .response
 }
 

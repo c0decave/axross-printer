@@ -358,11 +358,11 @@ impl App {
         };
         if background && (self.trust.as_ref().is_some_and(same) || self.trust_queue.iter().any(same)) {
             // the next refresh asks again if the answer was "no"
-            self.release(&dialog.retry, "the printer's certificate is waiting for your answer");
+            self.release(&dialog.retry, t!("gui.trust.waiting"));
             return;
         }
         if self.trust_queue.len() >= 16 {
-            self.release(&dialog.retry, "too many certificate questions are waiting: answer them, then try again");
+            self.release(&dialog.retry, t!("gui.trust.too_many"));
             return;
         }
         self.trust_queue.push_back(dialog);
@@ -370,32 +370,32 @@ impl App {
 
     /// A request that will not be retried: stop its spinner and say why and
     /// what to do next.
-    fn release(&mut self, retry: &Retry, why: &str) {
+    fn release(&mut self, retry: &Retry, why: String) {
         match retry {
             Retry::Print(req) if self.queue.iter().any(|i| i.job == Some(req.job)) => {
-                self.queue_released(req.job, &format!("{why}. Print the file again after answering the question."));
+                self.queue_released(req.job, &t!("gui.release.queue", why = why.as_str()));
             }
             Retry::Print(_) => {
                 if let Some(p) = self.print.as_mut() {
                     p.job = None;
                     p.fraction = None;
-                    p.error = Some(format!("{why}. Print again after answering the question."));
+                    p.error = Some(t!("gui.release.print", why = why.as_str()));
                 }
             }
             Retry::Probe { .. } => {
                 if let Some(a) = self.add.as_mut() {
                     a.probing = false;
-                    a.error = Some(format!("{why}. Press Check again after answering the question."));
+                    a.error = Some(t!("gui.release.check", why = why.as_str()));
                 }
             }
             Retry::Info(n) => {
                 if let Some(r) = self.row_mut(n) {
                     r.loading = false;
-                    r.error = Some(why.to_string());
+                    r.error = Some(why.clone());
                 }
             }
             Retry::Jobs(_) => {}
-            Retry::Cancel { .. } | Retry::Identify(_) | Retry::Switch { .. } => self.say(false, why.to_string()),
+            Retry::Cancel { .. } | Retry::Identify(_) | Retry::Switch { .. } => self.say(false, why),
         }
     }
 
@@ -411,7 +411,7 @@ impl App {
         self.trust = self.trust_queue.pop_front();
         for q in std::iter::once(d).chain(same) {
             if !accept {
-                self.release(&q.retry, "the printer's certificate was not trusted");
+                self.release(&q.retry, t!("gui.trust.not_trusted"));
                 continue;
             }
             let trust = Trust { fingerprint: Some(q.cert.sha256.clone()), replace: q.old.is_some() };
@@ -512,7 +512,7 @@ impl App {
                     self.check_upgrade(&n, false);
                 }
             }
-            Res::Printers(Err(e)) => self.say(false, format!("the printer list: {e}")),
+            Res::Printers(Err(e)) => self.say(false, t!("gui.err.printer_list", error = e.to_string())),
             Res::Info { printer, result } => match result {
                 Ok(info) => {
                     if let Some(r) = self.row_mut(&printer) {
@@ -535,7 +535,7 @@ impl App {
                     }
                     // (background checks of an unreachable printer are not news: the list shows it)
                     if matches!(e, Error::Trust(_)) {
-                        self.failure(e, Retry::Info(printer), "printer");
+                        self.failure(e, Retry::Info(printer), &t!("gui.what.printer"));
                     }
                 }
             },
@@ -584,7 +584,7 @@ impl App {
                     Err(e) => {
                         a.probe = Some(Err(e.to_string()));
                         let allow = a.allow_plain;
-                        self.failure(e, Retry::Probe { addr, allow_plain: allow }, "probe");
+                        self.failure(e, Retry::Probe { addr, allow_plain: allow }, &t!("gui.what.probe"));
                     }
                 }
             }
@@ -596,7 +596,7 @@ impl App {
                 }
                 self.selected = Some(name.clone());
                 self.send(Req::ListPrinters);
-                self.say(true, format!("saved {name}"));
+                self.say(true, t!("gui.msg.saved", name = name.as_str()));
             }
             Res::Saved(Err(e)) => {
                 if let Some(a) = self.add.as_mut() {
@@ -608,7 +608,7 @@ impl App {
                     self.selected = None;
                 }
                 self.send(Req::ListPrinters);
-                self.say(true, format!("removed {n}"));
+                self.say(true, t!("gui.msg.removed", name = n.as_str()));
             }
             Res::Event { job, ev } => {
                 if self.queue_event(job, &ev) {
@@ -625,23 +625,25 @@ impl App {
                         }
                         Event::Rendering { done, total } => {
                             p.fraction = Some(done as f32 / total.max(1) as f32 * 0.6);
-                            p.progress.retain(|l| !l.starts_with("rendering"));
-                            p.progress.push(format!("rendering page {done} of {total}"));
+                            let head = t!("gui.progress.rendering_head");
+                            p.progress.retain(|l| !l.starts_with(&head));
+                            p.progress.push(t!("gui.progress.rendering", done = done, total = total));
                         }
                         Event::Sending { sent, total } => {
                             p.fraction = Some(0.6 + sent as f32 / total.max(1) as f32 * 0.4);
-                            p.progress.retain(|l| !l.starts_with("sending"));
-                            p.progress.push(format!(
-                                "sending {} of {}",
-                                axross_printer_core::text::human_bytes(sent),
-                                axross_printer_core::text::human_bytes(total)
+                            let head = t!("gui.progress.sending_head");
+                            p.progress.retain(|l| !l.starts_with(&head));
+                            p.progress.push(t!(
+                                "gui.progress.sending",
+                                sent = axross_printer_core::text::human_bytes(sent),
+                                total = axross_printer_core::text::human_bytes(total)
                             ));
                         }
                         Event::Sent { job_id } => p.progress.push(match job_id {
-                            Some(id) => format!("accepted by the printer as job {id}"),
-                            None => "sent".into(),
+                            Some(id) => t!("gui.progress.accepted", id = id),
+                            None => t!("gui.progress.sent"),
                         }),
-                        Event::State(s) => p.progress.push(format!("job {}", s.name())),
+                        Event::State(s) => p.progress.push(t!("gui.progress.job_state", state = s.label())),
                     }
                 }
             }
@@ -658,7 +660,7 @@ impl App {
                             opts: it.opts.clone(),
                             allow_dynamic_ps: self.batches.iter().any(|b| b.id == it.batch && b.allow_dynamic),
                         };
-                        self.failure(e, Retry::Print(req), "print");
+                        self.failure(e, Retry::Print(req), &t!("gui.what.print"));
                     }
                     return;
                 }
@@ -670,8 +672,8 @@ impl App {
                             p.job = None;
                             p.fraction = Some(1.0);
                             p.done = Some(match r.job_id {
-                                Some(id) => format!("sent to {printer}, job {id}"),
-                                None => format!("sent to {printer}"),
+                                Some(id) => t!("gui.done.sent_job", printer = printer.as_str(), id = id),
+                                None => t!("gui.done.sent", printer = printer.as_str()),
                             });
                         }
                         self.refresh(&printer);
@@ -702,7 +704,7 @@ impl App {
                                 {
                                     p.job = Some(job);
                                 }
-                                self.failure(e, Retry::Print(req), "print");
+                                self.failure(e, Retry::Print(req), &t!("gui.what.print"));
                             }
                         }
                     }
@@ -738,11 +740,11 @@ impl App {
                     }
                 }
                 Err(Error::Unsupported(_)) => {}
-                Err(e) => self.failure(e, Retry::Jobs(printer), "job list"),
+                Err(e) => self.failure(e, Retry::Jobs(printer), &t!("gui.what.job_list")),
             },
             Res::Done { what, result } => match result {
                 Ok(()) => {
-                    self.say(true, format!("{what}: done"));
+                    self.say(true, t!("gui.msg.done", what = what.as_str()));
                     if let Some(n) = self.selected.clone() {
                         self.send(Req::Jobs { printer: n, trust: Trust::default() });
                     }
@@ -781,7 +783,7 @@ impl App {
                         r.status = None;
                         r.upgrade_asked = Some(Instant::now());
                     }
-                    self.say(true, format!("{printer} now uses {uri}; the earlier address is kept (Switch back)"));
+                    self.say(true, t!("gui.msg.switched", printer = printer.as_str(), uri = uri.as_str()));
                     self.send(Req::ListPrinters);
                     self.refresh(&printer);
                 }
@@ -792,11 +794,13 @@ impl App {
                         .and_then(|a| a.suggestion.as_ref())
                         .map(|s| s.target.clone());
                     match target {
-                        Some(target) => self.failure(e, Retry::Switch { printer, target }, "switch"),
-                        None => self.say(false, format!("switch: {e}")),
+                        Some(target) => self.failure(e, Retry::Switch { printer, target }, &t!("gui.what.switch")),
+                        None => self.say(false, format!("{}: {e}", t!("gui.what.switch"))),
                     }
                 }
-                Err(e) => self.say(false, format!("could not switch {printer}: {e}")),
+                Err(e) => {
+                    self.say(false, t!("gui.err.switch_failed", printer = printer.as_str(), error = e.to_string()))
+                }
             },
             Res::Settings(Err(e)) => {
                 let t = e.to_string();
@@ -804,7 +808,7 @@ impl App {
                     // loud and lasting (a toast alone would be gone in seconds)
                     self.settings_warning = Some(t.clone());
                 }
-                self.say(false, format!("settings: {t}"));
+                self.say(false, t!("gui.err.settings", text = t.as_str()));
             }
         }
     }
@@ -814,7 +818,7 @@ impl App {
     pub fn open_print(&mut self, path: Option<String>) {
         let printer = self.selected.clone().or_else(|| self.printers.first().map(|p| p.saved.name.clone()));
         let Some(printer) = printer else {
-            self.say(false, "add a printer first");
+            self.say(false, t!("gui.msg.add_first"));
             return;
         };
         let id = self.id();
@@ -855,7 +859,7 @@ impl App {
     /// The options of the dialog's fields (texts parsed), or what is wrong.
     pub fn print_options(p: &PrintDialog) -> Result<JobOptions, String> {
         let mut o = p.opts.clone();
-        o.copies = p.copies_text.trim().parse::<u32>().map_err(|_| "copies: a number".to_string())?;
+        o.copies = p.copies_text.trim().parse::<u32>().map_err(|_| t!("gui.err.copies_number"))?;
         o.ranges = if p.pages_text.trim().is_empty() {
             Default::default()
         } else {
@@ -946,10 +950,7 @@ impl App {
         let shown = r.reasons.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
         match r.kind {
             RefusalKind::Control => {
-                p.error = Some(format!(
-                    "Not sent: this file contains commands that control the printer itself ({shown}). The app never sends these. \
-Print a PDF or an image instead (the app converts those itself). If you wrote the file and trust it, the command line can send it (axross-printer print --allow-printer-control)."
-                ));
+                p.error = Some(t!("gui.refused.control", shown = shown.as_str()));
             }
             RefusalKind::DynamicCode => {
                 p.error = None;
@@ -974,7 +975,7 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
         let Some(d) = self.dynamic.take() else { return };
         if !allow {
             if let Some(p) = self.print.as_mut() {
-                p.error = Some("Not sent: you chose not to let the printer run the code of this file.".into());
+                p.error = Some(t!("gui.refused.declined"));
             }
             return;
         }
@@ -1038,7 +1039,7 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
     pub fn save_added(&mut self) {
         let Some(a) = self.add.as_mut() else { return };
         let Some(Ok(b)) = a.probe.as_ref() else {
-            a.error = Some("check the printer first".into());
+            a.error = Some(t!("gui.add.check_first"));
             return;
         };
         let mut s = b.1.clone();
@@ -1050,7 +1051,7 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
         let ipp = matches!(s.parsed_uri().map(|u| u.scheme), Ok(Scheme::Ipp | Scheme::Ipps));
         if !ipp {
             let Some(l) = a.language else {
-                a.error = Some("choose the page language of this printer (the tool never guesses)".into());
+                a.error = Some(t!("gui.add.choose_language"));
                 return;
             };
             s.language = Some(l);

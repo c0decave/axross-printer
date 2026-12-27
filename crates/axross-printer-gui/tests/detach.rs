@@ -31,6 +31,7 @@ impl Drop for Scratch {
 fn gui(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_axross-printer-gui"));
     c.env("HOME", home)
+        .env("AXROSS_LANG", "en")
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("DISPLAY", ":0")

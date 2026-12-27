@@ -259,12 +259,11 @@ pub fn start_with(
                     Req::Print { req, .. } => Some(Res::JobDone {
                         job: req.job,
                         printer: req.printer.clone(),
-                        result: Err(Error::Local("could not start a worker for this job (out of threads?)".into())),
+                        result: Err(Error::Local(t!("gui.err.no_worker_job"))),
                     }),
-                    Req::Preview { id, .. } => Some(Res::Preview {
-                        id: *id,
-                        result: Err(Error::Local("could not start a worker for the preview".into())),
-                    }),
+                    Req::Preview { id, .. } => {
+                        Some(Res::Preview { id: *id, result: Err(Error::Local(t!("gui.err.no_worker_preview"))) })
+                    }
                     _ => None,
                 };
                 let (fail_tx, fail_ctx) = (res_tx.clone(), egui_ctx.clone());
@@ -411,7 +410,7 @@ fn handle(
                     s.push_str(&format!(" ({n})"));
                 }
                 for w in &p.warnings {
-                    s.push_str(&format!("\nwarning: {w}"));
+                    s.push_str(&format!("\n{}: {w}", t!("cli.msg.warning")));
                 }
                 Ok(s)
             })();
@@ -425,12 +424,12 @@ fn handle(
         Req::CancelPrinterJob { printer, id, trust } => {
             let ctx = ctx_for(store, &trust, None);
             let result = resolve(store, &printer).and_then(|s| axross_printer_engine::cancel_job(&s, &ctx, id));
-            send(Res::Done { what: format!("cancel {id} on {printer}"), result });
+            send(Res::Done { what: t!("gui.done.cancel", id = id, printer = printer.as_str()), result });
         }
         Req::Identify { printer, trust } => {
             let ctx = ctx_for(store, &trust, None);
             let result = resolve(store, &printer).and_then(|s| axross_printer_engine::identify(&s, &ctx));
-            send(Res::Done { what: format!("identify {printer}"), result });
+            send(Res::Done { what: t!("gui.done.identify", printer = printer.as_str()), result });
         }
         Req::ListDir(path) => {
             let entries = (|| {
@@ -482,7 +481,7 @@ fn handle(
                 UpgradeChoice::Revert => up::revert(store, &printer).map(|_| ()),
             };
             if let Err(e) = r {
-                send(Res::Done { what: format!("{printer}: the choice could not be saved"), result: Err(e) });
+                send(Res::Done { what: t!("gui.done.choice_not_saved", printer = printer.as_str()), result: Err(e) });
             }
             // the list (and with it the printer's profile) is read again
             send(Res::Printers(store.load().map(|c| c.printers)));

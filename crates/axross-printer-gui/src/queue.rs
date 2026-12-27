@@ -26,15 +26,15 @@ pub enum ItemState {
 }
 
 impl ItemState {
-    pub fn word(self) -> &'static str {
+    pub fn word(self) -> String {
         match self {
-            ItemState::Waiting => "waiting",
-            ItemState::Scanning => "scanning",
-            ItemState::Sending => "sending",
-            ItemState::Asking => "asking",
-            ItemState::Done => "done",
-            ItemState::Failed => "failed",
-            ItemState::Cancelled => "cancelled",
+            ItemState::Waiting => t!("gui.queue.s_waiting"),
+            ItemState::Scanning => t!("gui.queue.s_scanning"),
+            ItemState::Sending => t!("gui.queue.s_sending"),
+            ItemState::Asking => t!("gui.queue.s_asking"),
+            ItemState::Done => t!("gui.queue.s_done"),
+            ItemState::Failed => t!("gui.queue.s_failed"),
+            ItemState::Cancelled => t!("gui.queue.s_cancelled"),
         }
     }
 
@@ -88,13 +88,13 @@ impl App {
     /// dialog, several open it as a batch.
     pub fn print_paths(&mut self, paths: Vec<PathBuf>, printer: Option<String>) {
         let Some(printer) = self.pick_printer(printer) else {
-            self.say(false, "add a printer first");
+            self.say(false, t!("gui.queue.add_first"));
             return;
         };
         let files: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         self.selected = Some(printer.clone());
         match files.len() {
-            0 => self.say(false, "nothing to print"),
+            0 => self.say(false, t!("gui.queue.nothing")),
             1 => {
                 self.open_print(Some(files[0].clone()));
                 if let Some(p) = self.print.as_mut() {
@@ -118,7 +118,7 @@ impl App {
             return;
         }
         let Some(printer) = self.pick_printer(printer) else {
-            self.say(false, "add a printer first");
+            self.say(false, t!("gui.queue.add_first"));
             return;
         };
         let id = self.id();
@@ -162,13 +162,13 @@ impl App {
         if !errors.is_empty() {
             let first =
                 errors.iter().take(2).map(|(p, e)| format!("{}: {e}", p.display())).collect::<Vec<_>>().join("; ");
-            self.say(false, format!("skipped {} item(s): {first}", errors.len()));
+            self.say(false, t!("gui.queue.skipped", count = errors.len(), first = first.as_str()));
         }
         let mut all = files;
         all.extend(from_dirs);
         if all.is_empty() {
             if errors.is_empty() {
-                self.say(false, "nothing to print there");
+                self.say(false, t!("gui.queue.nothing_there"));
             }
             return;
         }
@@ -268,7 +268,7 @@ impl App {
                 ItemState::Scanning | ItemState::Sending => job = it.job,
                 ItemState::Asking => {
                     it.state = ItemState::Cancelled;
-                    it.note = "not sent".into();
+                    it.note = t!("gui.queue.not_sent");
                 }
                 _ => {}
             }
@@ -313,7 +313,7 @@ impl App {
             Event::Mode { as_is } => it.as_is = Some(*as_is),
             Event::Sent { job_id } => {
                 if let Some(id) = job_id {
-                    it.note = format!("accepted as job {id}");
+                    it.note = t!("gui.queue.accepted", id = *id);
                 }
             }
             Event::Info(_) | Event::State(_) => {}
@@ -329,8 +329,8 @@ impl App {
                 it.state = ItemState::Done;
                 it.fraction = 1.0;
                 it.note = match r.job_id {
-                    Some(id) => format!("sent, job {id}"),
-                    None => "sent".into(),
+                    Some(id) => t!("gui.queue.sent_job", id = id),
+                    None => t!("gui.queue.sent"),
                 };
                 if it.as_is.is_none() {
                     it.as_is = Some(r.plan.mode == axross_printer_engine::Mode::AsIs);
@@ -340,7 +340,7 @@ impl App {
             }
             Err(Error::Cancelled) => {
                 it.state = ItemState::Cancelled;
-                it.note = "cancelled".into();
+                it.note = t!("gui.queue.s_cancelled");
             }
             // a certificate question: the job is sent again after the answer
             Err(Error::Trust(_)) => {}
@@ -365,9 +365,9 @@ impl App {
         match r.kind {
             RefusalKind::Control => {
                 it.state = ItemState::Failed;
-                it.note = format!(
-                    "not sent: it contains commands that control the printer itself ({}). Strict mode is on.",
-                    r.reasons.iter().take(2).cloned().collect::<Vec<_>>().join("; ")
+                it.note = t!(
+                    "gui.queue.control_strict",
+                    reasons = r.reasons.iter().take(2).cloned().collect::<Vec<_>>().join("; ")
                 );
             }
             RefusalKind::DynamicCode => {
@@ -408,7 +408,7 @@ impl App {
         if !allow {
             if let Some(it) = self.queue.iter_mut().find(|i| i.id == item) {
                 it.state = ItemState::Failed;
-                it.note = "not sent: you chose not to let the printer run the code of this file".into();
+                it.note = t!("gui.queue.declined");
             }
             return;
         }

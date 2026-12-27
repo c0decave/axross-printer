@@ -204,7 +204,7 @@ pub fn spawn(args: &[OsString]) -> Start {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::os::unix::process::CommandExt;
     let Some(log) = log_path() else {
-        eprintln!("axross-printer-gui: no state folder (HOME is not set) for its log - started in the foreground");
+        eprintln!("axross-printer-gui: {}", t!("gui.detach.no_state"));
         return Start::Run;
     };
     if let Some(dir) = log.parent() {
@@ -213,7 +213,7 @@ pub fn spawn(args: &[OsString]) -> Start {
     let Ok(mut out) =
         std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&log)
     else {
-        eprintln!("axross-printer-gui: cannot write its log {} - started in the foreground", log.display());
+        eprintln!("axross-printer-gui: {}", t!("gui.detach.cannot_write", path = log.display().to_string()));
         return Start::Run;
     };
     // (what this start writes begins here: only that is shown on a failure)
@@ -258,7 +258,7 @@ pub fn spawn(args: &[OsString]) -> Start {
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("axross-printer-gui: could not start in the background ({e}) - started here");
+            eprintln!("axross-printer-gui: {}", t!("gui.detach.no_background", error = e.to_string()));
             return Start::Run;
         }
     };
@@ -279,15 +279,15 @@ pub fn spawn(args: &[OsString]) -> Start {
                 let _ = f.read_to_string(&mut text);
             }
             let tail: Vec<&str> = text.lines().rev().take(12).collect();
-            eprintln!("axross-printer-gui could not start:");
+            eprintln!("{}", t!("gui.detach.failed"));
             for line in tail.into_iter().rev() {
                 eprintln!("  {line}");
             }
-            eprintln!("(its log: {}; --foreground runs it in this terminal)", log.display());
+            eprintln!("{}", t!("gui.detach.log_hint", path = log.display().to_string()));
             Start::Exit(1)
         }
         Err(_) => {
-            eprintln!("axross-printer-gui is starting in the background (its log: {})", log.display());
+            eprintln!("{}", t!("gui.detach.starting", path = log.display().to_string()));
             Start::Exit(0)
         }
     }

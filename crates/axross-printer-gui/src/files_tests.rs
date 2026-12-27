@@ -476,7 +476,7 @@ fn file_operations_new_folder_rename_copy_cut_paste_conflicts_and_delete() {
     h.state_mut().files.select_only(&dir.join("New folder/b.png"));
     settle(&mut h);
     key(&mut h, Key::Delete);
-    h.get_by_label("Delete 1 item(s) for good?");
+    h.get_by_label("Delete 1 item for good?");
     h.get_by_label_contains("There is no trash");
     h.get_by_label("Keep them").click();
     settle(&mut h);
@@ -499,7 +499,7 @@ fn a_running_operation_can_be_stopped_while_it_waits_for_an_answer() {
     // (the question is only a modal in front: its own Stop works too; here the progress row's Cancel is used)
     h.state_mut().files.conflict = None;
     settle(&mut h);
-    h.get_by_label("Copying 1 item(s)");
+    h.get_by_label("Copying 1 item");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel").click();
     assert!(pump(&mut h, 10, |a| a.files.op.is_none()));
     assert_eq!(std::fs::read(dest.join("a.pdf")).unwrap(), b"old", "nothing replaced");
@@ -983,17 +983,17 @@ fn a_dropped_folder_asks_how_many_printable_files_it_holds() {
     settle(&mut h);
     h.get_by_label("Print the files in these folders?");
     // browse/ holds a.pdf b.png notes.txt report.ps (the zip and the hidden file are not printable or hidden)
-    h.get_by_label_contains("4 printable file(s)");
-    h.get_by_label("Print 5 file(s)");
+    h.get_by_label_contains("4 printable files");
+    h.get_by_label("Print 5 files");
     // with subfolders: the PDFs of sub/ and sub/deeper/ too
     h.get_by_label("Also the files in subfolders").click();
     assert!(pump(&mut h, 10, |a| a.files.drop.as_ref().is_some_and(|d| !d.busy && d.recursive)));
     settle(&mut h);
-    h.get_by_label("Print 7 file(s)");
+    h.get_by_label("Print 7 files");
     // untick the folder: only the loose file remains
     h.state_mut().files.drop.as_mut().unwrap().include[0] = false;
     settle(&mut h);
-    h.get_by_label("Print 1 file(s)").click();
+    h.get_by_label("Print 1 file").click();
     settle(&mut h);
     let p = h.state().print.as_ref().expect("one file: the ordinary dialog");
     assert_eq!(p.path, loose);

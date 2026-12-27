@@ -43,7 +43,7 @@ impl App {
     /// The two views of the central area.
     pub fn tab_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            for (t, l) in [(Tab::Printer, "Printer"), (Tab::Files, "Files")] {
+            for (t, l) in [(Tab::Printer, t!("gui.tab.printer")), (Tab::Files, t!("gui.tab.files"))] {
                 if ui.add(egui::Button::selectable(self.tab == t, l)).clicked() {
                     self.tab = t;
                 }
@@ -87,19 +87,19 @@ impl App {
             let f = &self.files;
             let (can_back, can_fwd, can_up) =
                 (!f.back.is_empty(), !f.fwd.is_empty(), f.cwd.parent().is_some_and(|p| !p.as_os_str().is_empty()));
-            if ui.add_enabled(can_back, egui::Button::new("Back")).clicked() {
+            if ui.add_enabled(can_back, egui::Button::new(t!("gui.files.back"))).clicked() {
                 self.files.go_back();
             }
-            if ui.add_enabled(can_fwd, egui::Button::new("Forward")).clicked() {
+            if ui.add_enabled(can_fwd, egui::Button::new(t!("gui.files.forward"))).clicked() {
                 self.files.go_forward();
             }
-            if ui.add_enabled(can_up, egui::Button::new("Up")).clicked() {
+            if ui.add_enabled(can_up, egui::Button::new(t!("gui.files.up"))).clicked() {
                 self.files.up();
             }
-            if ui.button("Home").clicked() {
+            if ui.button(t!("gui.files.home")).clicked() {
                 self.files.go_home();
             }
-            let reload = ui.button("Reload");
+            let reload = ui.button(t!("gui.files.reload"));
             if reload.clicked() {
                 self.files.reload();
             }
@@ -107,7 +107,7 @@ impl App {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.files.path_text)
                     .id(id)
-                    .hint_text("path (~ is your home folder)")
+                    .hint_text(t!("gui.files.path_hint"))
                     .desired_width(ui.available_width() - 4.0),
             );
             if self.files.focus_path {
@@ -133,7 +133,7 @@ impl App {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.files.filter)
                     .id(id)
-                    .hint_text("Filter as you type (a*.pdf); Enter: search subfolders")
+                    .hint_text(t!("gui.files.filter_hint"))
                     .desired_width(380.0),
             );
             if self.files.focus_filter {
@@ -150,30 +150,30 @@ impl App {
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             let searching = self.files.search.as_ref().is_some_and(|s| s.running);
             if searching {
-                if ui.button("Stop search").clicked() {
+                if ui.button(t!("gui.files.stop_search")).clicked() {
                     self.files.cancel_search();
                 }
                 ui.spinner();
             } else if (ui
-                .add_enabled(!self.files.filter.trim().is_empty(), egui::Button::new("Search subfolders"))
+                .add_enabled(!self.files.filter.trim().is_empty(), egui::Button::new(t!("gui.files.search_sub")))
                 .clicked()
                 || enter)
                 && !self.files.filter.trim().is_empty()
             {
                 self.files.start_search();
             }
-            if self.files.search.is_some() && !searching && ui.button("Back to the folder").clicked() {
+            if self.files.search.is_some() && !searching && ui.button(t!("gui.files.back_to_folder")).clicked() {
                 self.files.end_search();
             }
             if let Some(t) = self.search_summary() {
                 ui.label(RichText::new(t).small().color(p.muted));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let hid = ui.checkbox(&mut self.files.show_hidden, "Hidden").changed();
+                let hid = ui.checkbox(&mut self.files.show_hidden, t!("gui.files.hidden")).changed();
                 let all = !self.files.printable_only;
                 if ui
-                    .add(egui::Button::selectable(all, "All files"))
-                    .on_hover_text("Also show files that cannot be printed")
+                    .add(egui::Button::selectable(all, t!("gui.files.all_files")))
+                    .on_hover_text(t!("gui.files.all_files_tip"))
                     .clicked()
                 {
                     self.files.printable_only = !self.files.printable_only;
@@ -189,55 +189,58 @@ impl App {
     }
 
     fn action_row(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        ui.horizontal(|ui| {
+        // (wraps: the German and Polish words are longer than the English ones)
+        ui.horizontal_wrapped(|ui| {
             let n = self.files.selected.len();
             let free = self.files.op.is_none();
             let in_folder = self.files.search.is_none();
-            if ui.add_enabled(in_folder && free, egui::Button::new("New folder")).clicked() {
+            if ui.add_enabled(in_folder && free, egui::Button::new(t!("gui.files.new_folder"))).clicked() {
                 self.files.request_new_folder();
             }
-            if ui.add_enabled(n == 1 && free, egui::Button::new("Rename")).on_hover_text("F2").clicked() {
+            if ui.add_enabled(n == 1 && free, egui::Button::new(t!("gui.files.rename"))).on_hover_text("F2").clicked() {
                 self.files.request_rename();
             }
-            if ui.add_enabled(n > 0, egui::Button::new("Copy")).on_hover_text("Ctrl+C").clicked() {
+            if ui.add_enabled(n > 0, egui::Button::new(t!("gui.files.copy"))).on_hover_text("Ctrl+C").clicked() {
                 self.files.copy_selection(false);
             }
-            if ui.add_enabled(n > 0, egui::Button::new("Cut")).on_hover_text("Ctrl+X").clicked() {
+            if ui.add_enabled(n > 0, egui::Button::new(t!("gui.files.cut"))).on_hover_text("Ctrl+X").clicked() {
                 self.files.copy_selection(true);
             }
             if ui
-                .add_enabled(self.files.clipboard.is_some() && in_folder && free, egui::Button::new("Paste"))
+                .add_enabled(
+                    self.files.clipboard.is_some() && in_folder && free,
+                    egui::Button::new(t!("gui.files.paste")),
+                )
                 .on_hover_text("Ctrl+V")
                 .clicked()
             {
                 self.files.paste();
             }
             if ui
-                .add_enabled(n > 0 && free, egui::Button::new("Delete"))
-                .on_hover_text("Delete key; permanent")
+                .add_enabled(n > 0 && free, egui::Button::new(t!("gui.files.delete")))
+                .on_hover_text(t!("gui.files.delete_tip"))
                 .clicked()
             {
                 self.files.request_delete();
             }
-            if ui.button("Show in file manager").clicked() {
+            if ui.button(t!("gui.files.reveal")).clicked() {
                 self.files.reveal();
             }
-            if ui.button("Bookmark folder").clicked() {
+            if ui.button(t!("gui.files.bookmark_folder")).clicked() {
                 self.files.add_bookmark();
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let files = self.files.selected_entries().iter().filter(|e| !e.is_dir).count();
-                let label = match (files, n) {
-                    (0, 0) => "Print...".to_string(),
-                    (0, _) => "Print folder...".to_string(),
-                    (1, _) => "Print 1 file...".to_string(),
-                    (k, _) => format!("Print {k} files..."),
-                };
-                let b = egui::Button::new(RichText::new(label).color(p.accent_ink).strong()).fill(p.accent);
-                if ui.add_enabled(n > 0, b).on_hover_text("Enter").clicked() {
-                    self.print_selection();
-                }
-            });
+            ui.add_space(12.0);
+            let files = self.files.selected_entries().iter().filter(|e| !e.is_dir).count();
+            let label = match (files, n) {
+                (0, 0) => t!("gui.files.print_dots"),
+                (0, _) => t!("gui.files.print_folder"),
+                (1, _) => t!("gui.files.print_one"),
+                (k, _) => t!("gui.files.print_dots_n", count = k),
+            };
+            let b = egui::Button::new(RichText::new(label).color(p.accent_ink).strong()).fill(p.accent);
+            if ui.add_enabled(n > 0, b).on_hover_text(t!("gui.files.enter")).clicked() {
+                self.print_selection();
+            }
         });
         if let Some(o) = &self.files.op {
             let mut cancel = false;
@@ -252,7 +255,7 @@ impl App {
                 };
                 ui.add(egui::ProgressBar::new(f.clamp(0.0, 1.0)).desired_width(220.0).fill(p.accent));
                 ui.label(RichText::new(&o.p.current).small().color(p.muted));
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("gui.button.cancel")).clicked() {
                     cancel = true;
                 }
             });
@@ -296,7 +299,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt("places").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.spacing_mut().button_padding = vec2(6.0, 2.0);
-            ui.label(RichText::new("PLACES").small().color(p.muted).strong());
+            ui.label(RichText::new(t!("gui.files.places")).small().color(p.muted).strong());
             for pl in self.files.places.iter().filter(|x| x.kind != crate::browser::PlaceKind::Volume) {
                 if ui.selectable_label(cwd == pl.path, &pl.name).clicked() {
                     go = Some(pl.path.clone());
@@ -306,7 +309,7 @@ impl App {
                 self.files.places.iter().filter(|x| x.kind == crate::browser::PlaceKind::Volume).collect();
             if !vols.is_empty() {
                 ui.add_space(6.0);
-                ui.label(RichText::new("VOLUMES").small().color(p.muted).strong());
+                ui.label(RichText::new(t!("gui.files.volumes")).small().color(p.muted).strong());
                 for pl in vols {
                     if ui.selectable_label(cwd == pl.path, &pl.name).on_hover_text(pl.path.to_string_lossy()).clicked()
                     {
@@ -315,9 +318,9 @@ impl App {
                 }
             }
             ui.add_space(6.0);
-            ui.label(RichText::new("BOOKMARKS").small().color(p.muted).strong());
+            ui.label(RichText::new(t!("gui.files.bookmarks")).small().color(p.muted).strong());
             if self.files.bookmarks.is_empty() {
-                ui.label(RichText::new("none yet").small().color(p.muted));
+                ui.label(RichText::new(t!("gui.files.none_yet")).small().color(p.muted));
             }
             for b in &self.files.bookmarks {
                 let name = std::path::Path::new(b)
@@ -328,13 +331,13 @@ impl App {
                     if ui.selectable_label(cwd.to_string_lossy() == b.as_str(), &name).on_hover_text(b).clicked() {
                         go = Some(PathBuf::from(b));
                     }
-                    if ui.small_button("x").on_hover_text("remove the bookmark").clicked() {
+                    if ui.small_button("x").on_hover_text(t!("gui.files.remove_bookmark")).clicked() {
                         unbook = Some(b.clone());
                     }
                 });
             }
             ui.add_space(6.0);
-            egui::CollapsingHeader::new(RichText::new("RECENT").small().color(p.muted).strong())
+            egui::CollapsingHeader::new(RichText::new(t!("gui.files.recent")).small().color(p.muted).strong())
                 .default_open(true)
                 .show(ui, |ui| {
                     for r in self.files.recent.iter().take(8) {
@@ -359,7 +362,7 @@ impl App {
     // --------------------------------------------------------------- preview
 
     fn preview_pane(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        ui.label(RichText::new("PREVIEW").small().color(p.muted).strong());
+        ui.label(RichText::new(t!("gui.files.section_preview")).small().color(p.muted).strong());
         let pv = &self.files.preview;
         egui::Frame::new()
             .fill(p.paper2)
@@ -373,7 +376,7 @@ impl App {
                 }
                 match &pv.shown {
                     None => {
-                        ui.label(RichText::new("Select a file to see its first page or lines.").small().color(p.muted));
+                        ui.label(RichText::new(t!("gui.files.select_to_preview")).small().color(p.muted));
                     }
                     Some(Err(e)) => {
                         ui.label(RichText::new(e).small().color(p.bad));
@@ -389,7 +392,7 @@ impl App {
                         let w = ui.available_width().min(sz.x);
                         let s = w / sz.x;
                         ui.image((tex.id(), sz * s));
-                        ui.label(RichText::new(format!("page 1 of {pages}")).small().color(p.muted));
+                        ui.label(RichText::new(t!("gui.files.page_1_of", pages = *pages)).small().color(p.muted));
                     }
                 }
             });
@@ -414,10 +417,10 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let cols = [
-                ("Name", SortKey::Name, name_w),
-                ("Size", SortKey::Size, size_w),
-                ("Type", SortKey::Type, type_w),
-                ("Modified", SortKey::Modified, mod_w),
+                (t!("gui.files.col_name"), SortKey::Name, name_w),
+                (t!("gui.files.col_size"), SortKey::Size, size_w),
+                (t!("gui.files.col_type"), SortKey::Type, type_w),
+                (t!("gui.files.col_modified"), SortKey::Modified, mod_w),
             ];
             for (title, key, w) in cols {
                 let arrow =
@@ -449,14 +452,10 @@ impl App {
         if self.files.loading.is_some() && self.files.list.is_empty() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("reading the folder...").color(p.muted));
+                ui.label(RichText::new(t!("gui.files.reading")).color(p.muted));
             });
             if self.files.loading.is_some_and(|t| t.elapsed().as_secs() >= 3) {
-                ui.label(
-                    RichText::new("This folder is slow to answer (a network folder?). You can go elsewhere meanwhile.")
-                        .small()
-                        .color(p.muted),
-                );
+                ui.label(RichText::new(t!("gui.files.slow")).small().color(p.muted));
             }
             return;
         }
@@ -464,11 +463,15 @@ impl App {
         let n = self.files.rows().len();
         if n == 0 {
             let msg = if search {
-                if self.files.search.as_ref().is_some_and(|s| s.running) { "searching..." } else { "nothing found" }
+                if self.files.search.as_ref().is_some_and(|s| s.running) {
+                    t!("gui.files.searching")
+                } else {
+                    t!("gui.files.nothing_found")
+                }
             } else if self.files.list.is_empty() {
-                "this folder is empty"
+                t!("gui.files.empty")
             } else {
-                "nothing to show here: all files are hidden by the filter (All files shows everything)"
+                t!("gui.files.all_hidden")
             };
             ui.label(RichText::new(msg).color(p.muted));
             return;
@@ -533,7 +536,7 @@ impl App {
                     let shown = if e.is_dir {
                         format!("{}/", e.name)
                     } else if e.is_link {
-                        format!("{} (link)", e.name)
+                        t!("gui.files.link_suffix", name = e.name.as_str())
                     } else {
                         e.name.clone()
                     };
@@ -600,35 +603,40 @@ impl App {
                         }
                     }
                     resp.context_menu(|ui| {
-                        if ui.button(if e.is_dir { "Open" } else { "Print..." }).clicked() {
+                        if ui.button(if e.is_dir { t!("gui.files.open") } else { t!("gui.files.print_dots") }).clicked()
+                        {
                             acts.push(if e.is_dir { Act::Open(i) } else { Act::Print });
                             ui.close();
                         }
-                        if !e.is_dir && ui.button("Print selected...").clicked() {
+                        if !e.is_dir && ui.button(t!("gui.files.print_selected")).clicked() {
                             acts.push(Act::Print);
                             ui.close();
                         }
                         ui.separator();
-                        for (l, a) in [("Rename", Act::Rename), ("Copy", Act::Copy), ("Cut", Act::Cut)] {
+                        for (l, a) in [
+                            (t!("gui.files.rename"), Act::Rename),
+                            (t!("gui.files.copy"), Act::Copy),
+                            (t!("gui.files.cut"), Act::Cut),
+                        ] {
                             if ui.button(l).clicked() {
                                 acts.push(a);
                                 ui.close();
                             }
                         }
-                        if ui.add_enabled(clip_has, egui::Button::new("Paste")).clicked() {
+                        if ui.add_enabled(clip_has, egui::Button::new(t!("gui.files.paste"))).clicked() {
                             acts.push(Act::Paste);
                             ui.close();
                         }
-                        if ui.button("Delete...").clicked() {
+                        if ui.button(t!("gui.files.delete_dots")).clicked() {
                             acts.push(Act::Delete);
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Show in file manager").clicked() {
+                        if ui.button(t!("gui.files.reveal")).clicked() {
                             acts.push(Act::Reveal);
                             ui.close();
                         }
-                        if e.is_dir && ui.button("Bookmark").clicked() {
+                        if e.is_dir && ui.button(t!("gui.files.bookmark")).clicked() {
                             acts.push(Act::Bookmark);
                             ui.close();
                         }
@@ -651,11 +659,7 @@ impl App {
                         .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
                         .inner_margin(Margin::symmetric(8, 3))
                         .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(format!("{} item(s): drop on a printer to print", d.0.len()))
-                                    .small()
-                                    .color(p.ink),
-                            );
+                            ui.label(RichText::new(t!("gui.files.drag", count = d.0.len())).small().color(p.ink));
                         });
                 });
         }
@@ -901,19 +905,22 @@ impl App {
             FilesDialog::NewFolder(text) => {
                 egui::Modal::new(egui::Id::unique("files-newfolder")).show(ctx, |ui| {
                     ui.set_width(380.0);
-                    ui.label(RichText::new("New folder").heading().color(p.ink));
+                    ui.label(RichText::new(t!("gui.files.new_folder")).heading().color(p.ink));
                     let r = ui.add(egui::TextEdit::singleline(text).desired_width(360.0));
                     r.request_focus();
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Create").color(p.accent_ink).strong()).fill(p.accent))
+                            .add(
+                                egui::Button::new(RichText::new(t!("gui.files.create")).color(p.accent_ink).strong())
+                                    .fill(p.accent),
+                            )
                             .clicked()
                             || enter
                         {
                             d = D::Make(text.clone());
                         }
-                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.button(t!("gui.button.cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             d = D::Close;
                         }
                     });
@@ -922,19 +929,22 @@ impl App {
             FilesDialog::Rename { path, text } => {
                 egui::Modal::new(egui::Id::unique("files-rename")).show(ctx, |ui| {
                     ui.set_width(380.0);
-                    ui.label(RichText::new("Rename").heading().color(p.ink));
+                    ui.label(RichText::new(t!("gui.files.rename")).heading().color(p.ink));
                     let r = ui.add(egui::TextEdit::singleline(text).desired_width(360.0));
                     r.request_focus();
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Apply").color(p.accent_ink).strong()).fill(p.accent))
+                            .add(
+                                egui::Button::new(RichText::new(t!("gui.files.apply")).color(p.accent_ink).strong())
+                                    .fill(p.accent),
+                            )
                             .clicked()
                             || enter
                         {
                             d = D::Rename(path.clone(), text.clone());
                         }
-                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.button(t!("gui.button.cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             d = D::Close;
                         }
                     });
@@ -943,17 +953,17 @@ impl App {
             FilesDialog::RenameTaken { path, name } => {
                 egui::Modal::new(egui::Id::unique("files-rename-taken")).show(ctx, |ui| {
                     ui.set_width(420.0);
-                    ui.label(RichText::new("A file with this name is already there").heading().color(p.ink));
+                    ui.label(RichText::new(t!("gui.files.exists_title")).heading().color(p.ink));
                     ui.label(RichText::new(name.as_str()).monospace().color(p.ink2));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Replace").clicked() {
+                        if ui.button(t!("gui.files.replace")).clicked() {
                             d = D::RenameAs(path.clone(), name.clone(), crate::fsops::Choice::Replace);
                         }
-                        if ui.button("Keep both").clicked() {
+                        if ui.button(t!("gui.files.keep_both")).clicked() {
                             d = D::RenameAs(path.clone(), name.clone(), crate::fsops::Choice::KeepBoth);
                         }
-                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.button(t!("gui.button.cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             d = D::Close;
                         }
                     });
@@ -962,25 +972,36 @@ impl App {
             FilesDialog::ConfirmDelete(paths) => {
                 egui::Modal::new(egui::Id::unique("files-delete")).show(ctx, |ui| {
                     ui.set_width(460.0);
-                    ui.label(RichText::new(format!("Delete {} item(s) for good?", paths.len())).heading().color(p.bad));
-                    ui.label(
-                        RichText::new(
-                            "There is no trash: deleted files cannot be recovered. A folder is deleted with everything in it; a link is removed, not what it points to.",
-                        )
-                        .color(p.ink),
-                    );
+                    ui.label(RichText::new(t!("gui.files.delete_title", count = paths.len())).heading().color(p.bad));
+                    ui.label(RichText::new(t!("gui.files.delete_body")).color(p.ink));
                     for x in paths.iter().take(5) {
-                        ui.label(RichText::new(format!("•  {}", x.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())).color(p.ink2));
+                        ui.label(
+                            RichText::new(format!(
+                                "•  {}",
+                                x.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                            ))
+                            .color(p.ink2),
+                        );
                     }
                     if paths.len() > 5 {
-                        ui.label(RichText::new(format!("and {} more", paths.len() - 5)).color(p.muted));
+                        ui.label(RichText::new(t!("gui.files.and_more_n", n = paths.len() - 5)).color(p.muted));
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(RichText::new("Keep them").color(p.accent_ink).strong()).fill(p.accent)).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(t!("gui.files.keep_them")).color(p.accent_ink).strong(),
+                                )
+                                .fill(p.accent),
+                            )
+                            .clicked()
+                            || ui.input(|i| i.key_pressed(Key::Escape))
+                        {
                             d = D::Close;
                         }
-                        if ui.add(egui::Button::new(RichText::new("Delete permanently").color(p.bad))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(t!("gui.files.delete_perm")).color(p.bad))).clicked()
+                        {
                             d = D::Delete;
                         }
                     });
@@ -1004,30 +1025,33 @@ impl App {
             egui::Modal::new(egui::Id::unique("files-conflict")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 let name = c.dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                ui.label(RichText::new("A file with this name is already there").heading().color(p.ink));
+                ui.label(RichText::new(t!("gui.files.exists_title")).heading().color(p.ink));
                 ui.label(RichText::new(name).monospace().color(p.ink2));
                 ui.label(
                     RichText::new(c.dest.parent().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default())
                         .small()
                         .color(p.muted),
                 );
-                ui.checkbox(&mut c.all, "Do this for all remaining conflicts");
+                ui.checkbox(&mut c.all, t!("gui.files.conflict_all"));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let all = c.all;
-                    if ui.button("Replace").clicked() {
+                    if ui.button(t!("gui.files.replace")).clicked() {
                         answer = Some(Some(Answer { choice: Choice::Replace, all }));
                     }
                     if ui
-                        .add(egui::Button::new(RichText::new("Keep both").color(p.accent_ink).strong()).fill(p.accent))
+                        .add(
+                            egui::Button::new(RichText::new(t!("gui.files.keep_both")).color(p.accent_ink).strong())
+                                .fill(p.accent),
+                        )
                         .clicked()
                     {
                         answer = Some(Some(Answer { choice: Choice::KeepBoth, all }));
                     }
-                    if ui.button("Skip").clicked() {
+                    if ui.button(t!("gui.files.skip")).clicked() {
                         answer = Some(Some(Answer { choice: Choice::Skip, all }));
                     }
-                    if ui.button("Stop").clicked() {
+                    if ui.button(t!("gui.files.stop")).clicked() {
                         answer = Some(None);
                     }
                 });
@@ -1047,12 +1071,9 @@ impl App {
         let mut recurse: Option<bool> = None;
         egui::Modal::new(egui::Id::unique("files-drop")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.label(RichText::new("Print the files in these folders?").heading().color(p.ink));
+            ui.label(RichText::new(t!("gui.files.drop_title")).heading().color(p.ink));
             if !dd.files.is_empty() {
-                ui.label(
-                    RichText::new(format!("{} file(s) dropped with them will be printed too.", dd.files.len()))
-                        .color(p.ink2),
-                );
+                ui.label(RichText::new(t!("gui.files.drop_files", count = dd.files.len())).color(p.ink2));
             }
             ui.add_space(4.0);
             for (i, d) in dd.dirs.iter().enumerate() {
@@ -1065,14 +1086,18 @@ impl App {
                         .unwrap_or_else(|| d.path.display().to_string());
                     ui.label(RichText::new(format!("{name}/")).color(p.cool));
                     let count = match (&d.error, d.files.len()) {
-                        (Some(e), _) => format!("cannot be read: {e}"),
-                        (None, 0) => "no printable files".to_string(),
+                        (Some(e), _) => t!("gui.files.drop_unreadable", error = e.to_string()),
+                        (None, 0) => t!("gui.files.drop_none"),
                         (None, n) => {
-                            format!("{n} printable file(s){}", if d.truncated { " (the first ones only)" } else { "" })
+                            format!(
+                                "{}{}",
+                                t!("gui.files.drop_printable", count = n),
+                                if d.truncated { t!("gui.files.drop_truncated") } else { String::new() }
+                            )
                         }
                     };
                     let count = if d.skipped_links > 0 {
-                        format!("{count}; {} link(s) to files left out", d.skipped_links)
+                        t!("gui.files.drop_links", text = count.as_str(), count = d.skipped_links)
                     } else {
                         count
                     };
@@ -1081,7 +1106,7 @@ impl App {
             }
             ui.add_space(4.0);
             let mut rec = dd.recursive;
-            if ui.add_enabled(!dd.busy, egui::Checkbox::new(&mut rec, "Also the files in subfolders")).changed() {
+            if ui.add_enabled(!dd.busy, egui::Checkbox::new(&mut rec, t!("gui.files.recursive"))).changed() {
                 recurse = Some(rec);
             }
             if dd.busy {
@@ -1091,7 +1116,7 @@ impl App {
                 + dd.dirs.iter().zip(&dd.include).filter(|(_, inc)| **inc).map(|(d, _)| d.files.len()).sum::<usize>();
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                let label = format!("Print {total} file(s)");
+                let label = t!("gui.files.print_total", count = total);
                 if ui
                     .add_enabled(
                         total > 0 && !dd.busy,
@@ -1101,7 +1126,7 @@ impl App {
                 {
                     go = true;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("gui.button.cancel")).clicked() {
                     cancel = true;
                 }
             });
@@ -1138,20 +1163,23 @@ impl App {
         let mut clear = false;
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("PRINT QUEUE").small().color(p.muted).strong());
+            ui.label(RichText::new(t!("gui.queue.title")).small().color(p.muted).strong());
             ui.label(
-                RichText::new(format!("{done} done, {failed} failed, {cancelled} cancelled, {open} open"))
+                RichText::new(t!("gui.queue.counts", done = done, failed = failed, cancelled = cancelled, open = open))
                     .small()
                     .color(if failed > 0 { p.bad } else { p.muted }),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add_enabled(self.queue.iter().any(|i| i.state.finished()), egui::Button::new("Clear finished"))
+                    .add_enabled(
+                        self.queue.iter().any(|i| i.state.finished()),
+                        egui::Button::new(t!("gui.queue.clear_finished")),
+                    )
                     .clicked()
                 {
                     clear = true;
                 }
-                if ui.add_enabled(open > 0, egui::Button::new("Cancel all")).clicked() {
+                if ui.add_enabled(open > 0, egui::Button::new(t!("gui.queue.cancel_all"))).clicked() {
                     cancel_all = true;
                 }
             });
@@ -1204,8 +1232,8 @@ impl App {
                         ui.add_space(128.0);
                     }
                     match it.as_is {
-                        Some(true) => theme::chip(ui, "as is", p.cool, p.cool_soft),
-                        Some(false) => theme::chip(ui, "rendered", p.muted, p.paper2),
+                        Some(true) => theme::chip(ui, t!("gui.queue.as_is"), p.cool, p.cool_soft),
+                        Some(false) => theme::chip(ui, t!("gui.queue.rendered"), p.muted, p.paper2),
                         None => ui.label(""),
                     };
                     ui.add(
@@ -1217,7 +1245,7 @@ impl App {
                         .truncate(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !it.state.finished() && ui.small_button("Cancel").clicked() {
+                        if !it.state.finished() && ui.small_button(t!("gui.button.cancel")).clicked() {
                             cancel = Some(it.id);
                         }
                     });
