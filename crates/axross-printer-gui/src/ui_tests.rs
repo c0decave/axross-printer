@@ -480,6 +480,8 @@ fn dynamic_postscript_opens_a_confirmation_with_the_reasons_and_the_safe_default
         },
         reasons: refusal(RefusalKind::DynamicCode).reasons,
         more: 2,
+        item: None,
+        batch_remaining: 0,
     });
     let mut h = harness(app);
     h.step();
@@ -698,9 +700,13 @@ fn the_setting_and_the_printers_own_choice_decide_when_the_box_is_not_ticked() {
     assert!(pump(&mut h, 5, |_| rig.store().load_settings().unwrap().as_is));
     assert!(plan_line(&mut h).contains("send the file as it is: application/postscript over raw 9100"));
     // the printer's own choice beats the setting: always convert
+    h.state_mut().show_settings = false;
+    h.step();
+    h.step();
     let combos: Vec<_> = h.get_all_by_role(egui::accesskit::Role::ComboBox).collect();
     let mine = combos.iter().find(|c| c.accesskit_node().value().is_some_and(|v| v.contains("files:"))).or(combos.first()).unwrap();
     mine.click();
+    h.step();
     h.step();
     h.step();
     h.get_by_label("always convert").click();

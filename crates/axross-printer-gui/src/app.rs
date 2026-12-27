@@ -63,6 +63,10 @@ pub struct DynamicDialog {
     pub req: PrintReq,
     pub reasons: Vec<String>,
     pub more: usize,
+    /// The queue row this question is about (strict mode, batch).
+    pub item: Option<u64>,
+    /// Files of that batch still waiting (for "this and all remaining").
+    pub batch_remaining: usize,
 }
 
 pub struct TrustDialog {
@@ -124,6 +128,10 @@ pub struct PrintDialog {
     pub warn_details: bool,
     /// "Send file as it is (no conversion)".
     pub as_is: bool,
+    /// Several files: all of them (the first one is shown in the preview).
+    pub batch: Option<Vec<String>>,
+    /// Send a batch to an IPP printer all at once.
+    pub parallel: bool,
     /// How the last job went out: as it is (true) or converted (false).
     pub went_as_is: Option<bool>,
 }
@@ -164,6 +172,13 @@ pub struct App {
     pub dropped: Option<String>,
     pub settings: axross_printer_core::Settings,
     pub show_settings: bool,
+    pub files: crate::files::Files,
+    pub tab: crate::files::Tab,
+    pub queue: Vec<crate::queue::QItem>,
+    pub batches: Vec<crate::queue::Batch>,
+    pub dynamic_queue: std::collections::VecDeque<DynamicDialog>,
+    /// Where the printers are on the screen this frame (for drops).
+    pub printer_rects: Vec<(String, egui::Rect)>,
 }
 
 fn media_name_ok(s: &str) -> bool {
@@ -172,7 +187,18 @@ fn media_name_ok(s: &str) -> bool {
 
 impl App {
     pub fn new(ctx: &egui::Context, w: Worker, store_dir: std::path::PathBuf) -> App {
+        Self::with_fs(ctx, w, store_dir, std::sync::Arc::new(crate::fsops::RealFs))
+    }
+
+    /// The file browser reads folders through `fs` (tests plug in one that stalls).
+    pub fn with_fs(
+        ctx: &egui::Context,
+        w: Worker,
+        store_dir: std::path::PathBuf,
+        fs: std::sync::Arc<dyn crate::fsops::Fs>,
+    ) -> App {
         crate::theme::apply(ctx, true);
+        let files = crate::files::Files::new(ctx, store_dir.clone(), fs);
         let app = App {
             w,
             dark: true,
@@ -199,6 +225,12 @@ impl App {
             dropped: None,
             settings: Default::default(),
             show_settings: false,
+            files,
+            tab: crate::files::Tab::Printer,
+            queue: Vec::new(),
+            batches: Vec::new(),
+            dynamic_queue: std::collections::VecDeque::new(),
+            printer_rects: Vec::new(),
         };
         app.send(Req::LoadSettings);
         app.send(Req::ListPrinters);
@@ -294,6 +326,9 @@ impl App {
     /// what to do next.
     fn release(&mut self, retry: &Retry, why: &str) {
         match retry {
+            Retry::Print(req) if self.queue.iter().any(|i| i.job == Some(req.job)) => {
+                self.queue_released(req.job, &format!("{why}. Print the file again after answering the question."));
+            }
             Retry::Print(_) => {
                 if let Some(p) = self.print.as_mut() {
                     p.job = None;
@@ -368,6 +403,7 @@ impl App {
                 }
             }
         }
+        self.queue_tick();
         // debounce of the print dialog
         if let Some(p) = self.print.as_mut()
             && p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250))
@@ -513,6 +549,9 @@ impl App {
                 self.say(true, format!("removed {n}"));
             }
             Res::Event { job, ev } => {
+                if self.queue_event(job, &ev) {
+                    return;
+                }
                 if let Some(p) = self.print.as_mut().filter(|p| p.job == Some(job)) {
                     match ev {
                         Event::Info(m) => p.progress.push(m),
@@ -545,6 +584,22 @@ impl App {
                 }
             }
             Res::JobDone { job, printer, result } => {
+                if self.queue_done(job, &printer, &result) {
+                    // (a certificate question for a queue row is asked, then the job is sent again)
+                    if let Err(e @ Error::Trust(_)) = result
+                        && let Some(it) = self.queue.iter().find(|i| i.job == Some(job))
+                    {
+                        let req = PrintReq {
+                            job,
+                            printer: printer.clone(),
+                            path: it.path.clone(),
+                            opts: it.opts.clone(),
+                            allow_dynamic_ps: self.batches.iter().any(|b| b.id == it.batch && b.allow_dynamic),
+                        };
+                        self.failure(e, Retry::Print(req), "print");
+                    }
+                    return;
+                }
                 self.send(Req::History);
                 let mine = self.print.as_ref().is_some_and(|p| p.job == Some(job));
                 match result {
@@ -679,6 +734,8 @@ impl App {
             scan_warnings: Vec::new(),
             warn_details: false,
             as_is: false,
+            batch: None,
+            parallel: self.files.send_all_at_once,
             went_as_is: None,
         });
         let _ = dir;
@@ -738,6 +795,9 @@ impl App {
     }
 
     pub fn start_print(&mut self) {
+        if self.print.as_ref().is_some_and(|p| p.batch.is_some()) {
+            return self.start_batch();
+        }
         let Some(p) = self.print.as_ref() else { return };
         let opts = match Self::print_options(p) {
             Ok(o) => o,
@@ -789,13 +849,16 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
                     opts: p.opts.clone(),
                     allow_dynamic_ps: true,
                 };
-                self.dynamic = Some(DynamicDialog { req, reasons: r.reasons, more: r.more });
+                self.dynamic = Some(DynamicDialog { req, reasons: r.reasons, more: r.more, item: None, batch_remaining: 0 });
             }
         }
     }
 
     /// The answer of the "code that cannot be checked" dialog.
     pub fn dynamic_decided(&mut self, allow: bool) {
+        if self.dynamic.as_ref().is_some_and(|d| d.item.is_some()) {
+            return self.queue_dynamic_decided(allow, false);
+        }
         let Some(d) = self.dynamic.take() else { return };
         if !allow {
             if let Some(p) = self.print.as_mut() {

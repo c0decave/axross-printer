@@ -88,22 +88,9 @@ pub const FONT_LICENSES: &str = include_str!("../LICENSE-FONTS.txt");
 
 impl App {
     pub fn dialogs(&mut self, ctx: &egui::Context) {
-        // dropped files go to the print dialog
-        let dropped: Option<String> = ctx.input(|i| {
-            i.raw.dropped_files.iter().find_map(|f| {
-                Some(f.path()).filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned())
-            })
-        });
-        if let Some(path) = dropped {
-            if self.print.is_none() {
-                self.open_print(Some(path));
-            } else if let Some(p) = self.print.as_mut() {
-                p.path = path;
-                p.page = 0;
-                p.need_preview = true;
-                p.dirty_at = Some(std::time::Instant::now());
-            }
-        }
+        // files dropped from the file manager: onto a printer, or onto the window
+        self.os_drop(ctx);
+        self.files_dialogs(ctx);
         if self.print.is_some() {
             self.print_dialog(ctx);
         }
@@ -251,6 +238,11 @@ impl App {
         let names: Vec<String> = self.printers.iter().map(|r| r.saved.name.clone()).collect();
         let Some(d) = self.print.as_mut() else { return };
         let caps = self.printers.iter().find(|r| r.saved.name == d.printer).and_then(|r| r.caps().cloned());
+        let batch_ipp = self
+            .printers
+            .iter()
+            .find(|r| r.saved.name == d.printer)
+            .is_some_and(|r| matches!(r.scheme(), Scheme::Ipp | Scheme::Ipps));
         let busy = d.job.is_some();
         let mut changed = false;
         let mut close = false;
@@ -270,6 +262,32 @@ impl App {
                             ui,
                             |ui| {
                                 field(ui, "File", |ui| {
+                                    if let Some(b) = &d.batch {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(format!("{} files, one job each", b.len())).color(p.ink));
+                                            let names: Vec<String> = b
+                                                .iter()
+                                                .take(4)
+                                                .map(|f| {
+                                                    std::path::Path::new(f)
+                                                        .file_name()
+                                                        .map(|n| n.to_string_lossy().into_owned())
+                                                        .unwrap_or_default()
+                                                })
+                                                .collect();
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{}{}",
+                                                    names.join(", "),
+                                                    if b.len() > 4 { format!(" and {} more", b.len() - 4) } else { String::new() }
+                                                ))
+                                                .small()
+                                                .color(p.muted),
+                                            );
+                                            ui.label(RichText::new("The plan and the preview show the first file.").small().color(p.muted));
+                                        });
+                                        return;
+                                    }
                                     ui.horizontal(|ui| {
                                         let r = ui.add_enabled(
                                             !busy,
@@ -287,6 +305,19 @@ impl App {
                                         }
                                     });
                                 });
+                                if d.batch.is_some() {
+                                    field(ui, "Send", |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.add_enabled_ui(!busy, |ui| {
+                                                ui.selectable_value(&mut d.parallel, false, "one after the other");
+                                                ui.add_enabled_ui(batch_ipp, |ui| {
+                                                    ui.selectable_value(&mut d.parallel, true, "all at once")
+                                                        .on_disabled_hover_text("Only IPP printers take several jobs at the same time");
+                                                });
+                                            });
+                                        });
+                                    });
+                                }
                                 field(ui, "Printer", |ui| {
                                     egui::ComboBox::from_id_salt("pd-printer")
                                         .selected_text(&d.printer)
@@ -513,7 +544,15 @@ impl App {
                                 && d.done.is_none()
                                 && !matches!(d.plan, Some(Err(_)));
                             let b = egui::Button::new(
-                                RichText::new(if busy { "Printing..." } else { "Print" }).color(p.accent_ink).strong(),
+                                RichText::new(if busy {
+                                    "Printing...".to_string()
+                                } else if let Some(b) = &d.batch {
+                                    format!("Print {} files", b.len())
+                                } else {
+                                    "Print".to_string()
+                                })
+                                .color(p.accent_ink)
+                                .strong(),
                             )
                             .fill(p.accent);
                             if ui.add_enabled(can, b).clicked() {
@@ -581,9 +620,10 @@ impl App {
                 });
             });
         if browse_open {
+            // (no file system call here: a folder that is not there shows its error)
             let dir = std::path::Path::new(&d.path)
                 .parent()
-                .filter(|p| p.is_dir() && !p.as_os_str().is_empty())
+                .filter(|p| !p.as_os_str().is_empty())
                 .map(|p| p.to_string_lossy().into_owned())
                 .or_else(|| std::env::var("HOME").ok())
                 .unwrap_or_else(|| ".".into());
@@ -881,7 +921,7 @@ impl App {
     /// would run arbitrary code from the file. The safe button is the default.
     fn dynamic_dialog(&mut self, ctx: &egui::Context) {
         let p = if self.dark { theme::DARK } else { theme::LIGHT };
-        let (mut allow, mut cancel) = (false, false);
+        let (mut allow, mut cancel, mut allow_rest) = (false, false, false);
         let Some(d) = self.dynamic.as_ref() else { return };
         egui::Modal::new(egui::Id::unique("dynamic")).show(ctx, |ui| {
             ui.set_width(560.0);
@@ -915,9 +955,22 @@ impl App {
                 if ui.add(egui::Button::new(RichText::new("Send anyway (this file only)").color(p.bad))).clicked() {
                     allow = true;
                 }
+                if d.item.is_some()
+                    && d.batch_remaining > 0
+                    && ui
+                        .add(egui::Button::new(
+                            RichText::new(format!("Send this and the {} remaining files of the batch anyway", d.batch_remaining)).color(p.bad),
+                        ))
+                        .on_hover_text("Named printer-control operations are still refused for every file")
+                        .clicked()
+                {
+                    allow_rest = true;
+                }
             });
         });
-        if allow {
+        if allow_rest {
+            self.queue_dynamic_decided(true, true);
+        } else if allow {
             self.dynamic_decided(true);
         } else if cancel {
             self.dynamic_decided(false);

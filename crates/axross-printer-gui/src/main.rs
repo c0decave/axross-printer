@@ -15,7 +15,12 @@ mod desktop;
 /// there). Its unsafe: setsid and the ready pipe, reviewed there.
 #[allow(unsafe_code)]
 mod detach;
+mod browser;
 mod dialogs;
+mod files;
+mod files_ui;
+mod fsops;
+mod queue;
 #[cfg(test)]
 mod shot;
 #[cfg(test)]
@@ -44,15 +49,25 @@ impl App {
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        self.printer_rects.clear();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         if self.show_history {
             egui::Panel::bottom("history").resizable(false).show(ui, |ui| self.history_panel(ui));
+        }
+        if !self.queue.is_empty() {
+            egui::Panel::bottom("queue").resizable(false).show(ui, |ui| self.queue_panel(ui));
         }
         egui::Panel::left("printers")
             .default_size(310.0)
             .size_range(260.0..=420.0)
             .show(ui, |ui| self.printer_list(ui));
-        egui::CentralPanel::default().show(ui, |ui| self.detail(ui));
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.tab_bar(ui);
+            match self.tab {
+                files::Tab::Printer => self.detail(ui),
+                files::Tab::Files => self.files_view(ui),
+            }
+        });
         self.dialogs(&ctx);
     }
 }

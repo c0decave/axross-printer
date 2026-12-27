@@ -163,6 +163,11 @@ impl App {
         ui.label(RichText::new("PRINTERS").small().color(p.muted).strong());
         ui.add_space(4.0);
         let mut select: Option<String> = None;
+        // files dropped on a printer: from the file manager (hover) or from the browser (drag)
+        let mut rects: Vec<(String, egui::Rect)> = Vec::new();
+        let mut dropped: Option<(String, Vec<std::path::PathBuf>)> = None;
+        let os_hover = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+        let pointer = ui.ctx().pointer_latest_pos();
         egui::ScrollArea::vertical().id_salt("printers").max_height((ui.available_height() - 210.0).max(120.0)).show(
             ui,
             |ui| {
@@ -182,6 +187,20 @@ impl App {
                         Color32::TRANSPARENT
                     };
                     ui.painter().rect_filled(rect, CornerRadius::same(theme::RADIUS_CONTROL), bg);
+                    rects.push((row.saved.name.clone(), rect));
+                    let target = (os_hover && pointer.is_some_and(|pos| rect.contains(pos)))
+                        || resp.dnd_hover_payload::<crate::files::FilesDrag>().is_some();
+                    if target {
+                        ui.painter().rect_stroke(
+                            rect,
+                            CornerRadius::same(theme::RADIUS_CONTROL),
+                            Stroke::new(2.0, p.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(d) = resp.dnd_release_payload::<crate::files::FilesDrag>() {
+                        dropped = Some((row.saved.name.clone(), d.0.clone()));
+                    }
                     if selected {
                         ui.painter().rect_filled(
                             egui::Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(3.0, rect.height() - 12.0)),
@@ -279,6 +298,10 @@ impl App {
                 );
             }
         });
+        self.printer_rects = rects;
+        if let Some((printer, paths)) = dropped {
+            self.drop_paths(paths, Some(printer));
+        }
         if let Some(n) = select {
             self.selected = Some(n.clone());
             if self.row(&n).is_some_and(|r| r.info.is_none() && !r.loading) {

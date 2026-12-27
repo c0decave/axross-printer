@@ -50,8 +50,13 @@ impl Rig {
     }
 
     pub fn app(&self, ctx: &egui::Context) -> App {
+        self.app_with_fs(ctx, std::sync::Arc::new(crate::fsops::RealFs))
+    }
+
+    /// An App whose file browser reads folders through `fs`.
+    pub fn app_with_fs(&self, ctx: &egui::Context, fs: std::sync::Arc<dyn crate::fsops::Fs>) -> App {
         let w = worker::start(ctx.clone(), self.dir.join("cfg"));
-        let mut a = App::new(ctx, w, self.dir.join("cfg"));
+        let mut a = App::with_fs(ctx, w, self.dir.join("cfg"), fs);
         // the tests do not poll in the background unless they want to
         a.poll_every = Duration::from_secs(3600);
         a
