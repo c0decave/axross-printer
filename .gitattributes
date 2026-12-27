@@ -9,3 +9,6 @@ crates/axross-printer-desktop/src/desktop_entry.rs -text
 *.png binary
 *.ico binary
 *.icns binary
+crates/axross-printer-core/src/i18n.rs -text
+/crates/axross-printer-core/i18n/*.tsv -text
+/crates/axross-printer-core/src/testdata/*.tsv -text

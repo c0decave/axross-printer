@@ -1940,6 +1940,35 @@ mod exit {
         let _ = std::panic::catch_unwind(finish);
     }
 
+    /// The name of the calling thread. At `exit()` (the atexit handler) the main thread's Rust
+    /// thread-local data may be destroyed already (macOS runs those destructors first), and
+    /// `std::thread::current()` then aborts the process ("use of std::thread::current() is not
+    /// possible after the thread's local data has been destroyed"; a `catch_unwind` cannot stop
+    /// it). So on Unix the name comes from the OS (`pthread_getname_np`), and nothing here
+    /// touches `std::thread`.
+    pub(crate) fn calling_thread_name() -> String {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let mut buf = [0 as libc::c_char; 64];
+            // SAFETY: pthread_getname_np writes at most `buf.len()` bytes, NUL-terminated, for the
+            // calling thread (pthread_self); the buffer outlives the call.
+            let rc = unsafe { libc::pthread_getname_np(libc::pthread_self(), buf.as_mut_ptr(), buf.len()) };
+            if rc == 0 {
+                // SAFETY: the call above NUL-terminated `buf`.
+                let s = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy();
+                if !s.is_empty() {
+                    return s.into_owned();
+                }
+            }
+            "unnamed".to_string()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            // (Windows ends through mark(), never from an atexit handler: the thread's data is there)
+            std::thread::current().name().unwrap_or("unnamed").to_string()
+        }
+    }
+
     /// The end, once: the line, the flush, the marker's removal.
     pub fn finish() {
         if STATE.get().is_none() {
@@ -1966,10 +1995,7 @@ mod exit {
             // a line in the log (this thread, its code addresses), not an
             // entry in crash.log - a tool that does not call mark_exit would
             // fill the file at every normal end
-            let name = std::thread::current()
-                .name()
-                .unwrap_or("unnamed")
-                .to_string();
+            let name = calling_thread_name();
             let raw = platform::capture_here();
             let mods = platform::modules();
             let mut at = String::new();
@@ -6273,10 +6299,7 @@ mod tests {
             // (not ours: listed with the kernel's view, never interrupted)
             assert!(sleeper.contains("not one of ours"), "{sleeper}");
             assert!(
-                sleeper.contains("clock_nanosleep")
-                    || sleeper.contains("nanosleep")
-                    // a thread caught just as its sleep ends is "R running"
-                    || sleeper.contains(" R running"),
+                sleeper.contains("clock_nanosleep") || sleeper.contains("nanosleep"),
                 "{sleeper}"
             );
             for name in ["diag-epoll", "diag-poll", "diag-loader"] {
@@ -7533,6 +7556,20 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The thread name for the exit line comes from the OS, not from `std::thread` (whose
+    /// thread-local data is gone at exit() on macOS: an abort, review of the CI of notepad).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_exit_line_names_the_thread_without_std_thread() {
+        let name = std::thread::Builder::new()
+            .name("diag-name".into())
+            .spawn(super::exit::calling_thread_name)
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(name, "diag-name");
     }
 
     /// exit() from a library: a warning line, not an "exited normally".
