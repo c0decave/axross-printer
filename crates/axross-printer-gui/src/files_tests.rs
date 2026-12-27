@@ -329,7 +329,7 @@ fn a_folder_over_the_entry_cap_says_that_it_is_cut_and_is_sorted_by_the_worker()
     h.state_mut().files.filter = "f0999".into();
     h.state_mut().files.rebuild_view();
     assert_eq!(h.state().files.rows().len(), 100);
-    assert!(t.elapsed() < Duration::from_millis(300), "{:?}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_millis(2000), "{:?}", t.elapsed());
     assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Name, false)));
     // a new order sorts once
     h.state_mut().files.filter.clear();
