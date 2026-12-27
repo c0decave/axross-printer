@@ -199,7 +199,7 @@ pub fn pjl_serial(lines: &[String]) -> String {
         for key in ["SERIALNUMBER", "SERIAL NUMBER", "SERIAL", "SN"] {
             if let Some(i) = up.find(key) {
                 let rest = &l[i + key.len()..];
-                let rest = rest.trim_start_matches(|c: char| c == '=' || c == ':' || c == ' ');
+                let rest = rest.trim_start_matches(['=', ':', ' ']);
                 let v: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
                 let n = norm_serial(&v);
                 if !n.is_empty() {

@@ -106,7 +106,7 @@ fn not_now_hides_it_and_never_stops_the_probing() {
     h2.step();
     h2.get_by_label("Never for this printer").click();
     assert!(pump(&mut h2, 10, |a| a.row("Laser").is_some_and(|r| r.saved.upgrade_never && r.advice.is_none())));
-    assert!(store(&b2).find("Laser").unwrap().unwrap().upgrade_never);
+    assert!(pump(&mut h2, 10, |_| store(&b2).find("Laser").unwrap().unwrap().upgrade_never), "saved");
     let n = b2.ipps.requests();
     // a refresh and a restart: no more traffic, no notice
     h2.state_mut().refresh("Laser");
