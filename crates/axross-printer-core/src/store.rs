@@ -87,6 +87,40 @@ impl Store {
         &self.dir
     }
 
+    /// Run a read-modify-write of the store's files while holding an advisory
+    /// lock on `<dir>/.lock` (the GUI and the CLI may write at the same time:
+    /// without it one of two updates is lost). The lock belongs to the open
+    /// file, so a process that dies releases it. Waits up to 10 s.
+    fn locked<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| Error::Local(format!("{}: {e}", self.dir.display())))?;
+        let path = self.dir.join(".lock");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| Error::Local(format!("{}: {e}", path.display())))?;
+        let start = std::time::Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < std::time::Duration::from_secs(10) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(Error::Local("another axross-printer is writing the settings: try again".into()));
+                }
+                Err(std::fs::TryLockError::Error(e)) => {
+                    return Err(Error::Local(format!("{}: {e}", path.display())));
+                }
+            }
+        }
+        let r = f();
+        let _ = file.unlock();
+        r
+    }
+
     fn read(&self, file: &str) -> Result<String> {
         let p = self.dir.join(file);
         match std::fs::metadata(&p) {
@@ -155,23 +189,27 @@ impl Store {
     pub fn upsert(&self, p: SavedPrinter) -> Result<()> {
         valid_name(&p.name)?;
         PrinterUri::parse(&p.uri)?;
-        let mut c = self.load()?;
-        match c.printers.iter_mut().find(|x| x.name == p.name) {
-            Some(x) => *x = p,
-            None => c.printers.push(p),
-        }
-        self.save(&c)
+        self.locked(|| {
+            let mut c = self.load()?;
+            match c.printers.iter_mut().find(|x| x.name == p.name) {
+                Some(x) => *x = p,
+                None => c.printers.push(p),
+            }
+            self.save(&c)
+        })
     }
 
     pub fn remove(&self, name: &str) -> Result<bool> {
-        let mut c = self.load()?;
-        let n = c.printers.len();
-        c.printers.retain(|p| p.name != name);
-        let removed = c.printers.len() != n;
-        if removed {
-            self.save(&c)?;
-        }
-        Ok(removed)
+        self.locked(|| {
+            let mut c = self.load()?;
+            let n = c.printers.len();
+            c.printers.retain(|p| p.name != name);
+            let removed = c.printers.len() != n;
+            if removed {
+                self.save(&c)?;
+            }
+            Ok(removed)
+        })
     }
 
     fn pins(&self) -> Result<PinFile> {
@@ -191,22 +229,27 @@ impl Store {
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::Local("a pin is 64 hex digits".into()));
         }
-        let mut f = self.pins()?;
-        let sha = sha256.to_ascii_lowercase();
-        let key = hostport.to_ascii_lowercase();
-        match f.pins.iter_mut().find(|p| p.host.to_ascii_lowercase() == key) {
-            Some(p) => p.sha256 = sha,
-            None => f.pins.push(Pin { host: key, sha256: sha }),
-        }
-        let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
-        self.write("known_printers.toml", &t)
+        self.locked(|| {
+            let mut f = self.pins()?;
+            let sha = sha256.to_ascii_lowercase();
+            let key = hostport.to_ascii_lowercase();
+            match f.pins.iter_mut().find(|p| p.host.to_ascii_lowercase() == key) {
+                Some(p) => p.sha256 = sha,
+                None => f.pins.push(Pin { host: key, sha256: sha }),
+            }
+            let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
+            self.write("known_printers.toml", &t)
+        })
     }
 
     pub fn remove_pin(&self, hostport: &str) -> Result<()> {
-        let mut f = self.pins()?;
-        f.pins.retain(|p| p.host != hostport);
-        let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
-        self.write("known_printers.toml", &t)
+        self.locked(|| {
+            let mut f = self.pins()?;
+            let key = hostport.to_ascii_lowercase();
+            f.pins.retain(|p| p.host.to_ascii_lowercase() != key);
+            let t = toml::to_string(&f).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))?;
+            self.write("known_printers.toml", &t)
+        })
     }
 }
 
@@ -291,5 +334,34 @@ mod tests {
         assert!(valid_name("Office 2nd-floor").is_ok());
         assert!(valid_name("a/b").is_err());
         assert!(valid_name("").is_err());
+    }
+
+    #[test]
+    fn concurrent_writers_lose_no_update() {
+        // many threads (the lock is per open file, so threads of one process
+        // take turns like two processes do) add one printer and one pin each
+        let d = tmp("lock");
+        let store = std::sync::Arc::new(Store::at(&d));
+        let threads: Vec<_> = (0..12)
+            .map(|i| {
+                let s = store.clone();
+                std::thread::spawn(move || {
+                    s.upsert(SavedPrinter { name: format!("p{i}"), uri: "socket://10.0.0.5".into(), ..Default::default() })
+                        .unwrap();
+                    s.set_pin(&format!("host{i}:631"), &format!("{i:064x}")).unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(store.load().unwrap().printers.len(), 12);
+        for i in 0..12 {
+            assert_eq!(store.pin(&format!("HOST{i}:631")).unwrap().unwrap(), format!("{i:064x}"));
+        }
+        // removing a pin ignores the case, like looking it up
+        store.remove_pin("Host3:631").unwrap();
+        assert_eq!(store.pin("host3:631").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -11,9 +11,23 @@ use std::time::Duration;
 const PRINTER_CLASS: u8 = 7;
 const PRINTER_SUBCLASS: u8 = 1;
 
+/// Opening a printer to read its Device ID can take its 2 s control timeout:
+/// the whole enumeration may spend this long on it (and opens at most
+/// `MAX_OPENED` printers). The rest are named from their string descriptors,
+/// which needs no open and no claim.
+const ENUMERATE_BUDGET: Duration = Duration::from_secs(6);
+const MAX_OPENED: usize = 8;
+
+/// Whether the enumeration may still open a printer to read its Device ID.
+fn may_open(opened: usize, elapsed: Duration) -> bool {
+    opened < MAX_OPENED && elapsed < ENUMERATE_BUDGET
+}
+
 pub fn list() -> Vec<UsbPrinter> {
     let Ok(devs) = nusb::list_devices().wait() else { return Vec::new() };
     let mut out = Vec::new();
+    let start = std::time::Instant::now();
+    let mut opened = 0usize;
     for d in devs.take(512) {
         let Some(i) = d.interfaces().find(|i| {
             i.class() == PRINTER_CLASS && i.subclass() == PRINTER_SUBCLASS && (i.protocol() == 1 || i.protocol() == 2)
@@ -22,7 +36,11 @@ pub fn list() -> Vec<UsbPrinter> {
         };
         // the identity: from the Device ID when the device can be opened,
         // else from the string descriptors
-        let (id, from_device) = match device_id(&d, i.interface_number()) {
+        let may_open = may_open(opened, start.elapsed());
+        if may_open {
+            opened += 1;
+        }
+        let (id, from_device) = match may_open.then(|| device_id(&d, i.interface_number())).flatten() {
             Some(id) => (id, true),
             None => {
                 let id = DeviceId {
@@ -91,7 +109,14 @@ pub fn open_writer(vid: u16, pid: u16, bus: &str, addr: u8, interface: u8) -> Re
     let intf = dev
         .detach_and_claim_interface(interface)
         .wait()
-        .map_err(|e| Error::Unreachable(format!("cannot claim the printer interface: {e}")))?;
+        .map_err(|e| {
+            let hint = if cfg!(target_os = "macos") {
+                " (macOS: the system print service may hold the printer: remove it from System Settings > Printers & Scanners, or close the program that uses it)"
+            } else {
+                " (another program or driver may hold the printer)"
+            };
+            Error::Unreachable(format!("cannot claim the printer interface: {e}{hint}"))
+        })?;
     let ep = intf
         .descriptor()
         .and_then(|d| {
@@ -122,5 +147,18 @@ impl Write for FinishOnFlush {
     }
     fn flush(&mut self) -> std::io::Result<()> {
         self.w.as_mut().expect("writer").flush_end().map_err(|e| std::io::Error::other(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_enumeration_opens_few_printers_and_stops_after_its_budget() {
+        assert!(may_open(0, Duration::ZERO));
+        assert!(may_open(MAX_OPENED - 1, Duration::from_secs(5)));
+        assert!(!may_open(MAX_OPENED, Duration::ZERO), "at most {MAX_OPENED} opened");
+        assert!(!may_open(1, ENUMERATE_BUDGET), "no new open after the time budget");
     }
 }
