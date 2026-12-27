@@ -624,10 +624,9 @@ fn probe_usb(spec: &PrinterSpec, ctx: &Ctx, opts: &UpgradeOpts) -> AltEntry {
         for p in &c.printers {
             if let Ok(u) = p.parsed_uri()
                 && u.scheme != Scheme::Usb
+                && (p.no_probe || p.upgrade_never)
             {
-                if p.no_probe || p.upgrade_never {
-                    off_limits.push(host_key(&u.host));
-                }
+                off_limits.push(host_key(&u.host));
             }
         }
         for p in c.printers {

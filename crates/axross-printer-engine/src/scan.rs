@@ -1780,7 +1780,7 @@ mod tests {
     fn eexec_encrypt(plain: &[u8], zero: impl Fn(usize) -> bool) -> Vec<u8> {
         let mut r: u16 = 55665;
         let mut out = Vec::new();
-        for (i, &p) in [b'a', b'b', b'c', b'd'].iter().chain(plain.iter()).enumerate() {
+        for (i, &p) in b"abcd".iter().chain(plain.iter()).enumerate() {
             let k = (r >> 8) as u8;
             let c = if i >= 4 && zero(i - 4) { 0 } else { p ^ k };
             out.push(c);

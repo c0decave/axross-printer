@@ -887,11 +887,8 @@ fn all_at_once_sends_at_most_the_configured_number_of_files_together() {
     assert_eq!(h.state().queue.iter().filter(|i| i.state.active()).count(), 2);
     h.state_mut().queue_cancel_all();
     assert!(pump(&mut h, 30, |a| a.queue.iter().all(|i| i.state.finished())));
-    let mut s = axross_printer_core::Settings::default();
-    s.parallel_jobs = 0;
-    assert_eq!(s.parallel_cap(), 1);
-    s.parallel_jobs = 200;
-    assert_eq!(s.parallel_cap(), 8);
+    let cap = |n: u8| axross_printer_core::Settings { parallel_jobs: n, ..Default::default() }.parallel_cap();
+    assert_eq!((cap(0), cap(5), cap(200)), (1, 5, 8));
 }
 
 #[test]

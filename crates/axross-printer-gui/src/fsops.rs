@@ -462,7 +462,7 @@ pub fn is_reserved_device_name(n: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || ((stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.len() == 4
-            && matches!(stem.as_bytes()[3], b'0'..=b'9'))
+            && stem.as_bytes()[3].is_ascii_digit())
 }
 
 pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
@@ -711,7 +711,7 @@ fn is_mount_point(p: &Path, md: &std::fs::Metadata) -> bool {
             let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
             if let Ok(abs) = std::fs::canonicalize(parent) {
                 let abs = abs.join(name);
-                return system_mounts().iter().any(|m| *m == abs);
+                return system_mounts().contains(&abs);
             }
         }
         false
@@ -719,6 +719,7 @@ fn is_mount_point(p: &Path, md: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
+        let _ = p;
         md.file_attributes() & 0x400 != 0 && !md.file_type().is_symlink()
     }
     #[cfg(not(any(unix, windows)))]
@@ -1832,10 +1833,11 @@ mod tests {
     #[test]
     fn a_real_device_change_is_seen_as_a_mount() {
         // /proc is its own file system below /: the same test the code uses for a USB stick
-        if let Ok(m) = std::fs::symlink_metadata("/proc") {
-            if m.is_dir() && std::fs::symlink_metadata("/proc/self").is_ok() {
-                assert!(is_mount_point(Path::new("/proc"), &m));
-            }
+        if let Ok(m) = std::fs::symlink_metadata("/proc")
+            && m.is_dir()
+            && std::fs::symlink_metadata("/proc/self").is_ok()
+        {
+            assert!(is_mount_point(Path::new("/proc"), &m));
         }
         let d = tmp("r3-notmount");
         std::fs::create_dir_all(d.join("sub")).unwrap();
