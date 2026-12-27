@@ -55,7 +55,7 @@ impl Plan {
         match self.mode {
             Mode::Passthrough => format!("send the file as {} (unchanged)", self.language),
             Mode::AsIs => format!(
-                "send the file as it is: {} over {}, bytes unchanged, nothing converted",
+                "send the file as it is: {} over {}, the file's bytes unchanged, nothing converted",
                 self.mime_override.as_deref().unwrap_or(self.language.mime()),
                 self.protocol
             ),
@@ -349,7 +349,11 @@ fn plan_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts:
         media_pt,
         ranges_by_printer,
         copies_in_data: false,
-        notes: Vec::new(),
+        notes: if opts.pjl_wrap && !spec.is_ipp() {
+            vec!["a PJL envelope (UEL, JOB, EOJ) goes around the file; the file's own bytes are unchanged".into()]
+        } else {
+            Vec::new()
+        },
         warnings,
         mime_override: Some(mime.to_string()),
         protocol: protocol_name(spec),

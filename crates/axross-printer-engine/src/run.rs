@@ -70,7 +70,10 @@ impl ScanWarning {
 #[derive(Clone, Debug)]
 pub struct JobResult {
     pub job_id: Option<u32>,
+    /// Bytes put on the wire (with `--pjl-wrap` more than the file).
     pub bytes: u64,
+    /// The file's own bytes (the payload, without any envelope).
+    pub payload_bytes: u64,
     pub pages: u32,
     pub plan: Plan,
     pub final_state: Option<JobState>,
@@ -377,6 +380,8 @@ pub fn send(
     ev: &mut dyn FnMut(Event),
 ) -> Result<JobResult> {
     let total = p.payload.len() as u64;
+    // what went out on the wire: the file, and with --pjl-wrap the envelope around it
+    let mut wire = total;
     let deadline = Deadline::after(ctx.job_budget);
     let mut job_id = None;
     let mut final_state = None;
@@ -431,6 +436,7 @@ pub fn send(
         }
         Scheme::Socket => {
             let data = pjl_wrap(spec, p, opts)?;
+            wire = data.len() as u64;
             let mut last = 0u64;
             axross_printer_raw::send_raw(&spec.uri, &data[..], deadline, &ctx.cancel, &mut |n| {
                 if n - last > 256 * 1024 || n == data.len() as u64 {
@@ -442,6 +448,7 @@ pub fn send(
         }
         Scheme::Lpd => {
             let data = pjl_wrap(spec, p, opts)?;
+            wire = data.len() as u64;
             let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
             ev(Event::Sending { sent: 0, total: data.len() as u64 });
             axross_printer_raw::lpd::send_lpd(&spec.uri, &data[..], &p.name, &user, deadline, &ctx.cancel)?;
@@ -452,13 +459,14 @@ pub fn send(
             let printer = axross_printer_usb::find(&spec.uri)?;
             let data = pjl_wrap(spec, p, opts)?;
             let n = data.len() as u64;
+            wire = n;
             axross_printer_usb::send(&printer, data, deadline, &ctx.cancel, &mut |sent| {
                 ev(Event::Sending { sent, total: n })
             })?;
             ev(Event::Sent { job_id: None });
         }
     }
-    Ok(JobResult { job_id, bytes: total, pages: p.pages, plan: p.plan.clone(), final_state })
+    Ok(JobResult { job_id, bytes: wire, payload_bytes: total, pages: p.pages, plan: p.plan.clone(), final_state })
 }
 
 /// The job wrapped in PJL when the profile says so (never for data that

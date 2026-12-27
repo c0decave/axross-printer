@@ -409,6 +409,16 @@ fn as_is_sends_the_bytes_and_the_settings_and_flags_decide() {
     // --pjl-wrap: the envelope only, with the copies in it
     let o = t.run(&["print", &pdf, "-P", "raw1", "--as-is", "--pjl-wrap", "-n", "2"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
+    // the report counts the bytes that went out, the envelope included, and says it adds one
+    let sent_line = out(&o);
+    let wire = (f.wait_jobs(5)[4].len(), pdf_bytes.len());
+    assert!(wire.0 > wire.1);
+    assert!(
+        sent_line.contains(&format!("sent {} bytes", wire.0))
+            && sent_line.contains(&format!("{} of them the file", wire.1))
+            && sent_line.contains("PJL envelope"),
+        "{sent_line}"
+    );
     let wrapped = f.wait_jobs(5).remove(4);
     assert!(
         wrapped.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"b.pdf\""),
@@ -480,6 +490,13 @@ fn several_files_print_in_order_with_per_file_results_and_one_exit_code() {
     assert_eq!(code(&o), 1);
     let all: String = out(&o);
     assert!(all.contains("\"error\"") && all.contains("missing.pdf"), "{all}");
+    // ... in ONE array that parses as a whole (one file: one object)
+    let v: serde_json::Value = serde_json::from_str(&all).expect("one JSON document");
+    let items = v.as_array().expect("an array for several files");
+    assert_eq!(items.len(), 2, "{all}");
+    assert!(items[0]["bytes"].is_u64() && items[1]["exit_code"].is_i64(), "{all}");
+    let o = t.run(&["print", &a, "-P", "office", "--json"]);
+    assert!(serde_json::from_str::<serde_json::Value>(&out(&o)).unwrap().is_object());
     // one file keeps the specific exit code of what went wrong
     let o = t.run(&["print", &missing, "-P", "office"]);
     assert_eq!(code(&o), 1);

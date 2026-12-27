@@ -810,6 +810,9 @@ fn print(rest: &[String]) -> Result<i32> {
     let mut code = 0;
     let (mut ok, mut failed) = (0usize, 0usize);
     let mut tried = 0usize;
+    // several files with --json: ONE array at the end (one file: one object, as before)
+    let batch_json = json && p.pos.len() > 1;
+    let mut json_items: Vec<serde_json::Value> = Vec::new();
     for file in &p.pos {
         if stop_on_error && failed > 0 {
             break;
@@ -856,20 +859,31 @@ fn print(rest: &[String]) -> Result<i32> {
                             .unwrap_or_else(|e| format!("refused: {e}")),
                     );
                 }
-                Ok((prep.plan.clone(), prep.payload.len() as u64, prep.pages, None, None, validated))
+                Ok((
+                    prep.plan.clone(),
+                    prep.payload.len() as u64,
+                    prep.payload.len() as u64,
+                    prep.pages,
+                    None,
+                    None,
+                    validated,
+                ))
             } else {
                 let r = run::print_file(&spec, file, &opts, c, p.flag("wait"), &mut quiet_events)?;
-                Ok((r.plan.clone(), r.bytes, r.pages, r.job_id, r.final_state, None))
+                Ok((r.plan.clone(), r.bytes, r.payload_bytes, r.pages, r.job_id, r.final_state, None))
             }
         });
         eprintln!();
         match r {
-            Ok((plan, bytes, pages, job_id, state, validated)) => {
+            Ok((plan, bytes, payload_bytes, pages, job_id, state, validated)) => {
                 ok += 1;
                 if json {
-                    json_out(
-                        json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "as_is": plan.mode == axross_printer_engine::Mode::AsIs, "warnings": plan.warnings, "scan_warnings": warnings, "dry_run": dry}),
-                    );
+                    let item = json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "payload_bytes": payload_bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "as_is": plan.mode == axross_printer_engine::Mode::AsIs, "warnings": plan.warnings, "scan_warnings": warnings, "dry_run": dry});
+                    if batch_json {
+                        json_items.push(item);
+                    } else {
+                        json_out(item);
+                    }
                 } else {
                     println!("{file}: {}", plan.describe());
                     for n in &plan.notes {
@@ -892,7 +906,12 @@ fn print(rest: &[String]) -> Result<i32> {
                         }
                     } else {
                         println!(
-                            "  sent {bytes} bytes{}{}",
+                            "  sent {bytes} bytes{}{}{}",
+                            if payload_bytes != bytes {
+                                format!(" ({payload_bytes} of them the file, the rest the PJL envelope)")
+                            } else {
+                                String::new()
+                            },
                             job_id.map(|j| format!(", job {j}")).unwrap_or_default(),
                             state.map(|s| format!(", {}", s.name())).unwrap_or_default()
                         );
@@ -902,8 +921,8 @@ fn print(rest: &[String]) -> Result<i32> {
             Err(e) => {
                 failed += 1;
                 self::failed(&store, &spec, &e);
-                if json && p.pos.len() > 1 {
-                    json_out(json!({"file": file, "error": e.to_string(), "exit_code": e.exit_code()}));
+                if batch_json {
+                    json_items.push(json!({"file": file, "error": e.to_string(), "exit_code": e.exit_code()}));
                 } else {
                     out::error(&e);
                 }
@@ -914,6 +933,9 @@ fn print(rest: &[String]) -> Result<i32> {
     // Several files: a per-file result above, one summary, and an exit code that
     // says only whether everything went (0), or something did not (1). One
     // file keeps the specific code of what went wrong.
+    if batch_json {
+        json_out(serde_json::Value::Array(json_items));
+    }
     if p.pos.len() > 1 {
         if !json {
             let not_tried = p.pos.len() - tried;
