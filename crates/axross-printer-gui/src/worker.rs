@@ -36,6 +36,14 @@ pub struct PrintReq {
     pub allow_dynamic_ps: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpgradeChoice {
+    NotNow(String),
+    Never,
+    NoProbe(bool),
+    Revert,
+}
+
 pub enum Req {
     ListPrinters,
     /// Capabilities and status.
@@ -90,6 +98,27 @@ pub enum Req {
         trust: Trust,
     },
     ListDir(String),
+    /// Look for a better protocol of the same printer (after a successful
+    /// connection). `hints`: what discovery knows. `trust`: the certificate the
+    /// user confirmed for the IPPS endpoint (`host:port`, sha256).
+    Upgrade {
+        printer: String,
+        hints: Vec<Discovered>,
+        force: bool,
+        trust: Option<(String, String)>,
+    },
+    /// Switch to a better protocol the probe found (an IPPS certificate seen
+    /// for the first time comes back as a trust question).
+    Switch {
+        printer: String,
+        target: String,
+        trust: Trust,
+    },
+    /// "Not now" / "Never for this printer" / "do not probe" / back to the earlier address.
+    UpgradeChoice {
+        printer: String,
+        choice: UpgradeChoice,
+    },
     LoadSettings,
     SaveSettings(axross_printer_core::Settings),
     History,
@@ -98,23 +127,63 @@ pub enum Req {
 
 pub enum Res {
     Printers(Result<Vec<SavedPrinter>, Error>),
-    Info { printer: String, result: Result<Box<PrinterInfo>, Error> },
-    Status { printer: String, result: Result<PrinterStatus, Error> },
+    Info {
+        printer: String,
+        result: Result<Box<PrinterInfo>, Error>,
+    },
+    Status {
+        printer: String,
+        result: Result<PrinterStatus, Error>,
+    },
     Discovered(Vec<Discovered>),
     DiscoverDone(Option<String>),
     Usb(Vec<UsbPrinter>),
-    Probed { addr: String, result: Result<Box<(PrinterInfo, SavedPrinter)>, Error> },
+    Probed {
+        addr: String,
+        result: Result<Box<(PrinterInfo, SavedPrinter)>, Error>,
+    },
     Saved(Result<String, Error>),
     Removed(String),
-    Event { job: u64, ev: Event },
-    JobDone { job: u64, printer: String, result: Result<JobResult, Error> },
-    Preview { id: u64, result: Result<(Page, u32), Error> },
-    Plan { id: u64, result: Result<String, Error> },
-    Jobs { printer: String, result: Result<Vec<JobInfo>, Error> },
-    Done { what: String, result: Result<(), Error> },
-    Dir { path: String, entries: Result<Vec<DirEntry>, String> },
+    Event {
+        job: u64,
+        ev: Event,
+    },
+    JobDone {
+        job: u64,
+        printer: String,
+        result: Result<JobResult, Error>,
+    },
+    Preview {
+        id: u64,
+        result: Result<(Page, u32), Error>,
+    },
+    Plan {
+        id: u64,
+        result: Result<String, Error>,
+    },
+    Jobs {
+        printer: String,
+        result: Result<Vec<JobInfo>, Error>,
+    },
+    Done {
+        what: String,
+        result: Result<(), Error>,
+    },
+    Dir {
+        path: String,
+        entries: Result<Vec<DirEntry>, String>,
+    },
     History(Vec<Entry>),
     Settings(Result<axross_printer_core::Settings, Error>),
+    /// What the check for a better protocol found.
+    Advice {
+        printer: String,
+        result: Result<axross_printer_engine::upgrade::Advice, Error>,
+    },
+    Switched {
+        printer: String,
+        result: Result<SavedPrinter, Error>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +224,16 @@ fn with_as_is_default(store: &Store, spec: &axross_printer_engine::PrinterSpec, 
 /// Start the worker: a dispatcher thread that gives each request its own
 /// thread, so one slow printer never holds up another.
 pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
+    start_with(egui_ctx, store_dir, axross_printer_engine::upgrade::ProbePorts::from_env())
+}
+
+/// The same, with the ports the check for other protocols asks (the tests
+/// point them at fake printers).
+pub fn start_with(
+    egui_ctx: egui::Context,
+    store_dir: std::path::PathBuf,
+    ports: axross_printer_engine::upgrade::ProbePorts,
+) -> Worker {
     let (tx, req_rx) = channel::<Req>();
     let (res_tx, rx) = channel::<Res>();
     let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
@@ -163,12 +242,13 @@ pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
         .spawn(move || {
             axross_printer_diag::register_thread();
             while let Ok(req) = req_rx.recv() {
-                let (res_tx, egui_ctx, dir, cancels) =
-                    (res_tx.clone(), egui_ctx.clone(), store_dir.clone(), cancels.clone());
+                let (res_tx, egui_ctx, dir, cancels, ports) =
+                    (res_tx.clone(), egui_ctx.clone(), store_dir.clone(), cancels.clone(), ports.clone());
                 let name = match &req {
                     Req::Print { .. } => "printer-job",
                     Req::Preview { .. } => "printer-preview",
                     Req::Discover => "printer-discover",
+                    Req::Upgrade { .. } => "printer-upgrade",
                     _ => "printer-req",
                 };
                 let r = std::thread::Builder::new().name(name.into()).spawn(move || {
@@ -177,7 +257,7 @@ pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
                         let _ = res_tx.send(r);
                         egui_ctx.request_repaint();
                     };
-                    handle(req, &Store::at(&dir), &send, &cancels);
+                    handle(req, &Store::at(&dir), &send, &cancels, &ports);
                 });
                 if let Err(e) = r {
                     log::error!("cannot start a worker thread: {e}");
@@ -188,18 +268,26 @@ pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
     Worker { tx, rx }
 }
 
-fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
+fn handle(
+    req: Req,
+    store: &Store,
+    send: &dyn Fn(Res),
+    cancels: &Cancels,
+    ports: &axross_printer_engine::upgrade::ProbePorts,
+) {
     match req {
         Req::ListPrinters => send(Res::Printers(store.load().map(|c| c.printers))),
         Req::Info { printer, trust } => {
             let ctx = ctx_for(store, &trust, None);
             let result =
                 resolve(store, &printer).and_then(|s| axross_printer_engine::printer_info(&s, &ctx)).map(Box::new);
+            note_failure(store, &printer, result.as_ref().err());
             send(Res::Info { printer, result });
         }
         Req::Status { printer } => {
             let ctx = ctx_for(store, &Trust::default(), None);
             let result = resolve(store, &printer).and_then(|s| axross_printer_engine::printer_status(&s, &ctx));
+            note_failure(store, &printer, result.as_ref().err());
             send(Res::Status { printer, result });
         }
         Req::Discover => {
@@ -254,6 +342,7 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
                 axross_printer_engine::run::print_file(&s, &req.path, &opts, &ctx, false, &mut ev)
             });
             cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(&job);
+            note_failure(store, &req.printer, result.as_ref().err());
             send(Res::JobDone { job, printer: req.printer, result });
         }
         Req::CancelJob(j) => {
@@ -330,6 +419,48 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
             })();
             send(Res::Dir { path, entries });
         }
+        Req::Upgrade { printer, hints, force, trust } => {
+            // (a worker of its own: it never holds up a job or a refresh, and has its own time budget)
+            let ctx = ctx_for(store, &Trust::default(), None);
+            let result = resolve(store, &printer).and_then(|s| {
+                let opts = axross_printer_engine::upgrade::UpgradeOpts {
+                    ports: ports.clone(),
+                    hints,
+                    force,
+                    trust,
+                    ..Default::default()
+                };
+                axross_printer_engine::upgrade::advise(&s, &ctx, &opts)
+            });
+            send(Res::Advice { printer, result });
+        }
+        Req::Switch { printer, target, trust } => {
+            let ctx = ctx_for(store, &trust, None);
+            let result = axross_printer_engine::upgrade::switch(&ctx, &printer, &target);
+            send(Res::Switched { printer, result });
+        }
+        Req::UpgradeChoice { printer, choice } => {
+            use axross_printer_engine::upgrade as up;
+            let r = match &choice {
+                UpgradeChoice::NotNow(t) => up::snooze(store, &printer, t),
+                UpgradeChoice::Never => up::never(store, &printer),
+                UpgradeChoice::NoProbe(on) => up::set_no_probe(store, &printer, *on),
+                UpgradeChoice::Revert => up::revert(store, &printer).map(|_| ()),
+            };
+            if let Err(e) = r {
+                send(Res::Done { what: format!("{printer}: the choice could not be saved"), result: Err(e) });
+            }
+            // the list (and with it the printer's profile) is read again
+            send(Res::Printers(store.load().map(|c| c.printers)));
+            if let Ok(Some(saved)) = store.find(&printer) {
+                let ctx = ctx_for(store, &Trust::default(), None);
+                if let Ok(s) = resolve(store, &saved.name) {
+                    let opts =
+                        axross_printer_engine::upgrade::UpgradeOpts { ports: ports.clone(), ..Default::default() };
+                    send(Res::Advice { printer, result: axross_printer_engine::upgrade::advise(&s, &ctx, &opts) });
+                }
+            }
+        }
         Req::LoadSettings => send(Res::Settings(store.load_settings())),
         Req::SaveSettings(s) => {
             let r = store.update_settings(|x| *x = s.clone()).map(|_| s);
@@ -340,5 +471,13 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
             axross_printer_engine::history::clear(store);
             send(Res::History(Vec::new()));
         }
+    }
+}
+
+/// A connection to a saved printer failed: the next successful one looks for
+/// other protocols again.
+fn note_failure(store: &Store, printer: &str, e: Option<&Error>) {
+    if matches!(e, Some(Error::Unreachable(_) | Error::Timeout(_))) {
+        axross_printer_engine::upgrade::note_failure(store, printer);
     }
 }

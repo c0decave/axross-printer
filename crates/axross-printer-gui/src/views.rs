@@ -314,6 +314,89 @@ impl App {
         }
     }
 
+    /// "This printer also speaks IPPS (encrypted, ...) - switch?": a notice on
+    /// the printer, never a dialog. Switch keeps the old profile as the
+    /// fallback; Not now hides this one for a week; Never stops it for this printer.
+    fn upgrade_banner(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        advice: Option<&axross_printer_engine::upgrade::Advice>,
+        fallback: Option<&axross_printer_core::SavedPrinter>,
+    ) {
+        use crate::worker::UpgradeChoice;
+        let p = *theme::of(ui);
+        if let Some(s) = advice.and_then(|a| a.suggestion.as_ref()) {
+            egui::Frame::new()
+                .fill(p.cool_soft)
+                .stroke(Stroke::new(1.0, p.cool))
+                .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(format!("{} \u{2013} switch?", s.headline())).color(p.ink).strong());
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  (the same printer, shown by {}). {}The printer keeps its earlier address as a fallback.",
+                            s.target,
+                            if s.proof.is_empty() { "its answers" } else { &s.proof },
+                            if s.needs_trust { "Its certificate has to be confirmed first. " } else { "" }
+                        ))
+                        .small()
+                        .color(p.muted),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new("Switch").color(p.accent_ink).strong()).fill(p.accent)).clicked() {
+                            self.send(Req::Switch {
+                                printer: name.to_string(),
+                                target: s.target.clone(),
+                                trust: Trust::default(),
+                            });
+                        }
+                        if ui.button("Not now").clicked() {
+                            self.send(Req::UpgradeChoice {
+                                printer: name.to_string(),
+                                choice: UpgradeChoice::NotNow(s.target.clone()),
+                            });
+                            if let Some(r) = self.row_mut(name)
+                                && let Some(a) = r.advice.as_mut()
+                            {
+                                a.suggestion = None;
+                            }
+                        }
+                        if ui.button("Never for this printer").clicked() {
+                            self.send(Req::UpgradeChoice { printer: name.to_string(), choice: UpgradeChoice::Never });
+                            if let Some(r) = self.row_mut(name) {
+                                r.advice = None;
+                                r.saved.upgrade_never = true;
+                            }
+                        }
+                    });
+                });
+            ui.add_space(8.0);
+        }
+        if let Some(a) = advice {
+            for n in a.notes.iter().take(3) {
+                ui.label(RichText::new(n).small().color(p.muted));
+            }
+        }
+        if let Some(f) = fallback {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Before the switch this printer used {}.", f.uri)).small().color(p.muted),
+                );
+                if ui.small_button("Switch back").clicked() {
+                    self.send(Req::UpgradeChoice { printer: name.to_string(), choice: UpgradeChoice::Revert });
+                    if let Some(r) = self.row_mut(name) {
+                        r.advice = None;
+                        r.info = None;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+    }
+
     pub fn detail(&mut self, ui: &mut egui::Ui) {
         let p = *theme::of(ui);
         let Some(row) = self.selected_row() else {
@@ -346,6 +429,7 @@ impl App {
         let is_ipp = matches!(scheme, Scheme::Ipp | Scheme::Ipps);
         let langs: Vec<_> = row.info.as_ref().map(|i| i.languages.clone()).unwrap_or_default();
         let saved_printer = row.saved.clone();
+        let advice = row.advice.clone();
 
         ui.horizontal(|ui| {
             dot(ui, color);
@@ -400,6 +484,26 @@ impl App {
                 s.as_is = as_is;
                 self.send(Req::Save(Box::new(s)));
             }
+            // "do not probe": this printer gets no traffic to look for other protocols
+            let mut look = !saved_printer.no_probe && !saved_printer.upgrade_never;
+            if ui
+                .checkbox(&mut look, "look for better protocols")
+                .on_hover_text(
+                    "After a successful connection the tool checks, in the background and at most once a day, whether the same printer also speaks IPPS or another protocol that suits it better. Off: no traffic for this.",
+                )
+                .changed()
+            {
+                let mut s = saved_printer.clone();
+                s.no_probe = !look;
+                s.upgrade_never = false;
+                if look {
+                    // (asked again at once)
+                    if let Some(r) = self.row_mut(&name) {
+                        r.upgrade_asked = None;
+                    }
+                }
+                self.send(Req::Save(Box::new(s)));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.confirm_remove.as_deref() == Some(name.as_str()) {
                     if ui.button(RichText::new(format!("Really remove {name}?")).color(p.bad)).clicked() {
@@ -415,6 +519,7 @@ impl App {
             });
         });
         ui.add_space(8.0);
+        self.upgrade_banner(ui, &name, advice.as_ref(), saved_printer.fallback.as_deref());
         egui::ScrollArea::vertical().id_salt("detail").auto_shrink([false, false]).show(ui, |ui| {
             if let Some(e) = &error
                 && status.is_none()

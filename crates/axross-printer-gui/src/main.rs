@@ -32,6 +32,8 @@ mod testrig;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+mod upgrade_tests;
 mod views;
 mod worker;
 

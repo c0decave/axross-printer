@@ -207,6 +207,17 @@ impl App {
                     .small()
                     .color(p.muted),
                 );
+                ui.add_space(10.0);
+                ui.label(RichText::new("PROTOCOLS").small().color(p.muted).strong());
+                ui.add_space(4.0);
+                ui.checkbox(&mut s.auto_upgrade_ipps, "Automatically switch to IPPS when the same printer offers it");
+                ui.label(
+                    RichText::new(
+                        "Off by default: a better protocol is only suggested on the printer's page. On: a printer proven to be the same device is switched to IPPS by itself (the old address is kept as a fallback). A certificate seen for the first time is still confirmed by you; plain ipp:// is never chosen this way.",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
             });
         if s != self.settings {
             self.settings = s.clone();

@@ -22,11 +22,25 @@ pub struct PrinterRow {
     pub loading: bool,
     pub polled: Option<Instant>,
     pub jobs: Vec<JobInfo>,
+    /// What the last check for a better protocol found.
+    pub advice: Option<axross_printer_engine::upgrade::Advice>,
+    /// When the check was last asked for (at most every few minutes).
+    pub upgrade_asked: Option<Instant>,
 }
 
 impl PrinterRow {
     pub fn new(saved: SavedPrinter) -> PrinterRow {
-        PrinterRow { saved, info: None, status: None, error: None, loading: false, polled: None, jobs: Vec::new() }
+        PrinterRow {
+            saved,
+            info: None,
+            status: None,
+            error: None,
+            loading: false,
+            polled: None,
+            jobs: Vec::new(),
+            advice: None,
+            upgrade_asked: None,
+        }
     }
 
     pub fn scheme(&self) -> Scheme {
@@ -50,11 +64,22 @@ impl PrinterRow {
 #[derive(Clone)]
 pub enum Retry {
     Info(String),
-    Probe { addr: String, allow_plain: bool },
+    Probe {
+        addr: String,
+        allow_plain: bool,
+    },
     Print(PrintReq),
     Jobs(String),
-    Cancel { printer: String, id: u32 },
+    Cancel {
+        printer: String,
+        id: u32,
+    },
     Identify(String),
+    /// Switch to a better protocol (its certificate is new).
+    Switch {
+        printer: String,
+        target: String,
+    },
 }
 
 /// The scanner found PostScript that runs code it cannot check: the user
@@ -276,6 +301,24 @@ impl App {
         self.send(Req::Info { printer: name.to_string(), trust: Trust::default() });
     }
 
+    /// After a successful connection: ask a worker whether the same printer
+    /// speaks a better protocol (cached by the engine; at most every five
+    /// minutes per printer here, at once after `forget`).
+    pub fn check_upgrade(&mut self, name: &str, force: bool) {
+        let hints = self.discovered.clone();
+        let Some(r) = self.row_mut(name) else { return };
+        if r.saved.no_probe || r.saved.upgrade_never {
+            r.advice = None;
+            return;
+        }
+        if !force && r.upgrade_asked.is_some_and(|t| t.elapsed() < Duration::from_secs(300)) {
+            return;
+        }
+        r.upgrade_asked = Some(Instant::now());
+        let name = name.to_string();
+        self.send(Req::Upgrade { printer: name, hints, force, trust: None });
+    }
+
     pub fn start_scan(&mut self) {
         if !self.scanning {
             self.scanning = true;
@@ -349,7 +392,7 @@ impl App {
                 }
             }
             Retry::Jobs(_) => {}
-            Retry::Cancel { .. } | Retry::Identify(_) => self.say(false, why.to_string()),
+            Retry::Cancel { .. } | Retry::Identify(_) | Retry::Switch { .. } => self.say(false, why.to_string()),
         }
     }
 
@@ -376,6 +419,7 @@ impl App {
                 Retry::Jobs(p) => self.send(Req::Jobs { printer: p, trust }),
                 Retry::Cancel { printer, id } => self.send(Req::CancelPrinterJob { printer, id, trust }),
                 Retry::Identify(p) => self.send(Req::Identify { printer: p, trust }),
+                Retry::Switch { printer, target } => self.send(Req::Switch { printer, target, trust }),
             }
         }
     }
@@ -440,6 +484,8 @@ impl App {
                                     loading: o.loading,
                                     polled: o.polled,
                                     jobs: o.jobs.clone(),
+                                    advice: o.advice.clone(),
+                                    upgrade_asked: o.upgrade_asked,
                                 })
                                 .expect("row");
                             o.saved = s;
@@ -456,6 +502,12 @@ impl App {
                 {
                     self.refresh(&n);
                 }
+                // (a printer that answered before and was just changed: "look for better protocols" turned on)
+                for n in
+                    self.printers.iter().filter(|r| r.info.is_some()).map(|r| r.saved.name.clone()).collect::<Vec<_>>()
+                {
+                    self.check_upgrade(&n, false);
+                }
             }
             Res::Printers(Err(e)) => self.say(false, format!("the printer list: {e}")),
             Res::Info { printer, result } => match result {
@@ -466,6 +518,7 @@ impl App {
                         r.status = Some(info.status.clone());
                         r.info = Some(*info);
                     }
+                    self.check_upgrade(&printer, false);
                     if self.row(&printer).is_some_and(|r| matches!(r.scheme(), Scheme::Ipp | Scheme::Ipps)) {
                         self.send(Req::Jobs { printer, trust: Trust::default() });
                     }
@@ -474,6 +527,7 @@ impl App {
                     if let Some(r) = self.row_mut(&printer) {
                         r.loading = false;
                         r.status = None;
+                        r.upgrade_asked = None;
                         r.error = Some(axross_printer_core::text::sanitize(&e.to_string(), 200));
                     }
                     // (background checks of an unreachable printer are not news: the list shows it)
@@ -533,6 +587,10 @@ impl App {
             }
             Res::Saved(Ok(name)) => {
                 self.add = None;
+                // (a printer just added answered a moment ago: look for a better protocol of it once the list is read)
+                if let Some(r) = self.row_mut(&name) {
+                    r.upgrade_asked = None;
+                }
                 self.selected = Some(name.clone());
                 self.send(Req::ListPrinters);
                 self.say(true, format!("saved {name}"));
@@ -695,6 +753,48 @@ impl App {
             }
             Res::History(h) => self.history = h,
             Res::Settings(Ok(s)) => self.settings = s,
+            Res::Advice { printer, result } => match result {
+                Ok(adv) => {
+                    // the setting on: take an IPPS suggestion (a new certificate still asks the user, through the trust dialog)
+                    let auto = self.settings.auto_upgrade_ipps
+                        && adv.suggestion.as_ref().is_some_and(|s| s.scheme == Scheme::Ipps);
+                    let target = adv.suggestion.as_ref().map(|s| s.target.clone());
+                    if let Some(r) = self.row_mut(&printer) {
+                        r.advice = Some(adv);
+                    }
+                    if auto && let Some(target) = target {
+                        self.send(Req::Switch { printer, target, trust: Trust::default() });
+                    }
+                }
+                Err(e) => log::debug!("the check for other protocols of {printer}: {e}"),
+            },
+            Res::Switched { printer, result } => match result {
+                Ok(new) => {
+                    let uri = new.uri.clone();
+                    if let Some(r) = self.row_mut(&printer) {
+                        r.saved = new;
+                        r.advice = None;
+                        r.info = None;
+                        r.status = None;
+                        r.upgrade_asked = Some(Instant::now());
+                    }
+                    self.say(true, format!("{printer} now uses {uri}; the earlier address is kept (Switch back)"));
+                    self.send(Req::ListPrinters);
+                    self.refresh(&printer);
+                }
+                Err(e @ Error::Trust(_)) => {
+                    let target = self
+                        .row(&printer)
+                        .and_then(|r| r.advice.as_ref())
+                        .and_then(|a| a.suggestion.as_ref())
+                        .map(|s| s.target.clone());
+                    match target {
+                        Some(target) => self.failure(e, Retry::Switch { printer, target }, "switch"),
+                        None => self.say(false, format!("switch: {e}")),
+                    }
+                }
+                Err(e) => self.say(false, format!("could not switch {printer}: {e}")),
+            },
             Res::Settings(Err(e)) => self.say(false, format!("settings: {e}")),
         }
     }

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 pub struct Rig {
     pub dir: std::path::PathBuf,
+    /// Where the check for other protocols looks (nothing, until a test says).
+    pub ports: std::cell::RefCell<axross_printer_engine::upgrade::ProbePorts>,
 }
 
 impl Rig {
@@ -17,7 +19,8 @@ impl Rig {
         let dir = std::env::temp_dir().join(format!("axp-gui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Rig { dir }
+        let closed = axross_printer_engine::upgrade::ProbePorts { ipps: vec![1], ipp: 1, raw: 1, lpd: 1, snmp: 1 };
+        Rig { dir, ports: std::cell::RefCell::new(closed) }
     }
 
     pub fn store(&self) -> Store {
@@ -55,7 +58,7 @@ impl Rig {
 
     /// An App whose file browser reads folders through `fs`.
     pub fn app_with_fs(&self, ctx: &egui::Context, fs: std::sync::Arc<dyn crate::fsops::Fs>) -> App {
-        let w = worker::start(ctx.clone(), self.dir.join("cfg"));
+        let w = worker::start_with(ctx.clone(), self.dir.join("cfg"), self.ports.borrow().clone());
         let mut a = App::with_fs(ctx, w, self.dir.join("cfg"), fs);
         // the tests do not poll in the background unless they want to
         a.poll_every = Duration::from_secs(3600);
