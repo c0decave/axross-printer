@@ -208,6 +208,23 @@ fn image_wrapped_into_a_pdf_renders_back() {
     assert!(red > 5000 && blue > 5000, "{red} {blue}");
 }
 
+/// `page_stream`, retried while other tests of this binary hold every worker.
+fn stream_when_free(
+    doc: &axross_printer_render::Document,
+    idx: &[usize],
+    t: &RenderTarget,
+    b: &Budget,
+) -> axross_printer_render::PageStream {
+    for _ in 0..100 {
+        match axross_printer_render::page_stream(doc, idx, t, b) {
+            Ok(s) => return s,
+            Err(Error::Timeout(_)) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    panic!("no render worker became free");
+}
+
 #[test]
 fn a_streamed_render_has_one_deadline_a_page_deadline_and_a_page_cap() {
     use axross_printer_render::page_stream;
@@ -224,11 +241,11 @@ fn a_streamed_render_has_one_deadline_a_page_deadline_and_a_page_cap() {
     assert!(matches!(e, Error::Conversion(ref m) if m.contains("12 pages selected")), "{e:?}");
     // one total deadline
     let b = Budget { time: Duration::ZERO, ..Default::default() };
-    let first = page_stream(&doc, &idx, &t, &b).unwrap().next().unwrap();
+    let first = stream_when_free(&doc, &idx, &t, &b).next().unwrap();
     assert!(matches!(first, Err(Error::Timeout(_))), "{first:?}");
     // and a deadline for each page
     let b = Budget { page_time: Duration::ZERO, ..Default::default() };
-    let first = page_stream(&doc, &idx, &t, &b).unwrap().next().unwrap();
+    let first = stream_when_free(&doc, &idx, &t, &b).next().unwrap();
     assert!(matches!(first, Err(Error::Timeout(ref m)) if m.contains("one page")), "{first:?}");
     // dropping a stream early lets the worker end by itself
     {
