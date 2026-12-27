@@ -300,12 +300,16 @@ mod tests {
 
     #[test]
     fn from_a_terminal_the_window_goes() {
-        assert!(decide(&args(&[]), &TERMINAL));
-        assert!(decide(&args(&["--demo"]), &TERMINAL));
-        assert!(decide(&args(&["--replay", "f.json"]), &TERMINAL));
+        // (only where there is a fork to do it: Unix; on Windows the window never detaches)
+        let goes = cfg!(unix);
+        assert_eq!(decide(&args(&[]), &TERMINAL), goes);
+        assert_eq!(decide(&args(&["--demo"]), &TERMINAL), goes);
+        assert_eq!(decide(&args(&["--replay", "f.json"]), &TERMINAL), goes);
         // (one of the two a terminal is enough: `axross-printer-gui > out`)
-        assert!(decide(&args(&[]), &Facts { stdout_tty: false, ..TERMINAL }));
-        assert!(decide(&args(&[]), &Facts { stderr_tty: false, ..TERMINAL }));
+        assert_eq!(decide(&args(&[]), &Facts { stdout_tty: false, ..TERMINAL }), goes);
+        assert_eq!(decide(&args(&[]), &Facts { stderr_tty: false, ..TERMINAL }), goes);
+        // never without a terminal
+        assert!(!decide(&args(&[]), &Facts { stdout_tty: false, stderr_tty: false, ..TERMINAL }));
     }
 
     #[test]
