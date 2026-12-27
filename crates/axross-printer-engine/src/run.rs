@@ -4,10 +4,10 @@
 //! page count and on the encoded output), and the input is held once: the
 //! document, the payload and the sender share one `Arc`.
 
+use crate::ScanPolicy;
 use crate::ctx::{Ctx, PrinterSpec};
 use crate::history;
 use crate::plan::{Mode, Plan, plan_job};
-use crate::ScanPolicy;
 use crate::scan;
 use axross_printer_core::caps::{Capabilities, JobState};
 use axross_printer_core::{Deadline, Error, JobOptions, Language, Result, Scheme};
@@ -27,10 +27,20 @@ pub enum Event {
     /// warning; the file is sent).
     ScanWarning(ScanWarning),
     /// How the file goes out: as it is (nothing converted) or converted here.
-    Mode { as_is: bool },
-    Rendering { done: u32, total: u32 },
-    Sending { sent: u64, total: u64 },
-    Sent { job_id: Option<u32> },
+    Mode {
+        as_is: bool,
+    },
+    Rendering {
+        done: u32,
+        total: u32,
+    },
+    Sending {
+        sent: u64,
+        total: u64,
+    },
+    Sent {
+        job_id: Option<u32>,
+    },
     State(JobState),
 }
 
@@ -383,7 +393,8 @@ pub fn send(
             // a format the printer does not list is sent anyway (warned about
             // when planned): Validate-Job would only refuse it first
             let unlisted = as_is
-                && caps.is_some_and(|c| !c.formats.is_empty() && !c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime)));
+                && caps
+                    .is_some_and(|c| !c.formats.is_empty() && !c.formats.iter().any(|f| f.eq_ignore_ascii_case(mime)));
             let payload = p.payload.clone();
             let name = p.name.clone();
             let id = spec.with_ipp(ctx, |c| {

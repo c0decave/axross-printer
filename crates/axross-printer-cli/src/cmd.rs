@@ -360,7 +360,13 @@ fn add(rest: &[String]) -> Result<i32> {
             paper: p.get("paper").map(str::to_string),
             allow_plain_ipp: p.flag("allow-plain-ipp"),
             pjl: p.flag("pjl"),
-            as_is: if p.flag("as-is") { Some(true) } else if p.flag("render") { Some(false) } else { None },
+            as_is: if p.flag("as-is") {
+                Some(true)
+            } else if p.flag("render") {
+                Some(false)
+            } else {
+                None
+            },
             snmp: !p.flag("no-snmp"),
         };
     if uri.scheme == Scheme::Ipp {

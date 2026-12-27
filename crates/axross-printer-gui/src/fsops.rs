@@ -97,7 +97,10 @@ impl FileEntry {
     /// An entry for `path` (one stat; never follows more than a link's own target for the flag).
     pub fn of(path: &Path) -> io::Result<FileEntry> {
         let lm = std::fs::symlink_metadata(path)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
         Ok(Self::build(name, path.to_path_buf(), &lm, true))
     }
 
@@ -225,12 +228,9 @@ impl Matcher {
         if self.pat.is_empty() {
             return true;
         }
-        let n: Vec<char> = if self.case_sensitive { name.chars().collect() } else { name.to_lowercase().chars().collect() };
-        if self.glob {
-            glob_match(&self.pat, &n)
-        } else {
-            n.windows(self.pat.len()).any(|w| w == self.pat.as_slice())
-        }
+        let n: Vec<char> =
+            if self.case_sensitive { name.chars().collect() } else { name.to_lowercase().chars().collect() };
+        if self.glob { glob_match(&self.pat, &n) } else { n.windows(self.pat.len()).any(|w| w == self.pat.as_slice()) }
     }
 }
 
@@ -334,7 +334,7 @@ pub fn search(
         };
         for e in entries {
             seen += 1;
-            if seen % 256 == 0 && cancel.load(Ordering::Relaxed) {
+            if seen.is_multiple_of(256) && cancel.load(Ordering::Relaxed) {
                 st.end = SearchEnd::Cancelled;
                 break 'outer;
             }
@@ -698,7 +698,8 @@ impl Copier<'_, '_> {
         let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let tmp = dest.with_file_name(format!(".{name}.axp-part-{}", std::process::id()));
         let mut input = std::fs::File::open(src).map_err(|e| err_text(&e))?;
-        let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp).map_err(|e| err_text(&e))?;
+        let mut out =
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp).map_err(|e| err_text(&e))?;
         let mut buf = vec![0u8; 256 * 1024];
         let r: Result<(), String> = (|| {
             loop {
@@ -790,7 +791,10 @@ pub fn transfer(
                 break;
             }
             // remove the source only when all of it arrived
-            if c.rep.errors.len() == before_errors && c.rep.skipped == before_skipped && c.rep.created.len() > before_created {
+            if c.rep.errors.len() == before_errors
+                && c.rep.skipped == before_skipped
+                && c.rep.created.len() > before_created
+            {
                 let r = match std::fs::symlink_metadata(src) {
                     Ok(m) if m.is_dir() => std::fs::remove_dir_all(src),
                     Ok(_) => std::fs::remove_file(src),
@@ -1008,12 +1012,17 @@ mod tests {
             // a folder nobody may read (root can: then it is simply empty)
             std::fs::create_dir(d.join("locked")).unwrap();
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
         }
         let mut hits = Vec::new();
-        let st = search(&RealFs, &d, &Matcher::new("file", false), &SearchLimits::default(), &AtomicBool::new(false), &mut |b, _| {
-            hits.extend(b)
-        });
+        let st = search(
+            &RealFs,
+            &d,
+            &Matcher::new("file", false),
+            &SearchLimits::default(),
+            &AtomicBool::new(false),
+            &mut |b, _| hits.extend(b),
+        );
         assert_eq!(hits.len(), 1, "the link is not followed: {hits:?}");
         assert!(st.dirs <= 4);
         #[cfg(unix)]
@@ -1022,7 +1031,14 @@ mod tests {
             std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         // cancelled before it starts: nothing is listed
-        let st = search(&RealFs, &d, &Matcher::new("file", false), &SearchLimits::default(), &AtomicBool::new(true), &mut |_, _| {});
+        let st = search(
+            &RealFs,
+            &d,
+            &Matcher::new("file", false),
+            &SearchLimits::default(),
+            &AtomicBool::new(true),
+            &mut |_, _| {},
+        );
         assert_eq!((st.end, st.dirs), (SearchEnd::Cancelled, 0));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1065,7 +1081,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("dst/sub/b.txt")).unwrap(), "BB");
         assert!(d.join("src/a.txt").exists(), "a copy leaves the original");
         assert_eq!((last.files_done, last.bytes_done, last.bytes_total), (2, 5, 5));
-        assert!(std::fs::read_dir(d.join("dst")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains("axp-part")));
+        assert!(
+            std::fs::read_dir(d.join("dst")).unwrap().all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("axp-part"))
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1078,13 +1100,24 @@ mod tests {
         }
         let srcs: Vec<PathBuf> = ["one", "two", "three"].iter().map(|n| d.join(format!("src/{n}.txt"))).collect();
         let mut asked = Vec::new();
-        let answers = [Answer { choice: Choice::Replace, all: false }, Answer { choice: Choice::Skip, all: false }, Answer { choice: Choice::KeepBoth, all: false }];
+        let answers = [
+            Answer { choice: Choice::Replace, all: false },
+            Answer { choice: Choice::Skip, all: false },
+            Answer { choice: Choice::KeepBoth, all: false },
+        ];
         let mut i = 0;
-        let r = transfer(&srcs, &d.join("dst"), false, &AtomicBool::new(false), &mut |p| {
-            asked.push(p.to_path_buf());
-            i += 1;
-            Some(answers[i - 1])
-        }, &mut |_| {});
+        let r = transfer(
+            &srcs,
+            &d.join("dst"),
+            false,
+            &AtomicBool::new(false),
+            &mut |p| {
+                asked.push(p.to_path_buf());
+                i += 1;
+                Some(answers[i - 1])
+            },
+            &mut |_| {},
+        );
         assert_eq!(asked.len(), 3);
         assert_eq!((r.done, r.skipped, r.errors.len()), (2, 1, 0), "{r:?}");
         let read = |n: &str| std::fs::read_to_string(d.join("dst").join(n)).unwrap();
@@ -1094,10 +1127,17 @@ mod tests {
         assert_eq!(read("three (copy).txt"), "new three");
         // "for all": asked once
         let mut asks = 0;
-        let r = transfer(&srcs, &d.join("dst"), false, &AtomicBool::new(false), &mut |_| {
-            asks += 1;
-            Some(Answer { choice: Choice::Skip, all: true })
-        }, &mut |_| {});
+        let r = transfer(
+            &srcs,
+            &d.join("dst"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {
+                asks += 1;
+                Some(Answer { choice: Choice::Skip, all: true })
+            },
+            &mut |_| {},
+        );
         assert_eq!((asks, r.skipped), (1, 3));
         // the user closes the question: the operation stops, nothing is lost
         let r = transfer(&srcs, &d.join("dst"), false, &AtomicBool::new(false), &mut |_| None, &mut |_| {});
@@ -1132,7 +1172,14 @@ mod tests {
         put(&d.join("s/a.txt"), "A");
         put(&d.join("s/dir/b.txt"), "B");
         std::fs::create_dir_all(d.join("t")).unwrap();
-        let r = transfer(&[d.join("s/a.txt"), d.join("s/dir"), d.join("s/missing.txt")], &d.join("t"), true, &AtomicBool::new(false), &mut no_ask(), &mut |_| {});
+        let r = transfer(
+            &[d.join("s/a.txt"), d.join("s/dir"), d.join("s/missing.txt")],
+            &d.join("t"),
+            true,
+            &AtomicBool::new(false),
+            &mut no_ask(),
+            &mut |_| {},
+        );
         assert_eq!((r.done, r.errors.len()), (2, 1), "{r:?}");
         assert!(!d.join("s/a.txt").exists() && d.join("t/a.txt").exists() && d.join("t/dir/b.txt").exists());
         let _ = std::fs::remove_dir_all(&d);
@@ -1195,7 +1242,11 @@ mod tests {
         let d = tmp("delete");
         put(&d.join("a.txt"), "A");
         put(&d.join("dir/x/y.txt"), "Y");
-        let r = delete(&[d.join("a.txt"), d.join("gone.txt"), d.join("dir"), PathBuf::from("/")], &AtomicBool::new(false), &mut |_| {});
+        let r = delete(
+            &[d.join("a.txt"), d.join("gone.txt"), d.join("dir"), PathBuf::from("/")],
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
         assert_eq!((r.done, r.errors.len()), (2, 2), "{r:?}");
         assert!(!d.join("dir").exists() && !d.join("a.txt").exists());
         assert!(Path::new("/").exists());

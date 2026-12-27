@@ -45,7 +45,12 @@ fn is_printable(name: &str) -> bool {
 }
 
 /// The scanner's warning, not a stop: a line, and a "details" link with the reasons.
-pub fn scan_banner(ui: &mut egui::Ui, p: &theme::Palette, w: &[axross_printer_engine::ScanWarning], details: &mut bool) {
+pub fn scan_banner(
+    ui: &mut egui::Ui,
+    p: &theme::Palette,
+    w: &[axross_printer_engine::ScanWarning],
+    details: &mut bool,
+) {
     egui::Frame::new()
         .fill(p.accent_soft)
         .stroke(Stroke::new(1.0, p.accent))
@@ -78,7 +83,11 @@ pub fn scan_banner(ui: &mut egui::Ui, p: &theme::Palette, w: &[axross_printer_en
                         ui.label(RichText::new(format!("and {} more", x.more)).small().color(p.muted));
                     }
                 }
-                ui.label(RichText::new("A heuristic, not a verdict: many drivers write files like this (docs/SCANNER.md).").small().color(p.muted));
+                ui.label(
+                    RichText::new("A heuristic, not a verdict: many drivers write files like this (docs/SCANNER.md).")
+                        .small()
+                        .color(p.muted),
+                );
             }
         });
 }

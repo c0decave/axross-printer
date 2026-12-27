@@ -27,16 +27,49 @@ pub enum OpKind {
 }
 
 pub enum BReq {
-    List { seq: u64, dir: PathBuf },
-    Search { seq: u64, root: PathBuf, query: String, case_sensitive: bool, limits: SearchLimits, cancel: Arc<AtomicBool> },
-    Op { id: u64, kind: OpKind, srcs: Vec<PathBuf>, dest: PathBuf, cancel: Arc<AtomicBool> },
+    List {
+        seq: u64,
+        dir: PathBuf,
+    },
+    Search {
+        seq: u64,
+        root: PathBuf,
+        query: String,
+        case_sensitive: bool,
+        limits: SearchLimits,
+        cancel: Arc<AtomicBool>,
+    },
+    Op {
+        id: u64,
+        kind: OpKind,
+        srcs: Vec<PathBuf>,
+        dest: PathBuf,
+        cancel: Arc<AtomicBool>,
+    },
     /// The user's answer to a name conflict (None: stop the operation).
-    Answer { op: u64, answer: Option<Answer> },
-    NewFolder { parent: PathBuf, name: String },
-    Rename { path: PathBuf, name: String },
-    Preview { id: u64, path: PathBuf },
+    Answer {
+        op: u64,
+        answer: Option<Answer>,
+    },
+    NewFolder {
+        parent: PathBuf,
+        name: String,
+    },
+    Rename {
+        path: PathBuf,
+        name: String,
+    },
+    Preview {
+        id: u64,
+        path: PathBuf,
+    },
     /// What a drop holds: files as they are, folders with their printable files.
-    Classify { id: u64, paths: Vec<PathBuf>, recursive: bool, printer: String },
+    Classify {
+        id: u64,
+        paths: Vec<PathBuf>,
+        recursive: bool,
+        printer: String,
+    },
     Places,
     /// Show this folder in the system's file manager.
     Reveal(PathBuf),
@@ -65,16 +98,50 @@ pub struct Place {
 }
 
 pub enum BRes {
-    Listed { seq: u64, dir: PathBuf, result: Result<Vec<FileEntry>, String> },
-    Hits { seq: u64, entries: Vec<FileEntry>, stats: SearchStats },
-    SearchDone { seq: u64, stats: SearchStats },
-    Progress { op: u64, p: Progress },
-    Conflict { op: u64, dest: PathBuf },
-    OpDone { id: u64, kind: OpKind, report: OpReport },
+    Listed {
+        seq: u64,
+        dir: PathBuf,
+        result: Result<Vec<FileEntry>, String>,
+    },
+    Hits {
+        seq: u64,
+        entries: Vec<FileEntry>,
+        stats: SearchStats,
+    },
+    SearchDone {
+        seq: u64,
+        stats: SearchStats,
+    },
+    Progress {
+        op: u64,
+        p: Progress,
+    },
+    Conflict {
+        op: u64,
+        dest: PathBuf,
+    },
+    OpDone {
+        id: u64,
+        kind: OpKind,
+        report: OpReport,
+    },
     Folder(Result<PathBuf, String>),
-    Renamed { from: PathBuf, result: Result<PathBuf, String> },
-    Preview { id: u64, result: Result<PreviewData, String> },
-    Classified { id: u64, printer: String, files: Vec<PathBuf>, dirs: Vec<DirFiles>, errors: Vec<(PathBuf, String)>, recursive: bool },
+    Renamed {
+        from: PathBuf,
+        result: Result<PathBuf, String>,
+    },
+    Preview {
+        id: u64,
+        result: Result<PreviewData, String>,
+    },
+    Classified {
+        id: u64,
+        printer: String,
+        files: Vec<PathBuf>,
+        dirs: Vec<DirFiles>,
+        errors: Vec<(PathBuf, String)>,
+        recursive: bool,
+    },
     Places(Vec<Place>),
     Settings(Result<UiSettings, String>),
     Note(String),
@@ -279,11 +346,8 @@ fn preview(path: &Path, store_dir: &Path) -> Result<PreviewData, String> {
                 return Ok(PreviewData::Info("binary data".into()));
             }
             let text = String::from_utf8_lossy(&buf);
-            let lines: Vec<String> = text
-                .lines()
-                .take(24)
-                .map(|l| axross_printer_core::text::sanitize(l, 120))
-                .collect();
+            let lines: Vec<String> =
+                text.lines().take(24).map(|l| axross_printer_core::text::sanitize(l, 120)).collect();
             Ok(PreviewData::Text(lines.join("\n")))
         }
         Kind::Pdf | Kind::Image => {
@@ -307,7 +371,9 @@ fn preview(path: &Path, store_dir: &Path) -> Result<PreviewData, String> {
                     .map_err(|e| axross_printer_core::text::sanitize(&e.to_string(), 160))?;
             Ok(PreviewData::Image { page: Box::new(page), pages })
         }
-        Kind::PostScript | Kind::Pcl => Ok(PreviewData::Info("a printer-language file: sent as it is, no preview".into())),
+        Kind::PostScript | Kind::Pcl => {
+            Ok(PreviewData::Info("a printer-language file: sent as it is, no preview".into()))
+        }
         _ => Ok(PreviewData::Info("no preview for this kind of file".into())),
     }
 }
@@ -320,7 +386,10 @@ fn home() -> Option<PathBuf> {
 
 /// The XDG user directories (`user-dirs.dirs`), when the file is there.
 fn xdg_dir(home: &Path, key: &str) -> Option<PathBuf> {
-    let cfg = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let cfg = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
     let text = std::fs::read_to_string(cfg.join("user-dirs.dirs")).ok()?;
     for l in text.lines() {
         if let Some(v) = l.strip_prefix(&format!("{key}=")) {
@@ -376,7 +445,11 @@ fn volumes(v: &mut Vec<Place>) {
 fn volumes(v: &mut Vec<Place>) {
     if let Ok(rd) = std::fs::read_dir("/Volumes") {
         for e in rd.flatten().take(64) {
-            v.push(Place { name: e.file_name().to_string_lossy().into_owned(), path: e.path(), kind: PlaceKind::Volume });
+            v.push(Place {
+                name: e.file_name().to_string_lossy().into_owned(),
+                path: e.path(),
+                kind: PlaceKind::Volume,
+            });
         }
     }
 }
@@ -400,14 +473,13 @@ fn volumes(_v: &mut Vec<Place>) {}
 #[cfg(test)]
 pub static REVEALED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+#[cfg(test)]
+fn reveal(dir: &Path, _send: &dyn Fn(BRes)) {
+    REVEALED.lock().unwrap_or_else(|e| e.into_inner()).push(dir.to_path_buf());
+}
+
+#[cfg(not(test))]
 fn reveal(dir: &Path, send: &dyn Fn(BRes)) {
-    #[cfg(test)]
-    {
-        let _ = send;
-        REVEALED.lock().unwrap_or_else(|e| e.into_inner()).push(dir.to_path_buf());
-        return;
-    }
-    #[cfg(not(test))]
     reveal_now(dir, send);
 }
 

@@ -621,7 +621,8 @@ fn options_the_printer_ignored_are_a_warning_in_the_job_events() {
 }
 
 const EVIL_PS: &[u8] = b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n";
-const DYNAMIC_PS: &[u8] = b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n";
+const DYNAMIC_PS: &[u8] =
+    b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n";
 
 fn ps_printer(e: &Env) -> (Fake9100, axross_printer_engine::PrinterSpec) {
     let f = Fake9100::start();
@@ -670,19 +671,29 @@ fn by_default_the_scanner_only_warns_and_the_file_is_sent() {
     evil_pdf.extend_from_slice(b"\n\x1b%-12345X@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n");
     let path = e.file("evil.pdf", &evil_pdf);
     let mut n = 0;
-    print_file(&laser, &path, &JobOptions::default(), &e.ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    print_file(&laser, &path, &JobOptions::default(), &e.ctx, false, &mut |ev| {
+        n += matches!(ev, Event::ScanWarning(_)) as u32
+    })
+    .unwrap();
     assert_eq!((n, fi.jobs().len()), (1, 1));
     // the flags that only mean something in strict mode change nothing here
     let mut ctx = e.ctx.clone();
     ctx.allow_printer_control = true;
     ctx.allow_dynamic_ps = true;
     let mut n = 0;
-    print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut |ev| {
+        n += matches!(ev, Event::ScanWarning(_)) as u32
+    })
+    .unwrap();
     assert_eq!(n, 1, "still warned: the flags are no-ops outside strict mode");
     // a clean file: no warning
-    let ok = e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let ok =
+        e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
     let mut n = 0;
-    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut |ev| {
+        n += matches!(ev, Event::ScanWarning(_)) as u32
+    })
+    .unwrap();
     assert_eq!(n, 0);
 }
 
@@ -695,7 +706,10 @@ fn with_warnings_off_nothing_is_said_and_nothing_is_scanned() {
     for (name, data) in [("evil.ps", EVIL_PS), ("walk.ps", DYNAMIC_PS)] {
         let path = e.file(name, data);
         let mut n = 0;
-        print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+        print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut |ev| {
+            n += matches!(ev, Event::ScanWarning(_)) as u32
+        })
+        .unwrap();
         assert_eq!(n, 0, "{name}");
     }
     assert_eq!(f.wait_jobs(2).len(), 2);
@@ -802,7 +816,11 @@ fn as_is_announces_the_sniffed_format_and_warns_about_an_unlisted_one_but_sends(
     let refused = e.file("a.ps", &ps);
     let (r, evs) = events_of(&spec, &refused, &as_is(), &e.ctx);
     assert!(matches!(r, Err(Error::Rejected { .. })), "{r:?}");
-    assert!(warnings_of(&evs).iter().any(|x| x.contains("does not list application/postscript")), "{:?}", warnings_of(&evs));
+    assert!(
+        warnings_of(&evs).iter().any(|x| x.contains("does not list application/postscript")),
+        "{:?}",
+        warnings_of(&evs)
+    );
     f.state.lock().unwrap().accept_any_format = true;
     for (name, data, mime) in [
         ("a.ps", ps.clone(), "application/postscript"),
@@ -838,7 +856,13 @@ fn as_is_ignores_what_needs_rendering_with_a_warning() {
     // IPP: scaling and dpi are ignored (no print-scaling attribute), the pure attributes stay
     let fi = FakeIpp::start(false);
     e.save("laser", &fi.uri(), |_| {});
-    let o = JobOptions { scaling: Scaling::Fill, dpi: Some(150), orientation: Orientation::Landscape, copies: 3, ..as_is() };
+    let o = JobOptions {
+        scaling: Scaling::Fill,
+        dpi: Some(150),
+        orientation: Orientation::Landscape,
+        copies: 3,
+        ..as_is()
+    };
     let (r, evs) = events_of(&resolve(&e.store, "laser").unwrap(), &path, &o, &e.ctx);
     r.unwrap();
     let w = warnings_of(&evs);
@@ -894,13 +918,21 @@ fn pjl_wrap_adds_only_the_envelope_and_carries_copies_duplex_and_paper() {
     let got = f.wait_jobs(1).remove(0);
     let text = String::from_utf8_lossy(&got).to_string();
     assert!(got.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"job.ps\"\r\n"), "{text:?}");
-    assert!(text.contains("@PJL SET QTY=3") && text.contains("DUPLEX=ON") && text.contains("BINDING=SHORTEDGE") && text.contains("@PJL SET PAPER=A4"));
+    assert!(
+        text.contains("@PJL SET QTY=3")
+            && text.contains("DUPLEX=ON")
+            && text.contains("BINDING=SHORTEDGE")
+            && text.contains("@PJL SET PAPER=A4")
+    );
     assert!(!text.contains("ENTER LANGUAGE"), "the envelope only: the file says what it is");
     let start = got.windows(ps.len()).position(|w| w == ps.as_slice()).expect("the file inside, unchanged");
     let tail = String::from_utf8_lossy(&got[start + ps.len()..]).to_string();
     assert!(tail.contains("@PJL EOJ NAME=\"job.ps\""), "{tail:?}");
     // a file with its own PJL is not wrapped twice
-    let own = e.file("own.prn", b"\x1b%-12345X@PJL JOB NAME=\"x\"\r\n@PJL ENTER LANGUAGE=POSTSCRIPT\r\n%!PS\nshowpage\n\x1b%-12345X");
+    let own = e.file(
+        "own.prn",
+        b"\x1b%-12345X@PJL JOB NAME=\"x\"\r\n@PJL ENTER LANGUAGE=POSTSCRIPT\r\n%!PS\nshowpage\n\x1b%-12345X",
+    );
     let (r, evs) = events_of(&spec, &own, &o, &e.ctx);
     r.unwrap();
     assert!(warnings_of(&evs).iter().any(|w| w.contains("own PJL")), "{:?}", warnings_of(&evs));
@@ -918,7 +950,8 @@ fn as_is_when_possible_applies_only_to_formats_the_printer_takes() {
         p.pjl = true;
     });
     let spec = resolve(&e.store, "psprn").unwrap();
-    let ps = e.file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let ps =
+        e.file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
     let pdf = e.file("a.pdf", &sample_pdf(1));
     let o = JobOptions { as_is_when_possible: true, ..Default::default() };
     let (r, _) = events_of(&spec, &ps, &o, &e.ctx);

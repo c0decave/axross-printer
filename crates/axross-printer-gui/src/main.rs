@@ -10,12 +10,12 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod browser;
 mod desktop;
 /// From a terminal, the window goes to the background (`--foreground` keeps it
 /// there). Its unsafe: setsid and the ready pipe, reviewed there.
 #[allow(unsafe_code)]
 mod detach;
-mod browser;
 mod dialogs;
 mod files;
 #[cfg(test)]
@@ -57,7 +57,22 @@ impl App {
             egui::Panel::bottom("history").resizable(false).show(ui, |ui| self.history_panel(ui));
         }
         if !self.queue.is_empty() {
-            egui::Panel::bottom("queue").resizable(false).show(ui, |ui| self.queue_panel(ui));
+            // (a height that fits the rows, up to a scroll area of 190 points)
+            let rows: f32 = self
+                .queue
+                .iter()
+                .map(|i| {
+                    30.0 + if i.warnings.is_empty() {
+                        0.0
+                    } else if i.details {
+                        70.0
+                    } else {
+                        38.0
+                    }
+                })
+                .sum();
+            let h = (rows.min(190.0) + 44.0).max(80.0);
+            egui::Panel::bottom("queue").resizable(false).exact_size(h).show(ui, |ui| self.queue_panel(ui));
         }
         egui::Panel::left("printers")
             .default_size(310.0)

@@ -392,7 +392,9 @@ impl App {
                     ui.selectable_value(&mut as_is, Some(false), "always convert");
                 })
                 .response
-                .on_hover_text("Send a file as it is, without rendering it here, whenever this printer takes its format");
+                .on_hover_text(
+                    "Send a file as it is, without rendering it here, whenever this printer takes its format",
+                );
             if as_is != saved_printer.as_is {
                 let mut s = saved_printer.clone();
                 s.as_is = as_is;

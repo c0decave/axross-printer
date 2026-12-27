@@ -296,7 +296,9 @@ fn plan_as_is(spec: &PrinterSpec, caps: Option<&Capabilities>, kind: Kind, opts:
                     warnings.push(format!("page ranges are left to the printer for {mime}: it may ignore them"));
                 }
             } else {
-                warnings.push("page ranges ignored: the printer does not apply them and the file is not rendered here".into());
+                warnings.push(
+                    "page ranges ignored: the printer does not apply them and the file is not rendered here".into(),
+                );
             }
         }
     } else {

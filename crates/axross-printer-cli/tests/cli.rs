@@ -177,20 +177,31 @@ fn strict_scan_refuses_printer_control_and_asks_for_dynamic_code() {
     let o = run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap()]);
     assert_eq!(code(&o), 6);
     assert!(err(&o).contains("--allow-dynamic-ps") && err(&o).contains("arbitrary"), "{}", err(&o));
-    let o = run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--allow-dynamic-ps"]);
+    let o =
+        run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--allow-dynamic-ps"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(err(&o).contains("warning"), "{}", err(&o));
     // a named device operation is not lifted by it
-    let o = run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-dynamic-ps"]);
+    let o =
+        run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-dynamic-ps"]);
     assert_eq!(code(&o), 6);
-    let o = run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap(), "--allow-printer-control"]);
+    let o = run(&[
+        "print",
+        &evil,
+        "--offline",
+        "ps",
+        "--save",
+        t.dir.join("o").to_str().unwrap(),
+        "--allow-printer-control",
+    ]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     // strict mode from the settings file; --no-scan-warnings and --strict-scan together are a usage error
     std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
     std::fs::write(t.dir.join("cfg/settings.toml"), "strict_scan = true\n").unwrap();
     let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap()]);
     assert_eq!(code(&o), 6, "{}", err(&o));
-    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
+    let o =
+        t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
     assert_eq!(code(&o), 0, "the flag wins over the file: {}", err(&o));
     let o = t.run(&["print", &evil, "--offline", "ps", "--strict-scan", "--no-scan-warnings"]);
     assert_eq!(code(&o), 2);
@@ -213,11 +224,21 @@ fn by_default_scan_findings_are_warnings_and_the_file_is_sent() {
     let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(j["scan_warnings"].as_array().unwrap().len(), 1, "{j}");
     // the two strict-mode options are accepted and change nothing
-    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-printer-control", "--allow-dynamic-ps"]);
+    let o = t.run(&[
+        "print",
+        &evil,
+        "--offline",
+        "ps",
+        "--save",
+        t.dir.join("o3").to_str().unwrap(),
+        "--allow-printer-control",
+        "--allow-dynamic-ps",
+    ]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(err(&o).contains("warning:"), "still warned: {}", err(&o));
     // warnings off: nothing said
-    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
+    let o =
+        t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
     assert_eq!(code(&o), 0);
     assert!(!err(&o).contains("warning") && !out(&o).contains("scan warning"), "{} {}", err(&o), out(&o));
     // the settings file turns them off for every run
@@ -355,8 +376,15 @@ fn as_is_sends_the_bytes_and_the_settings_and_flags_decide() {
     let o = t.run(&["print", &pdf, "-P", "raw1", "--as-is", "--pjl-wrap", "-n", "2"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let wrapped = f.wait_jobs(5).remove(4);
-    assert!(wrapped.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"b.pdf\""), "{:?}", String::from_utf8_lossy(&wrapped[..40]));
-    assert!(String::from_utf8_lossy(&wrapped[..80]).contains("QTY=2") && !String::from_utf8_lossy(&wrapped[..120]).contains("ENTER LANGUAGE"));
+    assert!(
+        wrapped.starts_with(b"\x1b%-12345X@PJL JOB NAME=\"b.pdf\""),
+        "{:?}",
+        String::from_utf8_lossy(&wrapped[..40])
+    );
+    assert!(
+        String::from_utf8_lossy(&wrapped[..80]).contains("QTY=2")
+            && !String::from_utf8_lossy(&wrapped[..120]).contains("ENTER LANGUAGE")
+    );
     assert!(wrapped.windows(pdf_bytes.len()).any(|w| w == pdf_bytes.as_slice()));
     // usage errors
     assert_eq!(code(&t.run(&["print", &pdf, "-P", "raw1", "--pjl-wrap"])), 2);

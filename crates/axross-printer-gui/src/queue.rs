@@ -152,9 +152,16 @@ impl App {
     }
 
     /// The answer of the folder question (or a drop without folders).
-    pub fn finish_drop(&mut self, printer: String, files: Vec<PathBuf>, from_dirs: Vec<PathBuf>, errors: Vec<(PathBuf, String)>) {
+    pub fn finish_drop(
+        &mut self,
+        printer: String,
+        files: Vec<PathBuf>,
+        from_dirs: Vec<PathBuf>,
+        errors: Vec<(PathBuf, String)>,
+    ) {
         if !errors.is_empty() {
-            let first = errors.iter().take(2).map(|(p, e)| format!("{}: {e}", p.display())).collect::<Vec<_>>().join("; ");
+            let first =
+                errors.iter().take(2).map(|(p, e)| format!("{}: {e}", p.display())).collect::<Vec<_>>().join("; ");
             self.say(false, format!("skipped {} item(s): {first}", errors.len()));
         }
         let mut all = files;
@@ -189,7 +196,10 @@ impl App {
         self.batches.push(Batch { id: batch, parallel: want_parallel && ipp, allow_dynamic: false });
         for f in files {
             let id = self.id();
-            let name = std::path::Path::new(&f).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| f.clone());
+            let name = std::path::Path::new(&f)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| f.clone());
             self.queue.push(QItem {
                 id,
                 batch,
@@ -215,14 +225,17 @@ impl App {
 
     /// Start what may start: one at a time per batch, or all of a parallel one.
     pub fn queue_tick(&mut self) {
-        let batches: Vec<(u64, bool, bool)> = self.batches.iter().map(|b| (b.id, b.parallel, b.allow_dynamic)).collect();
+        let batches: Vec<(u64, bool, bool)> =
+            self.batches.iter().map(|b| (b.id, b.parallel, b.allow_dynamic)).collect();
         for (bid, parallel, allow_dynamic) in batches {
             loop {
                 let active = self.queue.iter().any(|i| i.batch == bid && i.state.active());
                 if active && !parallel {
                     break;
                 }
-                let Some(idx) = self.queue.iter().position(|i| i.batch == bid && i.state == ItemState::Waiting) else { break };
+                let Some(idx) = self.queue.iter().position(|i| i.batch == bid && i.state == ItemState::Waiting) else {
+                    break;
+                };
                 let job = self.id();
                 let it = &mut self.queue[idx];
                 it.state = ItemState::Scanning;
@@ -366,7 +379,13 @@ impl App {
                     opts: it.opts.clone(),
                     allow_dynamic_ps: true,
                 };
-                let d = DynamicDialog { req, reasons: r.reasons, more: r.more, item: Some(item), batch_remaining: remaining };
+                let d = DynamicDialog {
+                    req,
+                    reasons: r.reasons,
+                    more: r.more,
+                    item: Some(item),
+                    batch_remaining: remaining,
+                };
                 if self.dynamic.is_none() {
                     self.dynamic = Some(d);
                 } else {

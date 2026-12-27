@@ -78,7 +78,9 @@ fn open(h: &mut Harness<'static, App>, dir: &Path) {
     h.state_mut().tab = Tab::Files;
     h.step();
     h.state_mut().files.go(dir.to_path_buf());
-    assert!(pump(h, 10, |a| a.files.cwd == dir && a.files.loading.is_none() && (!a.files.list.is_empty() || a.files.list_err.is_some())));
+    assert!(pump(h, 10, |a| a.files.cwd == dir
+        && a.files.loading.is_none()
+        && (!a.files.list.is_empty() || a.files.list_err.is_some())));
 }
 
 fn key(h: &mut Harness<'static, App>, k: Key) {
@@ -132,7 +134,9 @@ fn browsing_shows_printable_files_sorts_and_toggles() {
     h.get_by_label("Up").click();
     assert!(pump(&mut h, 10, |a| a.files.cwd == dir && a.files.loading.is_none() && !a.files.list.is_empty()));
     h.get_by_label("Back").click();
-    assert!(pump(&mut h, 10, |a| a.files.cwd == dir.join("sub") && a.files.loading.is_none() && !a.files.list.is_empty()));
+    assert!(pump(&mut h, 10, |a| a.files.cwd == dir.join("sub")
+        && a.files.loading.is_none()
+        && !a.files.list.is_empty()));
     h.get_by_label("Forward").click();
     assert!(pump(&mut h, 10, |a| a.files.cwd == dir && a.files.loading.is_none() && !a.files.list.is_empty()));
     // the path bar is editable: a wrong path says so, nothing else changes
@@ -423,7 +427,10 @@ fn keyboard_enter_backspace_select_all_arrows_and_type_ahead() {
     settle(&mut h);
     key(&mut h, Key::Enter);
     let p = h.state().print.as_ref().expect("Enter prints a file");
-    assert_eq!((p.path.as_str(), p.printer.as_str(), p.batch.is_none()), (dir.join("a.pdf").to_str().unwrap(), "laser", true));
+    assert_eq!(
+        (p.path.as_str(), p.printer.as_str(), p.batch.is_none()),
+        (dir.join("a.pdf").to_str().unwrap(), "laser", true)
+    );
     // while the dialog is open the browser's keys are off
     h.state_mut().print = None;
 }
@@ -442,13 +449,22 @@ fn bookmarks_places_recent_and_settings_survive_a_restart() {
         h.get_by_label("All files").click();
         h.get_by_label("Size").click();
         h.get_by_label("Hidden").click();
-        assert!(pump(&mut h, 10, |_| rig.store().load_ui().is_ok_and(|u| u.sort == "size" && !u.printable_only && u.show_hidden && u.bookmarks.len() == 1)));
+        assert!(pump(&mut h, 10, |_| rig
+            .store()
+            .load_ui()
+            .is_ok_and(|u| u.sort == "size" && !u.printable_only && u.show_hidden && u.bookmarks.len() == 1)));
         let u = rig.store().load_ui().unwrap();
         assert_eq!(u.last_dir.as_deref(), dir.to_str());
         assert_eq!(u.recent[0], dir.to_string_lossy());
         assert!(u.recent.contains(&dir.join("sub").to_string_lossy().into_owned()));
         // no temporary file is left in the settings folder
-        assert!(std::fs::read_dir(rig.dir.join("cfg")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".tmp")));
+        assert!(
+            std::fs::read_dir(rig.dir.join("cfg")).unwrap().all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".tmp"))
+        );
     }
     // a new window: the same folder, filter, sort and bookmark
     let ctx2 = egui::Context::default();
@@ -483,10 +499,18 @@ fn the_preview_is_bounded_and_runs_on_a_worker() {
     assert!(pump(&mut h, 20, |a| matches!(a.files.preview.shown, Some(Ok(crate::files::Shown::Image(..))))));
     // too large: no picture, no read
     h.state_mut().files.select_only(&dir.join("huge.pdf"));
-    assert!(pump(&mut h, 10, |a| matches!(a.files.preview.shown, Some(Ok(crate::files::Shown::Info(ref t))) if t.contains("too large"))));
+    assert!(pump(
+        &mut h,
+        10,
+        |a| matches!(a.files.preview.shown, Some(Ok(crate::files::Shown::Info(ref t))) if t.contains("too large"))
+    ));
     // a printer-language file is not rendered
     h.state_mut().files.select_only(&dir.join("report.ps"));
-    assert!(pump(&mut h, 10, |a| matches!(a.files.preview.shown, Some(Ok(crate::files::Shown::Info(ref t))) if t.contains("no preview"))));
+    assert!(pump(
+        &mut h,
+        10,
+        |a| matches!(a.files.preview.shown, Some(Ok(crate::files::Shown::Info(ref t))) if t.contains("no preview"))
+    ));
     // a broken picture is an error line, not a crash
     h.state_mut().files.select_only(&dir.join("b.png"));
     assert!(pump(&mut h, 10, |a| matches!(a.files.preview.shown, Some(Err(_)))));
@@ -523,7 +547,11 @@ fn a_huge_folder_stays_responsive() {
         worst = worst.max(t.elapsed());
     }
     assert_eq!(h.state().files.rows().len(), 6000);
-    assert!(worst < Duration::from_millis(250), "slowest frame with 6000 rows: {worst:?} (listing took {:?})", t0.elapsed());
+    assert!(
+        worst < Duration::from_millis(250),
+        "slowest frame with 6000 rows: {worst:?} (listing took {:?})",
+        t0.elapsed()
+    );
     // sorting and filtering 6000 rows is instant too
     let t = Instant::now();
     h.state_mut().files.filter = "f0059".into();
@@ -562,7 +590,8 @@ impl egui::DroppedFile for TestFile {
 fn drop_files(h: &mut Harness<'static, App>, at: egui::Pos2, files: &[&Path]) {
     h.hover_at(at);
     h.step();
-    h.input_mut().dropped_files = files.iter().map(|p| Arc::new(TestFile(p.to_path_buf())) as egui::DroppedFileHandle).collect();
+    h.input_mut().dropped_files =
+        files.iter().map(|p| Arc::new(TestFile(p.to_path_buf())) as egui::DroppedFileHandle).collect();
     h.step();
     h.step();
 }
@@ -606,8 +635,10 @@ fn several_dropped_files_become_a_batch_with_one_job_each_in_order() {
     assert!(pump(&mut h, 10, |a| a.print.is_some()));
     let p = h.state().print.as_ref().expect("the batch dialog");
     assert_eq!(p.batch.as_ref().map(Vec::len), Some(3));
+    settle(&mut h);
     h.get_by_label("3 files, one job each");
     h.get_by_label("Print 3 files").click();
+    settle(&mut h);
     let ok = pump(&mut h, 30, |a| a.queue.len() == 3 && a.queue.iter().all(|i| i.state == ItemState::Done));
     let st: Vec<_> = h.state().queue.iter().map(|i| (i.state, i.note.clone())).collect();
     assert!(ok, "{st:?} print dialog open: {}", h.state().print.is_some());
@@ -634,7 +665,8 @@ fn one_failing_file_never_stops_the_others_and_one_or_all_can_be_cancelled() {
     let good1 = rig.file("good1.pdf", &sample_pdf(1));
     let good2 = rig.file("good2.pdf", &sample_pdf(2));
     let missing = rig.dir.join("missing.pdf").to_string_lossy().into_owned();
-    h.state_mut().print_paths(vec![PathBuf::from(&good1), PathBuf::from(&missing), PathBuf::from(&good2)], Some("laser".into()));
+    h.state_mut()
+        .print_paths(vec![PathBuf::from(&good1), PathBuf::from(&missing), PathBuf::from(&good2)], Some("laser".into()));
     h.state_mut().print.as_mut().unwrap().dirty_at = None;
     h.state_mut().start_print();
     assert!(pump(&mut h, 30, |a| a.queue.len() == 3 && a.queue.iter().all(|i| i.state.finished())));
@@ -644,7 +676,8 @@ fn one_failing_file_never_stops_the_others_and_one_or_all_can_be_cancelled() {
     assert_eq!(f.jobs().len(), 2);
     h.state_mut().queue_clear_finished();
     // cancel one while waiting; cancel all
-    h.state_mut().print_paths(vec![PathBuf::from(&good1), PathBuf::from(&good2), PathBuf::from(&good1)], Some("laser".into()));
+    h.state_mut()
+        .print_paths(vec![PathBuf::from(&good1), PathBuf::from(&good2), PathBuf::from(&good1)], Some("laser".into()));
     h.state_mut().print.as_mut().unwrap().dirty_at = None;
     // (the printer does not answer: the first job sits in "sending")
     f.set_mode(axross_printer_testkit::fakeipp::Mode::Stall);
@@ -656,7 +689,11 @@ fn one_failing_file_never_stops_the_others_and_one_or_all_can_be_cancelled() {
     settle(&mut h);
     h.get_by_label("Cancel all").click();
     assert!(pump(&mut h, 30, |a| a.queue.iter().all(|i| i.state.finished())));
-    assert!(h.state().queue.iter().all(|i| i.state == ItemState::Cancelled), "{:?}", h.state().queue.iter().map(|i| i.state).collect::<Vec<_>>());
+    assert!(
+        h.state().queue.iter().all(|i| i.state == ItemState::Cancelled),
+        "{:?}",
+        h.state().queue.iter().map(|i| i.state).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -706,8 +743,14 @@ fn scan_warnings_are_per_file_in_the_queue_and_never_pause_the_batch() {
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 10, |a| a.row("psprn").is_some()));
     let evil = rig.file("a-evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
-    let dynamic = rig.file("b-walk.ps", b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n");
-    let clean = rig.file("c-ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let dynamic = rig.file(
+        "b-walk.ps",
+        b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n",
+    );
+    let clean = rig.file(
+        "c-ok.ps",
+        b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n",
+    );
     h.state_mut().print_paths([evil, dynamic, clean].iter().map(PathBuf::from).collect(), Some("psprn".into()));
     h.state_mut().print.as_mut().unwrap().dirty_at = None;
     h.state_mut().start_print();
@@ -733,9 +776,11 @@ fn strict_mode_asks_per_file_and_can_apply_the_answer_to_the_rest_but_never_to_c
     rig.store().update_settings(|s| s.strict_scan = true).unwrap();
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 10, |a| a.row("psprn").is_some() && a.settings.strict_scan));
-    let walk = |n: &str| rig.file(n, b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n");
+    let walk = |n: &str| {
+        rig.file(n, b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n")
+    };
     let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
-    let files = vec![walk("w1.ps"), evil, walk("w2.ps"), walk("w3.ps")];
+    let files = [walk("w1.ps"), evil, walk("w2.ps"), walk("w3.ps")];
     h.state_mut().print_paths(files.iter().map(PathBuf::from).collect(), Some("psprn".into()));
     h.state_mut().print.as_mut().unwrap().dirty_at = None;
     h.state_mut().start_print();

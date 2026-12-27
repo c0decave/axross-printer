@@ -288,7 +288,11 @@ impl Files {
         let mut v: Vec<FileEntry> = self
             .list
             .iter()
-            .filter(|e| (self.show_hidden || !e.hidden) && (e.is_dir || !self.printable_only || e.kind.printable()) && (m.is_empty() || m.is_match(&e.name)))
+            .filter(|e| {
+                (self.show_hidden || !e.hidden)
+                    && (e.is_dir || !self.printable_only || e.kind.printable())
+                    && (m.is_empty() || m.is_match(&e.name))
+            })
             .cloned()
             .collect();
         fsops::sort_entries(&mut v, self.sort, self.sort_desc);
@@ -336,7 +340,8 @@ impl Files {
             cancelled: false,
         });
         self.selected.clear();
-        let limits = SearchLimits { show_hidden: self.show_hidden, printable_only: self.printable_only, ..Default::default() };
+        let limits =
+            SearchLimits { show_hidden: self.show_hidden, printable_only: self.printable_only, ..Default::default() };
         self.send(BReq::Search {
             seq: self.seq,
             root: self.cwd.clone(),
@@ -454,7 +459,7 @@ impl Files {
         }
     }
 
-    fn want_preview(&mut self) {
+    pub(crate) fn want_preview(&mut self) {
         let single = (self.selected.len() == 1).then(|| self.selected.iter().next().cloned()).flatten();
         let file = single.filter(|p| self.rows().iter().any(|e| &e.path == p && !e.is_dir));
         self.preview.want = file.map(|p| (p, Instant::now()));
@@ -600,11 +605,18 @@ fn report_lines(kind: OpKind, r: &fsops::OpReport) -> (bool, Vec<String>) {
     let head = if r.cancelled {
         format!("Cancelled after {} item(s)", r.done)
     } else {
-        format!("{verb} {} item(s){}", r.done, if r.skipped > 0 { format!(", {} skipped", r.skipped) } else { String::new() })
+        format!(
+            "{verb} {} item(s){}",
+            r.done,
+            if r.skipped > 0 { format!(", {} skipped", r.skipped) } else { String::new() }
+        )
     };
     lines.push(head);
     for (p, e) in r.errors.iter().take(6) {
-        lines.push(format!("{}: {e}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())));
+        lines.push(format!(
+            "{}: {e}",
+            p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
+        ));
     }
     if r.errors.len() > 6 {
         lines.push(format!("and {} more failed", r.errors.len() - 6));
@@ -729,7 +741,9 @@ impl App {
                     Err(e) => Err(e),
                 });
             }
-            BRes::Classified { id: _, printer, files, dirs, errors, recursive } => self.classified(printer, files, dirs, errors, recursive),
+            BRes::Classified { id: _, printer, files, dirs, errors, recursive } => {
+                self.classified(printer, files, dirs, errors, recursive)
+            }
             BRes::Places(p) => self.files.places = p,
             BRes::Settings(res) => {
                 let u = match res {
@@ -774,7 +788,11 @@ impl App {
             SearchEnd::DirLimit => " (folder limit reached)",
             _ => "",
         };
-        let skipped = if s.stats.unreadable > 0 { format!(", {} folder(s) unreadable", s.stats.unreadable) } else { String::new() };
+        let skipped = if s.stats.unreadable > 0 {
+            format!(", {} folder(s) unreadable", s.stats.unreadable)
+        } else {
+            String::new()
+        };
         Some(format!(
             "{} found in {} folder(s){}{}{}",
             s.hits.len(),

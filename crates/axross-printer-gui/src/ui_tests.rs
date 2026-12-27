@@ -620,7 +620,10 @@ fn strict_mode_from_the_settings_refuses_control_and_keeps_the_dialog_for_dynami
     let f = ps_printer(&rig);
     rig.store().update_settings(|s| s.strict_scan = true).unwrap();
     let evil = rig.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
-    let dynamic = rig.file("walk.ps", b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n");
+    let dynamic = rig.file(
+        "walk.ps",
+        b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n",
+    );
     let ctx = egui::Context::default();
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 10, |a| a.settings.strict_scan));
@@ -678,7 +681,8 @@ fn the_setting_and_the_printers_own_choice_decide_when_the_box_is_not_ticked() {
     let rig = Rig::new("asis-setting");
     let f = Fake9100::start();
     rig.save_raw("psprn", &f.uri(), Language::PostScript);
-    let ps = rig.file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let ps = rig
+        .file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
     let ctx = egui::Context::default();
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 10, |a| a.row("psprn").is_some_and(|r| r.status().is_some() || r.error.is_some())));
@@ -704,7 +708,11 @@ fn the_setting_and_the_printers_own_choice_decide_when_the_box_is_not_ticked() {
     h.step();
     h.step();
     let combos: Vec<_> = h.get_all_by_role(egui::accesskit::Role::ComboBox).collect();
-    let mine = combos.iter().find(|c| c.accesskit_node().value().is_some_and(|v| v.contains("files:"))).or(combos.first()).unwrap();
+    let mine = combos
+        .iter()
+        .find(|c| c.accesskit_node().value().is_some_and(|v| v.contains("files:")))
+        .or(combos.first())
+        .unwrap();
     mine.click();
     h.step();
     h.step();

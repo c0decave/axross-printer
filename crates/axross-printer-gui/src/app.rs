@@ -850,7 +850,8 @@ Print a PDF or an image instead (the app converts those itself). If you wrote th
                     opts: p.opts.clone(),
                     allow_dynamic_ps: true,
                 };
-                self.dynamic = Some(DynamicDialog { req, reasons: r.reasons, more: r.more, item: None, batch_remaining: 0 });
+                self.dynamic =
+                    Some(DynamicDialog { req, reasons: r.reasons, more: r.more, item: None, batch_remaining: 0 });
             }
         }
     }

@@ -499,7 +499,10 @@ mod tests {
         // a hand-edited file is cut to the limits and a bad sort name falls back
         std::fs::write(
             d.join("ui.toml"),
-            format!("sort = \"nonsense\"\nbookmarks = [{}]\n", (0..200).map(|i| format!("\"/p{i}\"")).collect::<Vec<_>>().join(",")),
+            format!(
+                "sort = \"nonsense\"\nbookmarks = [{}]\n",
+                (0..200).map(|i| format!("\"/p{i}\"")).collect::<Vec<_>>().join(",")
+            ),
         )
         .unwrap();
         let u = s.load_ui().unwrap();
