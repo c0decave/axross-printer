@@ -616,3 +616,44 @@ fn a_word_that_only_contains_sn_is_no_serial_number() {
     assert_eq!(upgrade::pjl_serial(&l("\"LaserJet\" SN:abc12345")), "ABC12345");
     assert_eq!(upgrade::pjl_serial(&l("XSN:ZZZZ1111 SN=GOOD5555")), "GOOD5555");
 }
+
+#[test]
+fn an_identity_copied_from_the_plain_listener_does_not_stand_in_for_the_tls_endpoint() {
+    let e = env("copied-identity");
+    let raw = Fake9100::start();
+    // an IPPS endpoint that says nothing about who it is
+    let ipps = FakeIpp::start(true);
+    ipps.state.lock().unwrap().attrs.retain(|a| a.name != "printer-uuid" && a.name != "printer-device-id");
+    pin(&e, &ipps, CERT1);
+    e.save("laser", &raw.uri(), |p| p.language = Some(axross_printer_core::Language::Pclxl));
+    let ep = |needs_trust: bool| axross_printer_core::store::AltEndpoint {
+        uri: ipps.uri(),
+        verdict: "same".into(),
+        proof: "uuid".into(),
+        needs_trust,
+        features: Vec::new(),
+        note: String::new(),
+    };
+    let entry = |needs_trust: bool| axross_printer_core::store::AltEntry {
+        name: "laser".into(),
+        uri: raw.uri(),
+        checked: axross_printer_core::store::now_secs(),
+        uuid: UUID.into(),
+        serial: SERIAL.into(),
+        endpoints: vec![ep(needs_trust)],
+        ..Default::default()
+    };
+    // the "same" was copied from the plain listener (needs_trust at probe time): not enough
+    e.store.update_alt("laser", |x| *x = entry(true)).unwrap();
+    let err = upgrade::switch(&e.ctx, "laser", &ipps.uri()).unwrap_err();
+    assert!(err.to_string().contains("could not be shown to be the same printer"), "{err}");
+    assert_eq!(e.store.find("laser").unwrap().unwrap().uri, raw.uri());
+    // a "same" that was read over a pinned certificate still stands
+    e.store.update_alt("laser", |x| *x = entry(false)).unwrap();
+    upgrade::switch(&e.ctx, "laser", &ipps.uri()).unwrap();
+    // and an endpoint that does say who it is, over TLS, passes after the trust flow
+    ipps.set_identity(UUID, SERIAL);
+    e.store.upsert(SavedPrinter { name: "laser".into(), uri: raw.uri(), snmp: false, ..Default::default() }).unwrap();
+    e.store.update_alt("laser", |x| *x = entry(true)).unwrap();
+    upgrade::switch(&e.ctx, "laser", &ipps.uri()).unwrap();
+}

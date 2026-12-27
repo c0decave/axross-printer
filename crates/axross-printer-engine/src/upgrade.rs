@@ -978,7 +978,12 @@ pub fn switch_with(ctx: &Ctx, name: &str, target: &str, so: SwitchOpts) -> Resul
         match seen.compare(&base) {
             Verdict::Different => return Err(not_same()),
             Verdict::Same(_) => {}
-            Verdict::Unknown if ep.verdict == "same" && !other_host => {}
+            // The cached "same" of an IPPS endpoint whose certificate was not pinned at probe time
+            // (`needs_trust`) is the identity of the plain IPP listener on the same port number,
+            // not of the TLS endpoint: it stands in for nothing. The identity is read over TLS
+            // here (the certificate checked against the pin), and has to agree by itself.
+            Verdict::Unknown
+                if ep.verdict == "same" && !other_host && !(turi.scheme == Scheme::Ipps && ep.needs_trust) => {}
             Verdict::Unknown => {
                 return Err(Error::Local(
                     "this endpoint could not be shown to be the same printer: nothing was changed".into(),

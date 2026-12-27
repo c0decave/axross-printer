@@ -67,7 +67,7 @@ a statement that the file is not just a page description.
     operator), and `put` / `putinterval` into a procedure that was defined earlier
     (patched code);
   * writes into `systemdict` or `statusdict` outside a short list of driver settings;
-  * `quit` at the top level, `eexec` outside a font resource, `runlibfile` outside a DSC
+  * `quit` at the top level, `eexec` outside a font resource, `runlibfile` outside a DSC (inside one only with a plain literal file name that is not a `Sys/` startup file or a device path, or the `... cvs runlibfile` form real drivers use)
     document, reads of the job stream (`currentfile`) other than the ASCII85/ASCIIHex
     filter that carries image data;
   * binary tokens (bytes 0x80 to 0x9f outside strings and comments), control bytes inside the
@@ -88,7 +88,9 @@ a statement that the file is not just a page description.
 * An embedded **Type 1 font** (`currentfile eexec` in a font resource) is decrypted with
   the public cipher of the font format. In the plain text the named operations and
   device names are refused, and `cvx`, `cvn`, `token`, `dictstack`, `runlibfile` are dynamic
-  code. Everything else a font program can do is not checked.
+  code. The decrypted part runs to the end of the data (a printer decrypts everything after `eexec` until the font's own `closefile`; a run of zeros does not end it, and a `closefile` early in the text does not hide what follows). Everything else a font program can do is not checked.
+* **`--as-is` is scanned too**, whatever the file type, when it goes to a raw transport (9100, LPD, USB): a text or PNG file with a UEL and PJL after the first kilobyte is a job of its own for a printer that detects the language itself. Over IPP, where the printer is told the format, a picture or text file is not scanned.
+* **`--allow-printer-control` in strict mode** turns the printer-control refusal into a warning; the dynamic-code check stays.
 
 ### What is not covered (known limits)
 
