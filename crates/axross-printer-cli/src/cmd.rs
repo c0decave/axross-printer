@@ -545,8 +545,14 @@ fn print(rest: &[String]) -> Result<i32> {
             ("raw-file", ' ', false),
             ("pjl-wrap", ' ', false),
             ("render", ' ', false),
+            ("continue-on-error", ' ', false),
+            ("stop-on-error", ' ', false),
         ],
     )?;
+    if p.flag("continue-on-error") && p.flag("stop-on-error") {
+        return Err(Error::Usage("--continue-on-error and --stop-on-error contradict each other".into()));
+    }
+    let stop_on_error = p.flag("stop-on-error");
     if p.pos.is_empty() {
         return Err(Error::Usage("print FILE... -P PRINTER".into()));
     }
@@ -595,7 +601,13 @@ fn print(rest: &[String]) -> Result<i32> {
         return Err(Error::Usage("--offline needs --save FILE or --dry-run".into()));
     }
     let mut code = 0;
+    let (mut ok, mut failed) = (0usize, 0usize);
+    let mut tried = 0usize;
     for file in &p.pos {
+        if stop_on_error && failed > 0 {
+            break;
+        }
+        tried += 1;
         let mut warnings: Vec<String> = Vec::new();
         let mut quiet_events = |e: Event| {
             if let Event::ScanWarning(w) = &e {
@@ -646,6 +658,7 @@ fn print(rest: &[String]) -> Result<i32> {
         eprintln!();
         match r {
             Ok((plan, bytes, pages, job_id, state, validated)) => {
+                ok += 1;
                 if json {
                     json_out(
                         json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "as_is": plan.mode == axross_printer_engine::Mode::AsIs, "warnings": plan.warnings, "scan_warnings": warnings, "dry_run": dry}),
@@ -680,10 +693,30 @@ fn print(rest: &[String]) -> Result<i32> {
                 }
             }
             Err(e) => {
-                out::error(&e);
+                failed += 1;
+                if json && p.pos.len() > 1 {
+                    json_out(json!({"file": file, "error": e.to_string(), "exit_code": e.exit_code()}));
+                } else {
+                    out::error(&e);
+                }
                 code = code.max(e.exit_code());
             }
         }
+    }
+    // Several files: a per-file result above, one summary, and an exit code that
+    // says only whether everything went (0), or something did not (1). One
+    // file keeps the specific code of what went wrong.
+    if p.pos.len() > 1 {
+        if !json {
+            let not_tried = p.pos.len() - tried;
+            eprintln!(
+                "{ok} of {} file(s) {}, {failed} failed{}",
+                p.pos.len(),
+                if dry { "checked" } else { "printed" },
+                if not_tried > 0 { format!(", {not_tried} not tried (--stop-on-error)") } else { String::new() }
+            );
+        }
+        code = if failed > 0 { 1 } else { 0 };
     }
     Ok(code)
 }

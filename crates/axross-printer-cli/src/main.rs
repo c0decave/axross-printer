@@ -43,6 +43,8 @@ PRINT OPTIONS
   --pjl-wrap        with --as-is to raw 9100, LPD or USB: add only the PJL envelope (UEL, JOB, EOJ) and carry
                     copies, duplex and paper in it. Without it the bytes only, even if the printer's profile says pjl
   --render          never send as it is in this run (overrides the setting and the printer's own choice)
+  --continue-on-error   with several files (the default): a file that fails does not stop the others
+  --stop-on-error       with several files: stop after the first one that fails (the rest are not tried)
   --dry-run         show the plan and convert, send nothing
   --save FILE       write the converted data to FILE instead of sending it
   --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg
@@ -65,6 +67,7 @@ CONNECTION OPTIONS
   --debug                      log to the terminal too
 
 EXIT CODES  0 ok   1 local error   2 usage   3 printer unreachable   4 printer refused   5 certificate trust   6 conversion failed
+            (print with several files: 0 all went, 1 at least one failed, with a result line per file and a summary)
 ";
 
 fn main() {

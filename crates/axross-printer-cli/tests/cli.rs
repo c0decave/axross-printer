@@ -378,3 +378,49 @@ fn as_is_sends_the_bytes_and_the_settings_and_flags_decide() {
     let o = t.run(&["print", &ps, "-P", "psq", "--dry-run"]);
     assert!(!out(&o).contains("as it is"), "{}", out(&o));
 }
+
+#[test]
+fn several_files_print_in_order_with_per_file_results_and_one_exit_code() {
+    let t = T::new("multi");
+    let f = FakeIpp::start(false);
+    let o = t.run(&["add", "office", &f.uri(), "--allow-plain-ipp"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let a = t.file("a.pdf", &sample_pdf(1));
+    let b = t.file("b.pdf", &sample_pdf(2));
+    let c = t.file("c.pdf", &sample_pdf(3));
+    // all fine: 0, in the order given, one line per file
+    let o = t.run(&["print", &a, &b, &c, "-P", "office"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let text = out(&o);
+    let (ia, ib, ic) = (text.find("a.pdf:").unwrap(), text.find("b.pdf:").unwrap(), text.find("c.pdf:").unwrap());
+    assert!(ia < ib && ib < ic, "{text}");
+    assert!(err(&o).contains("3 of 3 file(s) printed, 0 failed"), "{}", err(&o));
+    let names: Vec<String> = f.jobs().iter().map(|j| j.name.clone()).collect();
+    assert_eq!(names, ["a.pdf", "b.pdf", "c.pdf"]);
+    // one missing in the middle: by default the others go, exit 1
+    let missing = t.dir.join("missing.pdf").to_string_lossy().into_owned();
+    let o = t.run(&["print", &a, &missing, &c, "-P", "office"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(err(&o).contains("missing.pdf") && err(&o).contains("2 of 3 file(s) printed, 1 failed"), "{}", err(&o));
+    assert_eq!(f.jobs().len(), 5, "a and c were sent in spite of the failure");
+    let o = t.run(&["print", &a, &missing, &c, "-P", "office", "--continue-on-error"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(f.jobs().len(), 7);
+    // --stop-on-error: the file after the failure is not tried
+    let o = t.run(&["print", &a, &missing, &c, "-P", "office", "--stop-on-error"]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("1 of 3 file(s) printed, 1 failed, 1 not tried"), "{}", err(&o));
+    assert_eq!(f.jobs().len(), 8, "only a");
+    // usage
+    assert_eq!(code(&t.run(&["print", &a, &b, "-P", "office", "--stop-on-error", "--continue-on-error"])), 2);
+    // JSON: an object per file, failures included
+    let o = t.run(&["print", &a, &missing, "-P", "office", "--json"]);
+    assert_eq!(code(&o), 1);
+    let all: String = out(&o);
+    assert!(all.contains("\"error\"") && all.contains("missing.pdf"), "{all}");
+    // one file keeps the specific exit code of what went wrong
+    let o = t.run(&["print", &missing, "-P", "office"]);
+    assert_eq!(code(&o), 1);
+    let o = t.run(&["print", &a, "-P", "ipp://192.0.2.1/ipp/print", "--allow-plain-ipp", "--timeout", "2"]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+}
