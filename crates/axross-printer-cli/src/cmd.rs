@@ -26,6 +26,8 @@ const CONN: &[(&str, char, bool)] = &[
     ("printer", 'P', true),
     ("allow-printer-control", ' ', false),
     ("allow-dynamic-ps", ' ', false),
+    ("no-scan-warnings", ' ', false),
+    ("strict-scan", ' ', false),
 ];
 
 macro_rules! spec {
@@ -68,6 +70,17 @@ fn make_ctx(p: &Parsed, store: &Store) -> Result<Ctx> {
         ));
     }
     ctx.insecure_tls = p.flag("insecure-tls");
+    // the scan policy comes from the settings file (default: warn only); the
+    // flags win for this run. The two --allow flags mean something only in
+    // strict mode and are accepted, with no effect, otherwise.
+    if p.flag("strict-scan") && p.flag("no-scan-warnings") {
+        return Err(Error::Usage("--strict-scan and --no-scan-warnings contradict each other".into()));
+    }
+    if p.flag("strict-scan") {
+        ctx.scan = axross_printer_engine::ScanPolicy::Strict;
+    } else if p.flag("no-scan-warnings") {
+        ctx.scan = axross_printer_engine::ScanPolicy::Off;
+    }
     ctx.allow_printer_control = p.flag("allow-printer-control");
     ctx.allow_dynamic_ps = p.flag("allow-dynamic-ps");
     if let Some(c) = p.get("community") {
@@ -561,7 +574,18 @@ fn print(rest: &[String]) -> Result<i32> {
     }
     let mut code = 0;
     for file in &p.pos {
+        let mut warnings: Vec<String> = Vec::new();
         let mut quiet_events = |e: Event| {
+            if let Event::ScanWarning(w) = &e {
+                let line = w.line();
+                if !warnings.contains(&line) {
+                    if !json {
+                        eprintln!("warning: {file}: {line}");
+                    }
+                    warnings.push(line);
+                }
+                return;
+            }
             if !json {
                 match e {
                     Event::Info(m) => eprintln!("{m}"),
@@ -602,12 +626,19 @@ fn print(rest: &[String]) -> Result<i32> {
             Ok((plan, bytes, pages, job_id, state, validated)) => {
                 if json {
                     json_out(
-                        json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "dry_run": dry}),
+                        json!({"file": file, "language": plan.language.name(), "mode": format!("{:?}", plan.mode), "dpi": plan.dpi, "bytes": bytes, "pages": pages, "job_id": job_id, "state": state.map(|s| s.name()), "validate": validated, "notes": plan.notes, "scan_warnings": warnings, "dry_run": dry}),
                     );
                 } else {
                     println!("{file}: {}", plan.describe());
                     for n in &plan.notes {
                         println!("  note: {n}");
+                    }
+                    if !warnings.is_empty() {
+                        println!(
+                            "  {} scan warning(s), see above: {}",
+                            warnings.len(),
+                            if dry { "nothing was sent" } else { "the file was sent" }
+                        );
                     }
                     if dry {
                         println!(

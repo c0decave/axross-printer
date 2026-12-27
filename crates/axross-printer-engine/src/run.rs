@@ -7,6 +7,7 @@
 use crate::ctx::{Ctx, PrinterSpec};
 use crate::history;
 use crate::plan::{Mode, Plan, plan_job};
+use crate::ScanPolicy;
 use crate::scan;
 use axross_printer_core::caps::{Capabilities, JobState};
 use axross_printer_core::{Deadline, Error, JobOptions, Language, Result, Scheme};
@@ -22,10 +23,36 @@ use std::time::Duration;
 #[derive(Clone, Debug)]
 pub enum Event {
     Info(String),
+    /// The scanner found something in a file that is sent as it is (a
+    /// warning; the file is sent).
+    ScanWarning(ScanWarning),
     Rendering { done: u32, total: u32 },
     Sending { sent: u64, total: u64 },
     Sent { job_id: Option<u32> },
     State(JobState),
+}
+
+/// What the scanner found in a ready-made file, as a warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanWarning {
+    /// Named printer-control operations (otherwise: code that cannot be checked).
+    pub control: bool,
+    /// The first findings, each with its byte offset.
+    pub reasons: Vec<String>,
+    pub more: usize,
+}
+
+impl ScanWarning {
+    /// One line for a terminal or a log.
+    pub fn line(&self) -> String {
+        let what = if self.control {
+            "this file contains commands that control the printer itself"
+        } else {
+            "the printer will run PostScript from this file that cannot be checked in advance"
+        };
+        let more = if self.more > 0 { format!("; and {} more", self.more) } else { String::new() };
+        format!("{what} ({}{more})", self.reasons.join("; "))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -223,8 +250,8 @@ pub fn prepare_bytes(
 ) -> Result<Prepared> {
     let kind = sniff(&bytes);
     // ready-made printer data is looked through first
-    if kind.is_printer_language() && !ctx.allow_printer_control {
-        refuse_if_suspicious(&bytes, ctx, ev)?;
+    if scan_wanted(ctx) && kind.is_printer_language() {
+        check_passthrough(&bytes, ctx, ev)?;
     }
     let probe_plan = plan_job(spec, caps, kind, opts)?;
     let b = budget(ctx);
@@ -234,8 +261,8 @@ pub fn prepare_bytes(
     }
     // anything else that goes out as it is (a PDF to a PDF printer) is looked
     // through too: UEL and PJL inside a PDF are parsed by some printers
-    if probe_plan.mode == Mode::Passthrough && !ctx.allow_printer_control {
-        refuse_if_suspicious(&bytes, ctx, ev)?;
+    if scan_wanted(ctx) && probe_plan.mode == Mode::Passthrough {
+        check_passthrough(&bytes, ctx, ev)?;
     }
     ev(Event::Info("reading the document".into()));
     // the document keeps the one copy of the input; the payload shares it
@@ -261,11 +288,22 @@ pub fn prepare_bytes(
     Ok(Prepared { plan, payload, pages, name: name.to_string() })
 }
 
-/// The passthrough guard (docs/SCANNER.md). Named printer-control operations
-/// are refused unless `allow_printer_control`. PostScript that can run code the
-/// scanner cannot see is refused unless the user agreed for this job
+/// Does the scanner run at all? Not when it is off; in strict mode not for a
+/// job the user lets carry printer control (`--allow-printer-control`).
+fn scan_wanted(ctx: &Ctx) -> bool {
+    match ctx.scan {
+        ScanPolicy::Off => false,
+        ScanPolicy::Warn => true,
+        ScanPolicy::Strict => !ctx.allow_printer_control,
+    }
+}
+
+/// The passthrough scanner (docs/SCANNER.md). By default its findings are a
+/// warning (an event) and the file is sent. In strict mode named
+/// printer-control operations are refused, and PostScript that can run code
+/// the scanner cannot see is refused unless the user agreed for this job
 /// (`allow_dynamic_ps`), and then a warning goes out as an event.
-fn refuse_if_suspicious(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<()> {
+fn check_passthrough(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Result<()> {
     use axross_printer_core::error::{Refusal, RefusalKind};
     let f = scan::scan(bytes);
     let describe = |v: &[&scan::Finding]| -> (Vec<String>, usize) {
@@ -273,20 +311,20 @@ fn refuse_if_suspicious(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> R
     };
     let hard: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Hard).collect();
     let dynamic: Vec<&scan::Finding> = f.iter().filter(|x| x.class == scan::Class::Dynamic).collect();
+    let strict = ctx.scan == ScanPolicy::Strict;
     if !hard.is_empty() {
         let (reasons, more) = describe(&hard);
-        return Err(Error::Refused(Refusal { kind: RefusalKind::Control, reasons, more }));
+        if strict {
+            return Err(Error::Refused(Refusal { kind: RefusalKind::Control, reasons, more }));
+        }
+        ev(Event::ScanWarning(ScanWarning { control: true, reasons, more }));
     }
     if !dynamic.is_empty() {
         let (reasons, more) = describe(&dynamic);
-        if !ctx.allow_dynamic_ps {
+        if strict && !ctx.allow_dynamic_ps {
             return Err(Error::Refused(Refusal { kind: RefusalKind::DynamicCode, reasons, more }));
         }
-        ev(Event::Info(format!(
-            "warning: the printer will run PostScript from this file that was not checked ({}{})",
-            reasons.join("; "),
-            if more > 0 { format!("; and {more} more") } else { String::new() }
-        )));
+        ev(Event::ScanWarning(ScanWarning { control: false, reasons, more }));
     }
     Ok(())
 }

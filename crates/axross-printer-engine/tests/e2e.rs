@@ -52,6 +52,15 @@ impl Drop for Env {
 
 fn no_events(_: Event) {}
 
+impl Env {
+    /// The old default, now opt-in: refuse printer control, ask before dynamic code.
+    fn strict(&self) -> axross_printer_engine::Ctx {
+        let mut c = self.ctx.clone();
+        c.scan = axross_printer_engine::ScanPolicy::Strict;
+        c
+    }
+}
+
 #[test]
 fn pdf_to_an_ipp_printer_goes_through_unchanged_with_options() {
     let e = env("ipp-pdf");
@@ -222,23 +231,24 @@ fn lpd_and_the_never_guess_rule() {
 }
 
 #[test]
-fn printer_control_in_a_passthrough_file_is_refused() {
+fn strict_mode_refuses_printer_control_in_a_passthrough_file() {
     let e = env("scan");
     let f = Fake9100::start();
     e.save("psprn", &f.uri(), |p| {
         p.language = Some(Language::PostScript);
         p.snmp = false;
     });
+    let strict = e.strict();
     let spec = resolve(&e.store, "psprn").unwrap();
     let evil = e.file("evil.ps", b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n");
-    let err = print_file(&spec, &evil, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    let err = print_file(&spec, &evil, &JobOptions::default(), &strict, false, &mut no_events).unwrap_err();
     assert!(
         matches!(err, Error::Refused(ref r) if r.kind == RefusalKind::Control && r.reasons.iter().any(|x| x.contains("setsystemparams"))),
         "{err:?}"
     );
     assert_eq!(err.exit_code(), 6);
     // agreeing to dynamic code does not lift a named device operation
-    let mut dynctx = e.ctx.clone();
+    let mut dynctx = strict.clone();
     dynctx.allow_dynamic_ps = true;
     assert!(matches!(
         print_file(&spec, &evil, &JobOptions::default(), &dynctx, false, &mut no_events),
@@ -246,16 +256,16 @@ fn printer_control_in_a_passthrough_file_is_refused() {
     ));
     assert!(f.jobs().is_empty());
     let pjl = e.file("evil.prn", b"\x1b%-12345X@PJL FSDELETE NAME=\"0:/x\"\r\n%!PS\n");
-    assert!(print_file(&spec, &pjl, &JobOptions::default(), &e.ctx, false, &mut no_events).is_err());
+    assert!(print_file(&spec, &pjl, &JobOptions::default(), &strict, false, &mut no_events).is_err());
     // the explicit override
-    let mut ctx = e.ctx.clone();
+    let mut ctx = strict.clone();
     ctx.allow_printer_control = true;
     print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut no_events).unwrap();
     assert_eq!(f.wait_jobs(1).len(), 1);
     // a clean PostScript file passes
     let ok =
         e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
-    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+    print_file(&spec, &ok, &JobOptions::default(), &strict, false, &mut no_events).unwrap();
 }
 
 #[test]
@@ -507,50 +517,52 @@ fn a_job_has_one_budget_for_pages_time_and_output() {
 }
 
 #[test]
-fn a_pdf_with_printer_control_is_refused_in_passthrough_too() {
+fn strict_mode_refuses_a_pdf_with_printer_control_in_passthrough_too() {
     let e = env("pdf-uel");
     let f = FakeIpp::start(false);
     e.save("laser", &f.uri(), |_| {});
+    let strict = e.strict();
     let spec = resolve(&e.store, "laser").unwrap();
     // a PDF that carries a PJL file-system command after its end
     let mut evil = sample_pdf(1);
     evil.extend_from_slice(b"\n\x1b%-12345X@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n");
     let path = e.file("evil.pdf", &evil);
-    let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    let err = print_file(&spec, &path, &JobOptions::default(), &strict, false, &mut no_events).unwrap_err();
     assert!(matches!(&err, Error::Refused(r) if r.kind == RefusalKind::Control), "{err:?}");
     assert!(f.jobs().is_empty());
     // the explicit override sends it
-    let mut ctx = e.ctx.clone();
+    let mut ctx = strict.clone();
     ctx.allow_printer_control = true;
     print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut no_events).unwrap();
     assert_eq!(f.jobs().len(), 1);
     // a normal PDF is not slowed down or refused
     let ok = e.file("ok.pdf", &sample_pdf(2));
-    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap();
+    print_file(&spec, &ok, &JobOptions::default(), &strict, false, &mut no_events).unwrap();
 }
 
 #[test]
-fn dynamic_postscript_is_a_warning_with_a_per_job_override() {
+fn strict_mode_asks_for_dynamic_postscript_per_job() {
     let e = env("dynamic");
     let f = Fake9100::start();
     e.save("ps", &f.uri(), |p| {
         p.language = Some(Language::PostScript);
         p.snmp = false;
     });
+    let strict = e.strict();
     let spec = resolve(&e.store, "ps").unwrap();
     let dynamic = e.file(
         "walk.ps",
         b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n",
     );
-    let err = print_file(&spec, &dynamic, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+    let err = print_file(&spec, &dynamic, &JobOptions::default(), &strict, false, &mut no_events).unwrap_err();
     assert!(matches!(&err, Error::Refused(r) if r.kind == RefusalKind::DynamicCode), "{err:?}");
     assert!(err.to_string().contains("arbitrary"), "{err}");
     assert!(f.jobs().is_empty());
-    let mut ctx = e.ctx.clone();
+    let mut ctx = strict.clone();
     ctx.allow_dynamic_ps = true;
     let mut warned = false;
     print_file(&spec, &dynamic, &JobOptions::default(), &ctx, false, &mut |ev| {
-        if matches!(ev, axross_printer_engine::run::Event::Info(ref m) if m.starts_with("warning:")) {
+        if matches!(ev, axross_printer_engine::run::Event::ScanWarning(ref w) if !w.control) {
             warned = true;
         }
     })
@@ -560,13 +572,14 @@ fn dynamic_postscript_is_a_warning_with_a_per_job_override() {
 }
 
 #[test]
-fn the_review_bypasses_are_refused_end_to_end() {
+fn strict_mode_refuses_the_review_bypasses_end_to_end() {
     let e = env("bypass");
     let f = Fake9100::start();
     e.save("ps", &f.uri(), |p| {
         p.language = Some(Language::PostScript);
         p.snmp = false;
     });
+    let strict = e.strict();
     let spec = resolve(&e.store, "ps").unwrap();
     let mut pcl_then_ps = b"\x1bE".to_vec();
     pcl_then_ps.extend(std::iter::repeat_n(b'.', 6000));
@@ -579,7 +592,7 @@ fn the_review_bypasses_are_refused_end_to_end() {
         ("pass.ps", b"%!PS\n(x) setpassword\n".to_vec()),
     ] {
         let path = e.file(name, &data);
-        let err = print_file(&spec, &path, &JobOptions::default(), &e.ctx, false, &mut no_events).unwrap_err();
+        let err = print_file(&spec, &path, &JobOptions::default(), &strict, false, &mut no_events).unwrap_err();
         assert!(matches!(&err, Error::Refused(_)), "{name}: {err:?}");
     }
     assert!(f.jobs().is_empty());
@@ -605,4 +618,97 @@ fn options_the_printer_ignored_are_a_warning_in_the_job_events() {
     .unwrap();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("copies=3"), "{warnings:?}");
+}
+
+const EVIL_PS: &[u8] = b"%!PS-Adobe-3.0\n<< /Password 0 >> setsystemparams\n";
+const DYNAMIC_PS: &[u8] = b"%!PS\nsystemdict { pop dup type /operatortype eq { pop } { pop } ifelse } forall\nshowpage\n";
+
+fn ps_printer(e: &Env) -> (Fake9100, axross_printer_engine::PrinterSpec) {
+    let f = Fake9100::start();
+    e.save("ps", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "ps").unwrap();
+    (f, spec)
+}
+
+#[test]
+fn by_default_the_scanner_only_warns_and_the_file_is_sent() {
+    let e = env("warn-default");
+    assert_eq!(e.ctx.scan, axross_printer_engine::ScanPolicy::Warn, "the default");
+    let (f, spec) = ps_printer(&e);
+    // named printer control: a warning, sent
+    let evil = e.file("evil.ps", EVIL_PS);
+    let mut warnings = Vec::new();
+    print_file(&spec, &evil, &JobOptions::default(), &e.ctx, false, &mut |ev| {
+        if let Event::ScanWarning(w) = ev {
+            warnings.push(w);
+        }
+    })
+    .unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].control && warnings[0].reasons.iter().any(|r| r.contains("setsystemparams")), "{warnings:?}");
+    assert!(warnings[0].line().contains("control the printer itself"));
+    // dynamic code: a warning of the other class, sent, no agreement needed
+    let dynamic = e.file("walk.ps", DYNAMIC_PS);
+    let mut warnings = Vec::new();
+    print_file(&spec, &dynamic, &JobOptions::default(), &e.ctx, false, &mut |ev| {
+        if let Event::ScanWarning(w) = ev {
+            warnings.push(w);
+        }
+    })
+    .unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(!warnings[0].control && warnings[0].line().contains("cannot be checked"));
+    assert_eq!(f.wait_jobs(2).len(), 2);
+    // a PDF with a PJL command behind its end: the same, in the passthrough path
+    let fi = FakeIpp::start(false);
+    e.save("laser", &fi.uri(), |_| {});
+    let laser = resolve(&e.store, "laser").unwrap();
+    let mut evil_pdf = sample_pdf(1);
+    evil_pdf.extend_from_slice(b"\n\x1b%-12345X@PJL FSDOWNLOAD FORMAT:BINARY SIZE=1 NAME=\"0:/x\"\r\n");
+    let path = e.file("evil.pdf", &evil_pdf);
+    let mut n = 0;
+    print_file(&laser, &path, &JobOptions::default(), &e.ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    assert_eq!((n, fi.jobs().len()), (1, 1));
+    // the flags that only mean something in strict mode change nothing here
+    let mut ctx = e.ctx.clone();
+    ctx.allow_printer_control = true;
+    ctx.allow_dynamic_ps = true;
+    let mut n = 0;
+    print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    assert_eq!(n, 1, "still warned: the flags are no-ops outside strict mode");
+    // a clean file: no warning
+    let ok = e.file("ok.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let mut n = 0;
+    print_file(&spec, &ok, &JobOptions::default(), &e.ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn with_warnings_off_nothing_is_said_and_nothing_is_scanned() {
+    let e = env("warn-off");
+    let (f, spec) = ps_printer(&e);
+    let mut ctx = e.ctx.clone();
+    ctx.scan = axross_printer_engine::ScanPolicy::Off;
+    for (name, data) in [("evil.ps", EVIL_PS), ("walk.ps", DYNAMIC_PS)] {
+        let path = e.file(name, data);
+        let mut n = 0;
+        print_file(&spec, &path, &JobOptions::default(), &ctx, false, &mut |ev| n += matches!(ev, Event::ScanWarning(_)) as u32).unwrap();
+        assert_eq!(n, 0, "{name}");
+    }
+    assert_eq!(f.wait_jobs(2).len(), 2);
+}
+
+#[test]
+fn the_policy_comes_from_the_settings_file() {
+    use axross_printer_engine::ScanPolicy;
+    let e = env("policy-file");
+    let store = axross_printer_core::Store::at(e.store.dir());
+    assert_eq!(axross_printer_engine::Ctx::new(&store).scan, ScanPolicy::Warn);
+    store.update_settings(|s| s.scan_warnings = false).unwrap();
+    assert_eq!(axross_printer_engine::Ctx::new(&store).scan, ScanPolicy::Off);
+    store.update_settings(|s| s.strict_scan = true).unwrap();
+    assert_eq!(axross_printer_engine::Ctx::new(&store).scan, ScanPolicy::Strict, "strict wins");
 }

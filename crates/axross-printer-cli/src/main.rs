@@ -38,8 +38,11 @@ PRINT OPTIONS
   --save FILE       write the converted data to FILE instead of sending it
   --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg
   --wait            wait until an IPP job is finished
-  --allow-dynamic-ps        send this PostScript although it runs code that cannot be checked (named device operations stay refused)
-  --allow-printer-control   let ready-made PS/PCL files carry PJL/PostScript control (off by default)
+  --no-scan-warnings   do not scan ready-made files at all, no warnings (settings.toml: scan_warnings = false)
+  --strict-scan        refuse files with printer-control commands and PostScript that runs code that cannot be
+                       checked (settings.toml: strict_scan = true); then --allow-dynamic-ps lets one such file
+                       through and --allow-printer-control lifts the check for one job. In the default mode
+                       (warn only, file sent) these two options are accepted and do nothing.
 
 CONNECTION OPTIONS
   --timeout S                  per-request time budget (default 15)

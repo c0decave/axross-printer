@@ -6,6 +6,33 @@ use axross_printer_core::{CancelToken, Error, PrinterUri, Result, Scheme};
 use axross_printer_ipp::{IppClient, TrustMode};
 use std::time::Duration;
 
+/// What the passthrough scanner does with a ready-made file (docs/SCANNER.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ScanPolicy {
+    /// The scanner does not run: nothing is checked, nothing is said.
+    Off,
+    /// The default. The scanner runs and its findings are a warning (an
+    /// `Event::ScanWarning`); the file is sent.
+    #[default]
+    Warn,
+    /// Opt-in: named printer-control operations are refused and code that
+    /// cannot be checked needs the per-job agreement (`allow_dynamic_ps`).
+    Strict,
+}
+
+impl ScanPolicy {
+    /// The policy of the settings file.
+    pub fn of(s: &axross_printer_core::Settings) -> ScanPolicy {
+        if s.strict_scan {
+            ScanPolicy::Strict
+        } else if s.scan_warnings {
+            ScanPolicy::Warn
+        } else {
+            ScanPolicy::Off
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Ctx {
     pub store: std::sync::Arc<StoreHandle>,
@@ -21,11 +48,15 @@ pub struct Ctx {
     /// `--insecure-tls`: accept any certificate for this one command.
     pub insecure_tls: bool,
     pub auth: Option<(String, String)>,
-    /// `--allow-printer-control`: passthrough files may carry PJL/PS control.
+    /// What the scanner does with ready-made files (from the settings file;
+    /// the CLI's flags and the GUI's choices override it).
+    pub scan: ScanPolicy,
+    /// Strict mode only (`--allow-printer-control`): passthrough files may
+    /// carry PJL/PS control. No effect in the other modes.
     pub allow_printer_control: bool,
-    /// `--allow-dynamic-ps` (or the GUI's confirmation): this job may carry
-    /// PostScript that runs code the scanner cannot check. Named device
-    /// operations stay refused.
+    /// Strict mode only (`--allow-dynamic-ps`, or the GUI's confirmation):
+    /// this job may carry PostScript that runs code the scanner cannot check.
+    /// Named device operations stay refused. No effect in the other modes.
     pub allow_dynamic_ps: bool,
     pub snmp_community: String,
     /// Most bytes of encoded output one job may produce (rendered jobs).
@@ -54,6 +85,8 @@ impl Ctx {
             replace_pin: false,
             insecure_tls: false,
             auth: None,
+            // (a damaged settings file means the defaults, never a failure here)
+            scan: store.load_settings().map(|s| ScanPolicy::of(&s)).unwrap_or_default(),
             allow_printer_control: false,
             allow_dynamic_ps: false,
             snmp_community: "public".into(),

@@ -161,44 +161,71 @@ fn offline_conversion_to_a_file() {
 }
 
 #[test]
-fn refusing_printer_control_and_missing_files() {
+fn strict_scan_refuses_printer_control_and_asks_for_dynamic_code() {
     let t = T::new("refuse");
     let evil = t.file("evil.ps", b"%!PS-Adobe-3.0\n(x) deletefile\n");
-    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
+    let run = |args: &[&str]| {
+        let mut v = args.to_vec();
+        v.push("--strict-scan");
+        t.run(&v)
+    };
+    let o = run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
     assert_eq!(code(&o), 6);
     assert!(err(&o).contains("--allow-printer-control"));
     // dynamic PostScript: a warning with its own per-job switch
     let dynps = t.file("dyn.ps", b"%!PS\nsystemdict { pop pop } forall\nshowpage\n");
-    let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap()]);
+    let o = run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap()]);
     assert_eq!(code(&o), 6);
     assert!(err(&o).contains("--allow-dynamic-ps") && err(&o).contains("arbitrary"), "{}", err(&o));
-    let o = t.run(&[
-        "print",
-        &dynps,
-        "--offline",
-        "ps",
-        "--save",
-        t.dir.join("o2").to_str().unwrap(),
-        "--allow-dynamic-ps",
-    ]);
+    let o = run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--allow-dynamic-ps"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(err(&o).contains("warning"), "{}", err(&o));
     // a named device operation is not lifted by it
-    let o =
-        t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-dynamic-ps"]);
+    let o = run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-dynamic-ps"]);
     assert_eq!(code(&o), 6);
-    let o = t.run(&[
-        "print",
-        &evil,
-        "--offline",
-        "ps",
-        "--save",
-        t.dir.join("o").to_str().unwrap(),
-        "--allow-printer-control",
-    ]);
+    let o = run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap(), "--allow-printer-control"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
+    // strict mode from the settings file; --no-scan-warnings and --strict-scan together are a usage error
+    std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
+    std::fs::write(t.dir.join("cfg/settings.toml"), "strict_scan = true\n").unwrap();
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap()]);
+    assert_eq!(code(&o), 6, "{}", err(&o));
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
+    assert_eq!(code(&o), 0, "the flag wins over the file: {}", err(&o));
+    let o = t.run(&["print", &evil, "--offline", "ps", "--strict-scan", "--no-scan-warnings"]);
+    assert_eq!(code(&o), 2);
     let o = t.run(&["print", "/nonexistent.pdf", "--offline", "pwg", "--save", "/tmp/x"]);
     assert_eq!(code(&o), 1);
+}
+
+#[test]
+fn by_default_scan_findings_are_warnings_and_the_file_is_sent() {
+    let t = T::new("warn");
+    let evil = t.file("evil.ps", b"%!PS-Adobe-3.0\n(x) deletefile\n");
+    let dynps = t.file("dyn.ps", b"%!PS\nsystemdict { pop pop } forall\nshowpage\n");
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o").to_str().unwrap()]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("warning:") && err(&o).contains("control the printer itself"), "{}", err(&o));
+    assert!(out(&o).contains("1 scan warning(s)"), "{}", out(&o));
+    assert!(t.dir.join("o").exists());
+    let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o2").to_str().unwrap(), "--json"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let j: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
+    assert_eq!(j["scan_warnings"].as_array().unwrap().len(), 1, "{j}");
+    // the two strict-mode options are accepted and change nothing
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o3").to_str().unwrap(), "--allow-printer-control", "--allow-dynamic-ps"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("warning:"), "still warned: {}", err(&o));
+    // warnings off: nothing said
+    let o = t.run(&["print", &evil, "--offline", "ps", "--save", t.dir.join("o4").to_str().unwrap(), "--no-scan-warnings"]);
+    assert_eq!(code(&o), 0);
+    assert!(!err(&o).contains("warning") && !out(&o).contains("scan warning"), "{} {}", err(&o), out(&o));
+    // the settings file turns them off for every run
+    std::fs::create_dir_all(t.dir.join("cfg")).unwrap();
+    std::fs::write(t.dir.join("cfg/settings.toml"), "scan_warnings = false\n").unwrap();
+    let o = t.run(&["print", &dynps, "--offline", "ps", "--save", t.dir.join("o5").to_str().unwrap()]);
+    assert_eq!(code(&o), 0);
+    assert!(!err(&o).contains("warning"), "{}", err(&o));
 }
 
 #[test]

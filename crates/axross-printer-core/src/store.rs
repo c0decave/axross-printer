@@ -68,6 +68,27 @@ struct Pin {
     sha256: String,
 }
 
+/// General settings (`settings.toml`), read by the CLI and the GUI alike.
+/// The CLI's flags override them for one run.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Settings {
+    /// Warn about printer-control commands and PostScript that runs code the
+    /// scanner cannot check, in documents that are sent as they are. On by
+    /// default; off means the scanner does not even run.
+    #[serde(default = "yes")]
+    pub scan_warnings: bool,
+    /// Opt-in strict mode: refuse files with printer-control commands, and
+    /// ask before sending code that cannot be checked (the old default).
+    #[serde(default)]
+    pub strict_scan: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { scan_warnings: true, strict_scan: false }
+    }
+}
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -212,6 +233,22 @@ impl Store {
         })
     }
 
+    /// The general settings (defaults when there is no file yet).
+    pub fn load_settings(&self) -> Result<Settings> {
+        let t = self.read("settings.toml")?;
+        toml::from_str(&t).map_err(|e| Error::Local(format!("settings.toml: {e}")))
+    }
+
+    /// Read, change and write the general settings under the store's lock.
+    pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
+        self.locked(|| {
+            let mut s = self.load_settings().unwrap_or_default();
+            f(&mut s);
+            let t = toml::to_string(&s).map_err(|e| Error::Local(format!("settings.toml: {e}")))?;
+            self.write("settings.toml", &t)
+        })
+    }
+
     fn pins(&self) -> Result<PinFile> {
         let t = self.read("known_printers.toml")?;
         toml::from_str(&t).map_err(|e| Error::Local(format!("known_printers.toml: {e}")))
@@ -326,6 +363,30 @@ mod tests {
             assert_eq!(m & 0o777, 0o600);
         }
         assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".tmp")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn settings_default_to_warnings_on_and_strict_off() {
+        let d = tmp("settings");
+        let s = Store::at(&d);
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: false });
+        s.update_settings(|x| x.strict_scan = true).unwrap();
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true });
+        s.update_settings(|x| {
+            x.strict_scan = false;
+            x.scan_warnings = false;
+        })
+        .unwrap();
+        let t = std::fs::read_to_string(d.join("settings.toml")).unwrap();
+        assert!(t.contains("scan_warnings = false") && t.contains("strict_scan = false"), "{t}");
+        // a missing key keeps its default
+        std::fs::write(d.join("settings.toml"), "strict_scan = true\n").unwrap();
+        assert_eq!(s.load_settings().unwrap(), Settings { scan_warnings: true, strict_scan: true });
+        std::fs::write(d.join("settings.toml"), "= broken").unwrap();
+        assert!(s.load_settings().is_err());
+        s.update_settings(|x| x.strict_scan = true).unwrap();
+        assert!(s.load_settings().unwrap().strict_scan, "a damaged file is replaced, not a blocker");
         let _ = std::fs::remove_dir_all(&d);
     }
 
