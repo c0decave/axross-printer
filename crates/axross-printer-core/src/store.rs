@@ -112,6 +112,10 @@ pub struct Settings {
     /// (1 to [`Settings::MAX_PARALLEL`]; each one holds its file in memory).
     #[serde(default = "three")]
     pub parallel_jobs: u8,
+    /// The language of the texts: `de`, `en`, `pl`, `es`, or none for the system's
+    /// (`--lang` and `AXROSS_LANG` win over it).
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 fn three() -> u8 {
@@ -129,7 +133,14 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { scan_warnings: true, strict_scan: false, as_is: false, auto_upgrade_ipps: false, parallel_jobs: 3 }
+        Settings {
+            scan_warnings: true,
+            strict_scan: false,
+            as_is: false,
+            auto_upgrade_ipps: false,
+            parallel_jobs: 3,
+            language: None,
+        }
     }
 }
 
@@ -304,7 +315,7 @@ impl Store {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 Err(std::fs::TryLockError::WouldBlock) => {
-                    return Err(Error::Local("another axross-printer is writing the settings: try again".into()));
+                    return Err(Error::Local(t!("err.store.busy")));
                 }
                 Err(std::fs::TryLockError::Error(e)) => {
                     return Err(Error::Local(format!("{}: {e}", path.display())));
@@ -319,7 +330,7 @@ impl Store {
     fn read(&self, file: &str) -> Result<String> {
         let p = self.dir.join(file);
         match std::fs::metadata(&p) {
-            Ok(m) if m.len() > MAX_FILE => Err(Error::Local(format!("{} is too large", p.display()))),
+            Ok(m) if m.len() > MAX_FILE => Err(Error::Local(t!("err.store.too_large", path = p.display().to_string()))),
             Ok(_) => std::fs::read_to_string(&p).map_err(|e| Error::Local(format!("{}: {e}", p.display()))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
             Err(e) => Err(Error::Local(format!("{}: {e}", p.display()))),
@@ -498,20 +509,17 @@ impl Store {
                     .ok()
                     .filter(|t| !t.trim().is_empty())
                     .and_then(|t| toml::from_str::<Settings>(&t).ok());
-                let mut how = if last.is_some() {
-                    "the last settings that were saved stay in force".to_string()
-                } else {
-                    "the defaults are used".to_string()
-                };
+                let mut how =
+                    if last.is_some() { t!("settings.damaged.last") } else { t!("settings.damaged.defaults") };
                 let mut s = last.unwrap_or_default();
                 if !s.strict_scan && raw.to_ascii_lowercase().contains("strict") {
                     s.strict_scan = true;
-                    how.push_str("; strict scanning stays ON (the damaged file mentions it)");
+                    how.push_str(&format!("; {}", t!("settings.damaged.strict")));
                 }
-                let kept = kept.map(|k| format!("; the damaged file was kept as {k}")).unwrap_or_default();
+                let kept = kept.map(|k| format!("; {}", t!("settings.damaged.kept", name = k))).unwrap_or_default();
                 SettingsLoad {
                     settings: s,
-                    warning: Some(format!("settings.toml is damaged and was ignored ({e}): {how}{kept}")),
+                    warning: Some(format!("{}{kept}", t!("settings.damaged", error = e.to_string(), how = how))),
                 }
             }
         }
@@ -572,7 +580,7 @@ impl Store {
     /// Pin (or, for "replace pin", re-pin) a certificate.
     pub fn set_pin(&self, hostport: &str, sha256: &str) -> Result<()> {
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(Error::Local("a pin is 64 hex digits".into()));
+            return Err(Error::Local(t!("err.store.pin")));
         }
         self.locked(|| {
             let mut f = self.pins()?;
@@ -600,7 +608,7 @@ impl Store {
 
 pub fn valid_name(n: &str) -> Result<()> {
     if n.is_empty() || n.len() > 64 || !n.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ')) {
-        return Err(Error::Usage(format!("bad printer name {n:?} (letters, digits, - _ . and space, up to 64)")));
+        return Err(Error::Usage(t!("err.store.name", v = n)));
     }
     Ok(())
 }
@@ -613,7 +621,7 @@ pub fn config_dir() -> Result<PathBuf> {
     let base = env("HOME").map(|h| h.join("Library/Application Support"));
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let base = env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")));
-    base.map(|b| b.join("axross-printer")).ok_or_else(|| Error::Local("no home folder for the configuration".into()))
+    base.map(|b| b.join("axross-printer")).ok_or_else(|| Error::Local(t!("err.store.no_home")))
 }
 
 #[cfg(test)]
@@ -685,7 +693,8 @@ mod tests {
                 scan_warnings: true,
                 strict_scan: false,
                 as_is: false,
-                parallel_jobs: 3
+                parallel_jobs: 3,
+                language: None
             }
         );
         s.update_settings(|x| x.strict_scan = true).unwrap();
@@ -696,7 +705,8 @@ mod tests {
                 scan_warnings: true,
                 strict_scan: true,
                 as_is: false,
-                parallel_jobs: 3
+                parallel_jobs: 3,
+                language: None
             }
         );
         s.update_settings(|x| {
@@ -715,7 +725,8 @@ mod tests {
                 scan_warnings: true,
                 strict_scan: true,
                 as_is: false,
-                parallel_jobs: 3
+                parallel_jobs: 3,
+                language: None
             }
         );
         std::fs::write(d.join("settings.toml"), "= broken").unwrap();
@@ -727,6 +738,7 @@ mod tests {
 
     #[test]
     fn a_damaged_settings_file_fails_closed_and_is_kept() {
+        crate::use_english_for_tests();
         let d = tmp("settings-damaged");
         let s = Store::at(&d);
         let strict = |s: &Store| s.load_settings_safe();

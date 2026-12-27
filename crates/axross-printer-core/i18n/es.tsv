@@ -1,0 +1,934 @@
+gui.trust.waiting	el certificado de la impresora espera tu respuesta
+gui.trust.too_many	hay demasiadas preguntas de certificados esperando: respóndelas y vuelve a intentarlo
+gui.trust.not_trusted	no se confió en el certificado de la impresora
+gui.release.queue	{why}. Imprime el archivo de nuevo después de responder a la pregunta.
+gui.release.print	{why}. Imprime de nuevo después de responder a la pregunta.
+gui.release.check	{why}. Pulsa «Comprobar» de nuevo después de responder a la pregunta.
+gui.what.printer	impresora
+gui.what.probe	comprobación
+gui.what.print	impresión
+gui.what.job_list	lista de trabajos
+gui.what.switch	cambio
+gui.err.printer_list	la lista de impresoras: {error}
+gui.msg.saved	{name} guardada
+gui.msg.removed	{name} eliminada
+gui.progress.rendering_head	Renderizando
+gui.progress.rendering	Renderizando la página {done} de {total}
+gui.progress.sending_head	Enviando
+gui.progress.sending	Enviando {sent} de {total}
+gui.progress.accepted	aceptado por la impresora como trabajo {id}
+gui.progress.sent	enviado
+gui.progress.job_state	trabajo: {state}
+gui.done.sent_job	enviado a {printer}, trabajo {id}
+gui.done.sent	enviado a {printer}
+gui.done.cancel	cancelar {id} en {printer}
+gui.done.identify	identificar {printer}
+gui.done.choice_not_saved	{printer}: no se pudo guardar la elección
+gui.msg.done	{what}: hecho
+gui.msg.switched	{printer} ahora usa {uri}; se conserva la dirección anterior («Volver atrás»)
+gui.err.switch_failed	no se pudo cambiar {printer}: {error}
+gui.err.settings	ajustes: {text}
+gui.msg.add_first	añade primero una impresora
+gui.err.copies_number	copias: un número
+gui.refused.control	No enviado: este archivo contiene comandos que controlan la propia impresora ({shown}). La aplicación nunca los envía. Imprime en su lugar un PDF o una imagen (la aplicación los convierte por sí misma). Si escribiste el archivo y confías en él, la línea de comandos puede enviarlo (axross-printer print --allow-printer-control).
+gui.refused.declined	No enviado: elegiste no dejar que la impresora ejecute el código de este archivo.
+gui.add.check_first	comprueba primero la impresora
+gui.add.choose_language	elige el lenguaje de página de esta impresora (el programa nunca adivina)
+gui.err.no_worker_job	no se pudo iniciar un proceso de trabajo para este trabajo (¿sin hilos?)
+gui.err.no_worker_preview	no se pudo iniciar un proceso de trabajo para la vista previa
+gui.err.unknown_option	opción desconocida {opt}
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nIniciada desde un terminal, la ventana pasa a segundo plano y vuelve el indicador de comandos\n(su salida: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   quedarse en el terminal\n--debug            quedarse en el terminal y registrar en él\n--lang xx          idioma de los textos: de, en, pl, es (también AXROSS_LANG; por defecto el idioma del sistema, si no de)\n--install-desktop-entry / --remove-desktop-entry   añadir o quitar la entrada del menú de aplicaciones
+cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 dígitos hexadecimales)
+cli.err.replace_pin	--replace-pin necesita --trust-fingerprint (la nueva huella, comparada por ti)
+cli.err.strict_vs_off	--strict-scan y --no-scan-warnings se contradicen
+cli.err.user_needs_password	--user necesita --password-file, --password-stdin o AXROSS_PRINTER_PASSWORD
+cli.err.printer_needed	hace falta -P PRINTER (un nombre guardado o una dirección)
+cli.err.remove_usage	remove NAME
+cli.err.unknown_command	comando desconocido «{cmd}»
+cli.err.upgrade_saved	upgrade funciona con una impresora guardada (`axross-printer add NAME ADDRESS`)
+cli.err.marked	{name} está marcada como «{mark}»: `axross-printer upgrade -P {name} --probe` permite de nuevo la comprobación
+cli.mark.no_probe	no comprobar
+cli.mark.never	nunca (sin sugerencias)
+cli.err.to	--to: ipps, ipp o raw, no «{v}»
+cli.err.no_answer_as	{name} no responde como {proto} (o no como la misma impresora)
+cli.err.nothing_to_switch	nada a lo que cambiar
+cli.err.plain_ipp	ipp:// sin cifrar no está cifrado y hay que permitirlo para cada impresora: guarda primero la impresora con --allow-plain-ipp
+cli.err.add_usage	add NAME ADDRESS  (o: add NAME --usb [N])
+cli.err.no_usb	no existe esa impresora USB: consulta `axross-printer discover --usb`
+cli.err.add_address	add NAME ADDRESS
+cli.err.language	--language: pclxl, pcl, ps, pdf, pwg, urf, pclm, no «{v}»
+cli.err.ipp_plain	ipp:// no está cifrado. Usa ipps://, o guarda esta impresora con --allow-plain-ipp si no admite TLS.
+cli.err.no_language_reported	la impresora no dice qué lenguaje habla: añade --language pclxl|pcl|ps|pdf|pwg|urf (el programa nunca adivina)
+cli.err.cannot_ask	no se pudo preguntar a la impresora qué lenguaje habla ({error}): añade --language pclxl|pcl|ps|pdf|pwg|urf (el programa nunca adivina)
+cli.err.need_language	las impresoras raw, LPD y USB necesitan --language (el programa nunca adivina)
+cli.err.orientation	--orientation: portrait o landscape, no «{v}»
+cli.err.format	--format: auto, pdf, pwg, urf, pclm, pclxl, pcl, ps, jpeg o text, no «{v}»
+cli.err.continue_vs_stop	--continue-on-error y --stop-on-error se contradicen
+cli.err.print_usage	print FILE... -P PRINTER
+cli.err.pjl_wrap	--pjl-wrap va con --as-is (la envoltura de un archivo enviado tal cual)
+cli.err.asis_vs_render	--as-is y --render se contradicen
+cli.err.offline_lang	--offline LANG: pdf, pwg, urf, pclm, pclxl, pcl, ps
+cli.err.save_one	--save admite un solo archivo
+cli.err.offline_needs	--offline necesita --save FILE o --dry-run
+cli.err.cancel_usage	cancel -P PRINTER JOBID
+cli.err.cannot_start	no se puede iniciar {path}: {error}
+cli.err.number	--{name}: un número, no «{v}»
+cli.err.unknown_option	opción desconocida {opt}
+cli.err.needs_value	--{name} necesita un valor
+cli.err.takes_no_value	--{name} no admite ningún valor
+cli.trust.presents	La impresora {host} presenta un certificado que aún no está fijado:
+cli.trust.ask	Compáralo con la pantalla o la página web de la impresora. ¿Confiar y fijarlo? [escribe sí]
+cli.trust.yes	sí
+cli.trust.not_trusted	aún no se confía en el certificado de {host}
+cli.trust.compare	Compara la huella con la pantalla o la página web de la propia impresora y vuelve a ejecutar con
+cli.trust.changed	EL CERTIFICADO DE {host} HA CAMBIADO
+cli.trust.changed_hint	Puede ser una actualización del firmware o alguien que se interpone. Si sabes que el cambio es tuyo, sustituye el pin de forma explícita:
+cli.hint.dynamic	Es un aviso, no un veredicto: muchos controladores escriben PostScript así. Si confías en el archivo, envíalo solo para este trabajo con --allow-dynamic-ps. Si no, imprime un PDF o una imagen: axross-printer los convierte por sí mismo y la impresora nunca ejecuta el programa del autor (docs/SCANNER.md).
+cli.hint.control	El analizador es una heurística, no una garantía (docs/SCANNER.md). Si escribiste el archivo o confías plenamente en él, envíalo con --allow-printer-control; si no, imprime un PDF o una imagen, que axross-printer convierte por sí mismo.
+cli.msg.warning	aviso
+cli.msg.help_hint	axross-printer --help muestra los comandos
+cli.msg.removed	{name} eliminada
+cli.msg.auto_failed	no se pudo cambiar {name} automáticamente: {error}
+cli.msg.switched_auto	{name} ahora usa {uri} (la misma impresora; se conserva la dirección anterior, `axross-printer upgrade -P {cmd_name} --revert` vuelve atrás)
+cli.msg.switched	{name} ahora usa {uri} (se conserva la dirección anterior)
+cli.msg.not_switched	no se cambió: {error}
+cli.msg.never	sin más sugerencias ni búsqueda de otros protocolos
+cli.msg.no_probe	ningún tráfico para buscar otros protocolos
+cli.msg.probe_again	puede volver a buscar otros protocolos
+cli.msg.back_to	de vuelta a {uri}
+cli.msg.suggestion	{headline} en {target} (demostrado por {proof})
+cli.msg.no_better	no se encontró un protocolo mejor para esta impresora
+cli.msg.now	ahora {uri}  (se conserva la dirección anterior: `axross-printer upgrade -P {name} --revert` vuelve atrás)
+cli.msg.no_printers	no hay impresoras guardadas: primero `axross-printer discover`, luego `axross-printer add NAME ADDRESS`
+cli.msg.looking	buscando impresoras durante {secs} s (mDNS)...
+cli.msg.global_ipv6	(una dirección IPv6 global, no una red privada: comprueba que es tu impresora)
+cli.msg.none_mdns	mDNS no encontró nada (¿está la impresora en este segmento de red? prueba --subnet 192.168.1.0/24 o añádela por dirección)
+cli.msg.probing	explorando {cidr} (631, 9100, 515)...
+cli.msg.no_usb	no se encontró ninguna impresora USB (¿permisos? docs/USB.md)
+cli.msg.plain_warning	AVISO: {name} se usará por ipp:// sin cifrar - todo lo que imprimas en ella se puede leer en la red.
+cli.msg.language	lenguaje: {lang} (informado por la impresora mediante {src}; habla: {speaks})
+cli.msg.saved_anyway	nota: no se pudo alcanzar la impresora ahora ({error}); guardada de todos modos
+cli.msg.saved	{name} guardada: {uri}{lang}
+cli.msg.saved_lang	lenguaje {lang}
+cli.label.speaks	habla
+cli.label.note	nota
+cli.msg.rendering	renderizando la página {done}/{total}
+cli.msg.sent_file	{file} enviado ({bytes} bytes)
+cli.msg.validate_ok	aceptado
+cli.msg.validate_refused	rechazado: {error}
+cli.msg.note	nota: {note}
+cli.msg.scan_warnings.one	{count} aviso del análisis, véase arriba: {what}
+cli.msg.scan_warnings.other	{count} avisos del análisis, véase arriba: {what}
+cli.msg.nothing_sent	no se envió nada
+cli.msg.file_sent	el archivo se envió
+cli.msg.dry_summary	{bytes} bytes, {pages}
+cli.msg.written_to	escrito en {path}
+cli.msg.sent_bytes	enviados {bytes} bytes
+cli.msg.pjl_split	{file} de ellos el archivo, el resto la envoltura PJL
+cli.msg.job	trabajo {id}
+cli.msg.summary_checked	{ok} de {total} archivos comprobados, {failed} con error
+cli.msg.summary_printed	{ok} de {total} archivos impresos, {failed} con error
+cli.msg.not_tried	{count} sin intentar (--stop-on-error)
+cli.msg.no_jobs	ningún trabajo
+cli.msg.job_cancelled	trabajo {id} cancelado
+cli.msg.identified	se pidió a {name} que pite y parpadee
+cli.msg.pin_removed	pin de {host} eliminado
+cli.msg.pinned	fijado {fp}
+cli.msg.no_pin	ningún certificado fijado
+cli.msg.history_cleared	historial borrado
+cli.msg.pages.one	{count} página
+cli.msg.pages.other	{count} páginas
+cli.msg.no_jobs_yet	aún no hay trabajos
+history.sent	enviado
+cli.label.state	estado
+cli.label.reasons	motivos
+cli.label.message	mensaje
+cli.label.pages	páginas
+cli.label.pages_printed.one	{count} impresa
+cli.label.pages_printed.other	{count} impresas
+cli.label.supplies	consumibles
+cli.label.source	origen
+cli.label.model	modelo
+cli.label.info	info
+cli.label.location	ubicación
+cli.label.device_id	ID de dispositivo
+cli.label.features	funciones
+cli.label.formats	formatos
+cli.label.preferred	preferido
+cli.label.colour	color
+cli.label.sides	caras
+cli.label.media	soportes
+cli.label.loaded	cargado
+cli.label.copies	copias
+cli.label.ranges	intervalos
+cli.label.ranges_ok	intervalos de páginas admitidos
+cli.label.auth	autenticación
+cli.label.security	seguridad
+cli.label.now	ahora
+cli.label.subject	sujeto
+cli.label.issuer	emisor
+cli.label.self_signed	autofirmado
+cli.label.valid	válido
+cli.label.valid_range	de {from} a {to}
+cli.label.pinned	fijado
+cli.label.low	BAJO
+cli.label.not_accepting	no acepta trabajos
+job.state.pending	pendiente
+job.state.held	retenido
+job.state.processing	procesando
+job.state.stopped	detenido
+job.state.canceled	cancelado
+job.state.aborted	abortado
+job.state.completed	completado
+job.state.unknown	desconocido
+printer.state.idle	inactiva
+printer.state.processing	imprimiendo
+printer.state.stopped	detenida
+printer.state.unknown	desconocido
+reason.paused	en pausa
+reason.offline	sin conexión
+reason.unspecified	consulta el mensaje de la propia impresora
+reason.supply_low	consumible casi vacío
+reason.supply_empty	consumible vacío
+reason.media_low	casi sin papel
+reason.media_empty	sin papel
+reason.media_jam	atasco de papel
+reason.cover_open	tapa o puerta abierta
+reason.tray_missing	falta la bandeja
+reason.output_full	bandeja de salida llena o ausente
+reason.waste_full	depósito de residuos (casi) lleno
+reason.spool_full	área de cola llena
+reason.shutdown	apagándose
+reason.connecting	conectando con el dispositivo
+reason.timed_out	tiempo agotado
+reason.pausing	pasando a pausa
+reason.service	necesita mantenimiento
+cli.help.intro	axross-printer: imprime directamente en la impresora (IPP, raw 9100, LPD, USB), sin sistema de impresión
+cli.help.usage_title	USO
+cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       guardar una impresora USB (N: su número en `discover --usb`)\n        (add ... --as-is | --render: esta impresora recibe los archivos tal cual siempre que acepte el formato | nunca)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer gui [--foreground]
+cli.help.upgrade	UPGRADE  Tras una conexión correcta, el programa comprueba, en pocos segundos y como mucho una vez al día, si la MISMA\n  impresora (demostrado por UUID, número de serie o MAC, nunca solo por la dirección) también habla un protocolo mejor, y lo\n  dice en una línea `info:` por stderr. Nunca cambia por sí solo salvo que settings.toml tenga auto_upgrade_ipps = true.\n  upgrade -P NAME          comprobar ahora y cambiar a lo sugerido (la dirección anterior se conserva como respaldo)\n  upgrade ... --check      solo decir lo que se encontró      --to ipps|ipp|raw   elegir el protocolo\n  upgrade ... --revert     volver a la dirección anterior     --never   sin más sugerencias ni comprobaciones\n  upgrade ... --no-probe   no enviar ningún tráfico para buscar otros protocolos (--probe lo permite de nuevo)\n  --no-upgrade-check       omitir la comprobación en esta ejecución   (add ... --no-probe guarda así la impresora)\n  El ipp:// sin cifrar solo se menciona («disponible, sin cifrar») salvo que la impresora se guardara con --allow-plain-ipp.
+cli.help.printer_is	PRINTER es un nombre guardado o una dirección: ipps://host/ipp/print  socket://host[:9100]  lpd://host/cola  usb://Fabricante/Modelo
+cli.help.print_title	OPCIONES DE IMPRESIÓN
+cli.help.print_basic	-n, --copies N     --duplex long|short|off     --media a4|letter|iso_a4_210x297mm\n  --color | --gray | --mono     --quality draft|normal|high     --pages 1-3,7\n  --orientation portrait|landscape     --scale fit|fill|none     --dpi N\n  --format auto|pdf|pwg|urf|pclm|pclxl|pcl|ps|jpeg|text     --title TEXT     --hide-name
+cli.help.print_asis	--as-is, --raw-file   enviar los bytes del archivo exactamente como están: no se renderiza, convierte ni envuelve nada. El formato\n                    se anuncia tal como se detectó (IPP: application/pdf, .../postscript, image/jpeg, ... o application/octet-stream;\n                    de un formato que la impresora no lista se avisa y se envía igualmente). Las opciones que necesitan\n                    renderizar (escalado, dpi, orientación, intervalos de páginas en impresoras raw) se ignoran con un aviso;\n                    los atributos del trabajo IPP (copias, caras, soporte, color, intervalos de páginas que aplica la impresora) siguen enviándose.\n  --pjl-wrap        con --as-is a raw 9100, LPD o USB: añade solo la envoltura PJL (UEL, JOB, EOJ) y lleva en ella\n                    copias, doble cara y papel. Sin ella, solo los bytes, aunque el perfil de la impresora diga pjl\n  --render          no enviar nunca tal cual en esta ejecución (anula el ajuste y la elección de la propia impresora)
+cli.help.print_more	--continue-on-error   con varios archivos (por defecto): un archivo que falla no detiene a los demás\n  --stop-on-error       con varios archivos: parar tras el primero que falle (los demás no se intentan)\n  --dry-run         mostrar el plan y convertir, sin enviar nada\n  --save FILE       escribir los datos convertidos en FILE en lugar de enviarlos\n  --offline LANG    planificar y convertir sin impresora (con --save), p. ej. --offline pwg\n  --wait            esperar a que termine un trabajo IPP\n  --no-scan-warnings   no analizar en absoluto los archivos ya preparados, sin avisos (settings.toml: scan_warnings = false)\n  --strict-scan        rechazar archivos con comandos de control de la impresora y PostScript que ejecuta código que no se puede\n                       comprobar (settings.toml: strict_scan = true); entonces --allow-dynamic-ps deja pasar uno de esos archivos\n                       y --allow-printer-control levanta la comprobación para un trabajo. En el modo por defecto\n                       (solo avisar, el archivo se envía) estas dos opciones se aceptan y no hacen nada.
+cli.help.conn_title	OPCIONES DE CONEXIÓN
+cli.help.conn	--timeout S                  presupuesto de tiempo por petición (por defecto 15)\n  --trust-fingerprint SHA256:..  confiar en este certificado (ipps) y fijarlo si todo va bien\n  --replace-pin                con --trust-fingerprint: sustituir un pin CAMBIADO (explícito, nunca automático)\n  --insecure-tls               aceptar cualquier certificado solo para este comando (nunca se guarda)\n  --allow-plain-ipp            permitir ipp:// (sin cifrar) para una dirección dada en la línea de comandos\n  --user NAME  --password-file FILE | --password-stdin     (o AXROSS_PRINTER_PASSWORD)\n  --community NAME             comunidad SNMP (por defecto public)\n  --json                       salida legible por máquinas\n  --debug                      registrar también en el terminal
+cli.help.lang	--lang xx                     idioma de los textos: de, en, pl, es (también AXROSS_LANG; por defecto el idioma del sistema, si no de)
+cli.help.exit_title	CÓDIGOS DE SALIDA
+cli.help.exit	0 correcto   1 error local   2 uso   3 impresora inalcanzable   4 impresora rechazó   5 confianza del certificado   6 falló la conversión\n            (print con varios archivos: 0 todos fueron bien, 1 al menos uno falló, con una línea de resultado por archivo y un resumen)
+err.unreachable	no se puede alcanzar la impresora: {detail}
+err.rejected	la impresora lo rechazó: {status}
+err.rejected_msg	la impresora lo rechazó: {status}: {message}
+err.trust.unknown	certificado desconocido de {host}: {fingerprint} (aún sin confianza)
+err.trust.changed	EL CERTIFICADO DE {host} HA CAMBIADO: el fijado era {old}, ahora es {new}
+err.conversion	falló la conversión: {detail}
+err.timeout	se agotó el tiempo: {detail}
+err.cancelled	cancelado
+err.protocol	respuesta no válida de la impresora: {detail}
+err.refusal.control	rechazado: este archivo se envía a la impresora tal cual y contiene comandos que controlan la propia impresora
+err.refusal.dynamic	este archivo hace que la impresora ejecute código PostScript que no se puede comprobar de antemano: la impresora ejecutaría código arbitrario del archivo
+err.refusal.more	y {n} más
+err.uri.escape	secuencia %-escape no válida en «{s}»
+err.uri.utf8	la dirección no está en UTF-8
+err.uri.not_address	no es una dirección de impresora: «{s}»
+err.uri.scheme	esquema desconocido «{s}» (ipp, ipps, socket, lpd, usb)
+err.uri.too_long	dirección demasiado larga
+err.uri.credentials	no se aceptan credenciales en una dirección (usa --password-file)
+err.uri.ipv6	dirección IPv6 no válida
+err.uri.host	host no válido en «{s}»
+err.uri.port	puerto no válido en «{s}»
+err.uri.path	ruta no válida en «{s}» (solo ASCII imprimible, sin espacios, ? ni #, secuencias %XX bien formadas)
+err.uri.queue	nombre de cola LPD no válido en «{s}» (solo letras, dígitos y . _ -)
+err.job.duplex	--duplex: long, short u off, no «{v}»
+err.job.quality	--quality: draft, normal o high, no «{v}»
+err.job.scale	--scale: fit, fill o none, no «{v}»
+err.job.range	intervalo de páginas no válido «{v}» (como 1-3,7,10-)
+err.job.range_empty	intervalo de páginas vacío
+err.job.range_many	demasiados intervalos de páginas
+err.job.copies	--copies: de 1 a 999
+err.job.dpi	--dpi: de 72 a 1200
+err.job.paper	tamaño de papel desconocido «{v}» (a4, letter, ... o iso_a4_210x297mm)
+err.net.lookup	buscando {host}
+err.net.no_address_for	no hay dirección para {host}
+err.net.lookup_failed	{host}: falló la resolución del nombre
+err.net.connecting	conectando con {host}:{port}
+err.net.connect_timeout	se agotó el tiempo de conexión
+err.net.no_address	sin dirección
+err.net.budget	presupuesto de tiempo agotado
+err.net.no_data	no llegan datos de la impresora
+err.net.no_more	la impresora no acepta más datos
+err.store.busy	otro axross-printer está escribiendo los ajustes: inténtalo de nuevo
+err.store.too_large	{path} es demasiado grande
+err.store.pin	un pin son 64 dígitos hexadecimales
+err.store.name	nombre de impresora no válido «{v}» (letras, dígitos, - _ . y espacio, hasta 64)
+err.store.no_home	no hay carpeta personal para la configuración
+settings.damaged	settings.toml está dañado y se ignoró ({error}): {how}
+settings.damaged.last	siguen vigentes los últimos ajustes guardados
+settings.damaged.defaults	se usan los valores predeterminados
+settings.damaged.strict	el análisis estricto sigue ACTIVADO (el archivo dañado lo menciona)
+settings.damaged.kept	el archivo dañado se conservó como {name}
+gui.detach.no_state	no hay carpeta de estado (HOME no está definido) para su registro - iniciado en primer plano
+gui.detach.cannot_write	no se puede escribir su registro {path} - iniciado en primer plano
+gui.detach.no_background	no se pudo iniciar en segundo plano ({error}) - iniciado aquí
+gui.detach.failed	no se pudo iniciar axross-printer-gui:
+gui.detach.log_hint	(su registro: {path}; --foreground lo ejecuta en este terminal)
+gui.detach.starting	axross-printer-gui se está iniciando en segundo plano (su registro: {path})
+gui.button.cancel	Cancelar
+gui.button.close	Cerrar
+gui.button.print	Imprimir
+gui.button.browse	Examinar
+gui.button.check	Comprobar
+gui.button.up	Subir
+gui.scan.banner_control	Aviso: este archivo contiene comandos que controlan la impresora. Se envía igualmente.
+gui.scan.banner_dynamic	Aviso: la impresora ejecutará código de este archivo que no se puede comprobar. Se envía igualmente.
+gui.scan.hide_details	ocultar detalles
+gui.scan.details	detalles
+gui.scan.more	y {n} más
+gui.scan.heuristic	Una heurística, no un veredicto: muchos controladores escriben archivos así (docs/SCANNER.md).
+gui.about.title	Acerca de axross-printer
+gui.about.license	Con licencia Apache License 2.0.
+gui.about.fonts	Fuentes
+gui.about.fonts_full	Textos completos de las licencias de las fuentes
+gui.settings.title	Ajustes
+gui.settings.section_asis	DOCUMENTOS ENVIADOS TAL CUAL (PostScript, PCL, PDF)
+gui.settings.scan_warnings	Avisar de comandos de control de la impresora y de código que no se puede comprobar
+gui.settings.scan_warnings_tip	Activado por defecto. El archivo se revisa antes de enviarlo y se muestra un aviso con los motivos; el archivo se envía igualmente. Desactivado: el archivo no se analiza y no se muestra nada.
+gui.settings.strict	Rechazar archivos con comandos de control de la impresora (modo estricto)
+gui.settings.strict_tip	Desactivado por defecto. Activado: un archivo con comandos de control de la impresora con nombre no se envía, y el PostScript que ejecuta código que no se puede comprobar solo se envía si aceptas para ese archivo.
+gui.settings.heuristic	El análisis es una heurística, no una garantía (docs/SCANNER.md).
+gui.settings.section_conversion	CONVERSIÓN
+gui.settings.as_is	Enviar siempre los archivos tal cual cuando sea posible
+gui.settings.as_is_tip	Desactivado por defecto. Activado: un archivo en un formato que la impresora acepta (un PDF a una impresora PDF, PostScript a una impresora PostScript) sale byte a byte, sin renderizar aquí y sin envoltura PJL. Una impresora puede tener su propia elección (página de la impresora). Los demás archivos se convierten como siempre.
+gui.settings.parallel	Archivos enviados a la vez en un lote «todos a la vez»:
+gui.settings.parallel_tip	Cada trabajo mantiene su archivo en memoria y una impresora solo acepta unos pocos trabajos a la vez; el resto del lote espera a que haya sitio.
+gui.settings.section_protocols	PROTOCOLOS
+gui.settings.auto_ipps	Cambiar automáticamente a IPPS cuando la misma impresora lo ofrezca
+gui.settings.auto_ipps_tip	Desactivado por defecto: un protocolo mejor solo se sugiere en la página de la impresora. Activado: una impresora demostrada como el mismo dispositivo cambia sola a IPPS (la dirección antigua se conserva como respaldo). Un certificado visto por primera vez lo sigues confirmando tú; ipp:// sin cifrar nunca se elige así.
+gui.settings.section_language	IDIOMA
+gui.settings.language	Idioma:
+gui.settings.language_auto	Sistema
+gui.settings.language_tip	«Sistema» sigue el idioma del equipo; si no es alemán, inglés, polaco ni español, se usa alemán. Las opciones --lang y AXROSS_LANG de la línea de comandos tienen prioridad sobre este ajuste.
+gui.print.field_file	Archivo
+gui.print.batch_summary	{n} archivos, un trabajo por archivo
+gui.print.and_more	y {n} más
+gui.print.first_file	El plan y la vista previa muestran el primer archivo.
+gui.print.path_hint	ruta, o suelta un archivo aquí
+gui.print.field_send	Envío
+gui.print.one_by_one	uno tras otro
+gui.print.all_at_once	todos a la vez
+gui.print.only_ipp_parallel	Solo las impresoras IPP aceptan varios trabajos a la vez
+gui.print.field_printer	Impresora
+gui.print.field_copies	Copias
+gui.print.field_duplex	A doble cara
+gui.print.duplex_off	desactivado
+gui.print.duplex_long	borde largo
+gui.print.duplex_short	borde corto
+gui.print.field_paper	Papel
+gui.print.paper_default	valor predeterminado de la impresora
+gui.print.field_color	Color
+gui.print.color_auto	automático
+gui.print.color_color	color
+gui.print.color_gray	gris
+gui.print.color_mono	blanco y negro
+gui.print.field_quality	Calidad
+gui.print.quality_draft	borrador
+gui.print.quality_normal	normal
+gui.print.quality_high	alta
+gui.print.field_pages	Páginas
+gui.print.pages_hint	todas  (como 1-3,7)
+gui.print.field_scaling	Escalado
+gui.print.scale_fit	ajustar
+gui.print.scale_fill	rellenar
+gui.print.scale_none	tamaño real
+gui.print.field_orientation	Orientación
+gui.print.orient_portrait	vertical
+gui.print.orient_landscape	horizontal
+gui.print.field_asis	Tal cual
+gui.print.asis_check	Enviar el archivo tal cual (sin conversión)
+gui.print.asis_on_tip	Los bytes del archivo salen sin cambios: aquí no se renderiza ni se envuelve nada. Las opciones que necesitan renderizar se ignoran.
+gui.print.asis_off_tip	Desactivado: los documentos se convierten para esta impresora cuando lo necesita.
+gui.print.section_plan	LO QUE SE ENVIARÁ
+gui.print.choose_file	elige un archivo
+gui.print.working	calculando...
+gui.print.printing	Imprimiendo...
+gui.print.print_n	Imprimir {n} archivos
+gui.print.cancel_job	Cancelar trabajo
+gui.print.section_preview	VISTA PREVIA
+gui.print.no_file	Ningún archivo elegido
+gui.file.choose_title	Elegir un archivo
+gui.add.title	Añadir una impresora
+gui.add.tab_network	En la red
+gui.add.tab_address	Por dirección
+gui.add.tab_usb	USB
+gui.add.scan_again	Buscar de nuevo
+gui.add.looking	Buscando impresoras...
+gui.add.none_found	Ninguna impresora respondió. ¿Está en este segmento de red? Usa «Por dirección».
+gui.add.global_ipv6	dirección IPv6 global: comprueba que es tu impresora
+gui.add.address_hint	ipps://printer.local/ipp/print   socket://10.0.0.5   lpd://10.0.0.5/raw
+gui.add.host_only	Un nombre de host solo se toma como ipps://host/ipp/print.
+gui.add.no_usb	No se encontró ninguna impresora USB. En Linux el usuario necesita acceso a /dev/usb/lp* o al dispositivo (docs/USB.md).
+gui.add.plain_title	Esta dirección es ipp:// sin cifrar - no está cifrada
+gui.add.plain_body	Todo lo que imprimas en esta impresora, y las respuestas de la impresora, lo puede leer cualquiera en el camino de red. Usa ipps:// si la impresora admite TLS. Permite ipp:// sin cifrar solo para esta impresora y solo si no puede hacerlo de otro modo.
+gui.add.plain_allow	Usar ipp:// sin cifrar para esta impresora
+gui.add.plain_no	No permitir
+gui.add.asking	preguntando a la impresora...
+gui.add.speaks	habla
+gui.add.nothing_told	nada de lo que nos dijo
+gui.add.page_language	lenguaje de página
+gui.add.choose	elegir...
+gui.add.never_guessed	nunca se adivina: elige lo que habla la impresora
+gui.add.name	nombre
+gui.add.paper	papel
+gui.add.duplex_check	puede imprimir a doble cara
+gui.add.hint_check	Elige una impresora arriba, o escribe una dirección y pulsa «Comprobar».
+gui.add.save	Guardar impresora
+gui.dynamic.title	La impresora ejecutaría código que no se puede comprobar
+gui.dynamic.body	Este archivo PostScript construye o busca código mientras se ejecuta. La impresora ejecutará PostScript arbitrario de este archivo, y ninguna comprobación previa puede decir qué hace. Muchos controladores de impresora escriben archivos así, por lo que no es prueba de un ataque. Envíalo solo si creaste el archivo o confías en su origen. Imprimir un PDF o una imagen nunca tiene este problema.
+gui.dynamic.why	Por qué se marcó este archivo
+gui.dynamic.never	Las operaciones que cambian la propia impresora (su disco, contraseñas, parámetros del sistema) nunca se envían, elijas lo que elijas aquí.
+gui.dynamic.dont_send	No enviar
+gui.dynamic.send_anyway	Enviar igualmente (solo este archivo)
+gui.dynamic.send_batch	Enviar igualmente este y los {n} archivos restantes del lote
+gui.dynamic.batch_tip	Las operaciones de control de la impresora con nombre se siguen rechazando en cada archivo
+gui.trust.title_changed	El certificado de la impresora HA CAMBIADO
+gui.trust.body_changed	Puede ser una actualización del firmware, una tarjeta de red sustituida o alguien que se interpone. No continúes si no sabes por qué.
+gui.trust.title_new	¿Confiar en el certificado de esta impresora?
+gui.trust.body_new	La impresora no se había visto antes. Compara la huella con la de la pantalla o la página web de la propia impresora. Si coinciden, el certificado se fija y se comprueba en cada conexión posterior.
+gui.trust.f_printer	impresora
+gui.trust.f_pinned	fijado
+gui.trust.f_now	ahora
+gui.trust.f_fingerprint	huella
+gui.trust.f_subject	sujeto
+gui.trust.f_issuer	emisor
+gui.trust.f_valid	válido
+gui.trust.self_signed	(autofirmado)
+gui.trust.valid_range	de {from} a {to}
+gui.trust.confirm_replace	He comparado la nueva huella con la impresora y quiero sustituir el pin
+gui.trust.replace	Sustituir el pin
+gui.trust.keep	Conservar el pin antiguo y parar
+gui.trust.trust	Confiar y fijar
+gui.tab.printer	Impresora
+gui.tab.files	Archivos
+gui.files.back	Atrás
+gui.files.forward	Adelante
+gui.files.up	Subir
+gui.files.home	Inicio
+gui.files.reload	Recargar
+gui.files.path_hint	ruta (~ es tu carpeta personal)
+gui.files.filter_hint	Filtra mientras escribes (a*.pdf); Intro: buscar en subcarpetas
+gui.files.stop_search	Detener búsqueda
+gui.files.search_sub	Buscar en subcarpetas
+gui.files.back_to_folder	Volver a la carpeta
+gui.files.hidden	Ocultos
+gui.files.all_files	Todos los archivos
+gui.files.all_files_tip	Mostrar también los archivos que no se pueden imprimir
+gui.files.new_folder	Nueva carpeta
+gui.files.rename	Renombrar
+gui.files.copy	Copiar
+gui.files.cut	Cortar
+gui.files.paste	Pegar
+gui.files.delete	Eliminar
+gui.files.delete_tip	tecla Supr; permanente
+gui.files.reveal	Mostrar en el gestor de archivos
+gui.files.bookmark_folder	Marcar carpeta
+gui.files.print_dots	Imprimir...
+gui.files.print_folder	Imprimir carpeta...
+gui.files.print_one	Imprimir 1 archivo...
+gui.files.enter	Intro
+gui.files.places	LUGARES
+gui.files.volumes	VOLÚMENES
+gui.files.bookmarks	MARCADORES
+gui.files.none_yet	ninguno aún
+gui.files.remove_bookmark	quitar el marcador
+gui.files.recent	RECIENTES
+gui.files.section_preview	VISTA PREVIA
+gui.files.select_to_preview	Selecciona un archivo para ver su primera página o sus primeras líneas.
+gui.files.page_1_of	página 1 de {pages}
+gui.files.col_name	Nombre
+gui.files.col_size	Tamaño
+gui.files.col_type	Tipo
+gui.files.col_modified	Modificado
+gui.files.reading	leyendo la carpeta...
+gui.files.slow	Esta carpeta tarda en responder (¿una carpeta de red?). Mientras tanto puedes ir a otro sitio.
+gui.files.searching	buscando...
+gui.files.nothing_found	no se encontró nada
+gui.files.empty	esta carpeta está vacía
+gui.files.all_hidden	aquí no hay nada que mostrar: el filtro oculta todos los archivos («Todos los archivos» muestra todo)
+gui.files.link_suffix	{name} (enlace)
+gui.files.open	Abrir
+gui.files.print_selected	Imprimir selección...
+gui.files.delete_dots	Eliminar...
+gui.files.bookmark	Marcar
+gui.files.drag.one	{count} elemento: suéltalo sobre una impresora para imprimir
+gui.files.drag.other	{count} elementos: suéltalos sobre una impresora para imprimir
+gui.files.create	Crear
+gui.files.apply	Aplicar
+gui.files.exists_title	Ya hay un archivo con este nombre
+gui.files.replace	Reemplazar
+gui.files.keep_both	Conservar ambos
+gui.files.delete_title.one	¿Eliminar {count} elemento definitivamente?
+gui.files.delete_title.other	¿Eliminar {count} elementos definitivamente?
+gui.files.delete_body	No hay papelera: los archivos eliminados no se pueden recuperar. Una carpeta se elimina con todo lo que contiene; un enlace se quita, no aquello a lo que apunta.
+gui.files.and_more_n	y {n} más
+gui.files.keep_them	Conservar
+gui.files.delete_perm	Eliminar definitivamente
+gui.files.conflict_all	Hacer lo mismo con todos los conflictos restantes
+gui.files.skip	Omitir
+gui.files.stop	Detener
+gui.files.drop_title	¿Imprimir los archivos de estas carpetas?
+gui.files.drop_files.one	El {count} archivo soltado con ellas también se imprimirá.
+gui.files.drop_files.other	Los {count} archivos soltados con ellas también se imprimirán.
+gui.files.drop_unreadable	no se puede leer: {error}
+gui.files.drop_none	no hay archivos imprimibles
+gui.files.drop_printable.one	{count} archivo imprimible
+gui.files.drop_printable.other	{count} archivos imprimibles
+gui.files.drop_truncated	(solo los primeros)
+gui.files.drop_links.one	{text}; se omitió {count} enlace a un archivo
+gui.files.drop_links.other	{text}; se omitieron {count} enlaces a archivos
+gui.files.recursive	También los archivos de las subcarpetas
+gui.files.print_total.one	Imprimir {count} archivo
+gui.files.print_total.other	Imprimir {count} archivos
+gui.queue.title	COLA DE IMPRESIÓN
+gui.queue.counts	{done} hechos, {failed} fallidos, {cancelled} cancelados, {open} abiertos
+gui.queue.clear_finished	Quitar terminados
+gui.queue.cancel_all	Cancelar todos
+gui.queue.as_is	tal cual
+gui.queue.rendered	renderizado
+gui.queue.s_waiting	esperando
+gui.queue.s_scanning	analizando
+gui.queue.s_sending	enviando
+gui.queue.s_asking	preguntando
+gui.queue.s_done	hecho
+gui.queue.s_failed	fallido
+gui.queue.s_cancelled	cancelado
+gui.queue.add_first	añade primero una impresora
+gui.queue.nothing	nada que imprimir
+gui.queue.nothing_there	ahí no hay nada que imprimir
+gui.queue.skipped.one	se omitió {count} elemento: {first}
+gui.queue.skipped.other	se omitieron {count} elementos: {first}
+gui.queue.not_sent	no enviado
+gui.queue.accepted	aceptado como trabajo {id}
+gui.queue.sent_job	enviado, trabajo {id}
+gui.queue.sent	enviado
+gui.queue.control_strict	no enviado: contiene comandos que controlan la propia impresora ({reasons}). El modo estricto está activado.
+gui.queue.declined	no enviado: elegiste no dejar que la impresora ejecute el código de este archivo
+gui.files.no_worker	no se pudo iniciar un proceso de trabajo para esto (¿sin hilos?)
+gui.files.too_many_requests	demasiadas peticiones siguen esperando al sistema de archivos (¿una carpeta de red que no responde?): inténtalo más tarde
+gui.files.not_regular	no es un archivo normal
+gui.files.settings_not_saved	no se guardaron los ajustes del navegador: {error}
+gui.files.not_plain	no es un archivo ordinario
+gui.files.binary	datos binarios
+gui.files.too_large	{name}: demasiado grande para una vista previa
+gui.files.raster_no_preview	raster de impresora: sin vista previa
+gui.files.printer_lang_no_preview	un archivo en lenguaje de impresora: se envía tal cual, sin vista previa
+gui.files.no_preview	no hay vista previa para este tipo de archivo
+gui.files.place_desktop	Escritorio
+gui.files.place_documents	Documentos
+gui.files.place_downloads	Descargas
+gui.files.cut_notice.one	Cortado {count} elemento
+gui.files.cut_notice.other	Cortados {count} elementos
+gui.files.copied_notice.one	Copiado {count} elemento
+gui.files.copied_notice.other	Copiados {count} elementos
+gui.files.op_running	otra operación sigue en curso
+gui.files.copying.one	Copiando {count} elemento
+gui.files.copying.other	Copiando {count} elementos
+gui.files.moving.one	Moviendo {count} elemento
+gui.files.moving.other	Moviendo {count} elementos
+gui.files.deleting.one	Eliminando {count} elemento
+gui.files.deleting.other	Eliminando {count} elementos
+gui.files.done_copied.one	Copiado {count} elemento
+gui.files.done_copied.other	Copiados {count} elementos
+gui.files.done_moved.one	Movido {count} elemento
+gui.files.done_moved.other	Movidos {count} elementos
+gui.files.done_deleted.one	Eliminado {count} elemento
+gui.files.done_deleted.other	Eliminados {count} elementos
+gui.files.cancelled_after.one	Cancelado tras {count} elemento
+gui.files.cancelled_after.other	Cancelado tras {count} elementos
+gui.files.skipped_n	, {n} omitidos
+gui.files.and_more_failed	y {n} más fallaron
+gui.files.list_truncated	esta carpeta tiene más de {n} entradas: solo se muestran las primeras
+gui.files.rename_failed	Renombrar: {error}
+gui.files.limit_results	(se alcanzó el límite de resultados)
+gui.files.limit_dirs	(se alcanzó el límite de carpetas)
+gui.files.unreadable	, {n} carpetas ilegibles
+gui.files.found_summary	{hits} encontrados en {dirs} carpetas{skipped}{stopped}{end}
+gui.files.stopped	- detenido
+gui.kind.folder	carpeta
+gui.kind.image	imagen
+gui.kind.text	texto
+gui.kind.file	archivo
+gui.fs.denied	permiso denegado
+gui.fs.gone	ya no está
+gui.fs.exists	ya existe
+gui.fs.name_empty	el nombre está vacío
+gui.fs.name_bad	ese nombre no está permitido
+gui.fs.name_long	el nombre tiene más de 255 bytes
+gui.fs.name_chars	un nombre no puede contener / \\ ni caracteres de control
+gui.fs.name_bidi	un nombre no puede contener caracteres de control de la dirección del texto
+gui.fs.name_win_chars	un nombre no puede contener : * ? " < > |
+gui.fs.name_dot	un nombre no puede terminar en punto
+gui.fs.name_reserved	ese nombre está reservado por Windows (CON, NUL, COM1, ...)
+gui.fs.already_exists	{name} ya existe
+gui.fs.no_rename	esto no se puede renombrar
+gui.fs.file_vs_folder	un archivo y una carpeta no pueden reemplazarse entre sí
+gui.fs.folder_not_replaced	ya hay una carpeta: no se reemplaza
+gui.fs.no_temp_name	ningún nombre temporal libre
+gui.fs.mount_not_copied	un punto de montaje (otro volumen): no se copió
+gui.fs.into_itself_copy	una carpeta no se puede copiar dentro de sí misma
+gui.fs.file_in_way	hay un archivo en medio
+gui.fs.not_regular_left	no es un archivo normal (una tubería, un dispositivo o un socket): se deja en paz
+gui.fs.folder_in_way	hay una carpeta en medio
+gui.fs.symlink_unsupported	un enlace simbólico no se copia en este sistema
+gui.fs.no_copy	esto no se puede copiar
+gui.fs.mount_not_moved	un punto de montaje (otro volumen): no se movió
+gui.fs.into_itself_move	una carpeta no se puede mover dentro de sí misma
+gui.fs.original_not_removed	copiado, pero no se pudo quitar el original: {error}
+gui.fs.original_kept	copiado, pero la carpeta original contiene archivos nuevos y se conservó
+gui.fs.root_not_deleted	esta es una carpeta raíz: no se eliminó
+gui.fs.mount_not_deleted	esto es un punto de montaje (otro volumen): no se eliminó
+gui.fs.contains_mount	contiene un punto de montaje ({path}): no se eliminó
+gui.files.print_dots_n.one	Imprimir {count} archivo...
+gui.files.print_dots_n.other	Imprimir {count} archivos...
+gui.files.no_file_manager	no se puede abrir el gestor de archivos ({prog}): {error}
+err.lpd.waiting	esperando la respuesta de la impresora a {what}
+err.lpd.refused	la impresora rechazó {what} (¿nombre de cola incorrecto?)
+lpd.what.queue	la cola
+lpd.what.ctl_header	la cabecera del archivo de control
+lpd.what.ctl	el archivo de control
+lpd.what.data_header	la cabecera del archivo de datos
+lpd.what.data	el archivo de datos
+err.lpd.no_address	sin dirección
+err.lpd.reserved_timeout	conectando desde un puerto de origen reservado
+err.lpd.need_root	la impresora exige un puerto de origen 721-731 (RFC 1179), lo que aquí necesita root o CAP_NET_BIND_SERVICE
+err.lpd.no_port	no había ningún puerto de origen 721-731 libre
+err.lpd.queue_needed	hace falta un nombre de cola LPD: lpd://host/cola (solo letras, dígitos y . _ -)
+err.io.printer	la impresora
+err.io.sending_doc	enviando el documento
+err.io.sending	enviando a la impresora
+err.io.asking_queue	preguntando por la cola
+err.io.querying	consultando la impresora
+err.rejected.auth	se requiere autenticación (--user, --password-file)
+err.pjl.value	no permitido en un valor PJL: «{v}»
+err.pjl.enter	{lang} no se puede activar con PJL
+err.usb.not_usb	no es una dirección usb://
+err.usb.moved	ya no hay ninguna impresora USB {make} {model} en {dev}; hay una con ese nombre conectada en {now}, pero sin número de serie el programa no puede saber si es la misma. Guarda la impresora de nuevo (axross-printer add) si lo es
+err.usb.another_port	otro puerto
+err.usb.none	no hay conectada ninguna impresora USB {make} {model} (o falta el permiso: consulta docs/USB.md)
+err.usb.ambiguous	{n} impresoras USB coinciden con {make} {model}: {list}. Indica cuál con ?path=<puerto> en la dirección (usb://{make}/{model}?path={port})
+usb.unknown_port	puerto desconocido
+usb.at_serial	{at} (n.º de serie {serial})
+usb.no_serial	ninguno
+err.usb.write	error de escritura USB: {detail}
+err.usb.no_data	la impresora USB no acepta datos
+err.usb.writer_stopped	el escritor USB se detuvo
+err.usb.device_path	{path}: {detail} (¿está encendida la impresora y tienes permiso de escritura? consulta docs/USB.md)
+err.usb.gone	la impresora USB ha desaparecido
+err.usb.open	no se puede abrir la impresora USB: {detail} (¿permisos? consulta docs/USB.md)
+err.usb.claim	no se puede reclamar la interfaz de la impresora: {detail}{hint}
+err.usb.claim_mac	(macOS: el servicio de impresión del sistema puede estar usando la impresora: quítala en Ajustes del Sistema > Impresoras y escáneres, o cierra el programa que la use)
+err.usb.claim_other	(otro programa o controlador puede estar usando la impresora)
+err.usb.no_bulk	la interfaz de la impresora no tiene punto final bulk OUT
+err.usb.bulk	punto final bulk: {detail}
+err.disc.subnet	una subred como 192.168.1.0/24
+err.disc.subnet4	una subred IPv4 como 192.168.1.0/24
+err.disc.prefix	longitud de prefijo no válida
+err.disc.range	la búsqueda abarca de /22 a /30
+err.disc.private	la búsqueda se queda en el espacio de direcciones privado (10/8, 172.16/12, 192.168/16, 169.254/16)
+err.snmp.not_message	SNMP: no es un mensaje
+err.snmp.version	SNMP: versión no admitida
+err.snmp.no_community	SNMP: sin comunidad
+err.snmp.not_response	SNMP: no es una respuesta
+err.snmp.no_bindings	SNMP: sin enlaces de variables
+err.snmp.many_bindings	SNMP: demasiados enlaces
+err.snmp.bad_binding	SNMP: enlace no válido
+err.snmp.no_answer	la impresora no responde a SNMP
+err.snmp.detail	SNMP: {detail}
+err.snmp.truncated	truncado
+err.snmp.bad_length	longitud no válida
+err.snmp.beyond	longitud más allá del paquete
+err.mdns	mDNS: {detail}
+err.ipp.not_ipp	{uri} no es una dirección IPP
+err.ipp.plain_password	una contraseña nunca se envía por ipp:// sin cifrar
+err.ipp.need_encryption	la impresora exige una conexión cifrada: usa ipps://
+err.ipp.no_printer_attrs	no hay atributos de impresora en la respuesta
+err.ipp.no_job_attrs	no hay atributos de trabajo en la respuesta
+err.ipp.value_long	valor IPP de más de 65535 bytes
+err.ipp.truncated	mensaje IPP truncado
+err.ipp.value_too_long	valor IPP demasiado largo
+err.ipp.nested	colección IPP anidada con demasiada profundidad
+err.ipp.members	la colección IPP tiene demasiados miembros
+err.ipp.member_values	un miembro IPP tiene demasiados valores
+err.ipp.version	no se entiende la versión IPP {major}.{minor}
+err.ipp.groups	demasiados grupos IPP
+err.ipp.attributes	demasiados atributos IPP
+err.ipp.attr_values	un atributo IPP tiene demasiados valores
+err.ipp.no_name	valor IPP sin nombre de atributo
+err.http.head_long	cabecera HTTP demasiado larga
+err.http.status	estado HTTP no válido
+err.http.headers	demasiadas cabeceras HTTP
+err.http.chunk_head	el cuerpo HTTP terminó dentro de una cabecera de fragmento
+err.http.chunk_line	línea de fragmento HTTP demasiado larga
+err.http.chunk_size	tamaño de fragmento no válido
+err.http.body_limit	el cuerpo HTTP supera el límite
+err.http.closed	la impresora cerró la conexión sin responder
+err.tls.bad_host	nombre de host no válido «{host}»
+err.tls.handshake	falló el handshake TLS con {hostport}: {detail}
+err.tls.handshake_ok_cert	el certificado de la impresora coincide ({fp}), pero falló el handshake TLS: {detail} (un servidor que reenvía el certificado sin tener la clave privada falla así)
+err.tls.handshake_old	falló el handshake TLS con {hostport}: {detail} (una impresora antigua puede hablar solo TLS 1.0/1.1 o tener una clave de 1024 bits; ipps necesita TLS 1.2 o superior)
+err.tls.handshake_what	handshake TLS con {hostport}
+err.ipp.plain_not_saved	ipp:// sin cifrar no está cifrado: solo se usa con impresoras guardadas con el permiso para IPP sin cifrar (add --allow-plain-ipp)
+err.ipp.password_insecure	una contraseña nunca se envía por una conexión cuyo certificado no se comprueba (--insecure-tls): fija primero el certificado de la impresora
+err.ipp.redirect	la impresora redirige a {loc} (HTTP {status}): no se sigue. Guarda la impresora con esa dirección si es la correcta
+err.ipp.request_id	la respuesta es para la petición {got}, pero se envió la petición {sent}
+err.http.not_http	no es una respuesta HTTP: «{line}»
+err.http.doc_ended	el documento terminó antes de tiempo
+err.tls.not_trusted	certificado sin confianza
+err.render.stragglers	los renderizados anteriores de documentos difíciles siguen ejecutándose en segundo plano: espera un momento o reinicia el programa
+err.render.unsupported	este tipo de archivo no es compatible (PDF, JPEG, PNG, texto sin formato o datos de impresora ya preparados)
+err.render.page_memory	una página de {w}x{h} píxeles es demasiado grande para el presupuesto de memoria: usa una resolución menor
+err.render.too_many_pages	{n} páginas seleccionadas, más que el límite de {limit} páginas por trabajo: usa un intervalo de páginas
+render.what.prepare_image	Preparar la imagen
+plan.describe.passthrough	enviar el archivo como {language} (sin cambios)
+plan.describe.as_is	enviar el archivo tal cual: {mime} por {protocol}, los bytes del archivo sin cambios, sin convertir nada
+plan.describe.wrap_pdf	crear un PDF ({media}) y enviarlo
+plan.describe.raster	renderizar a {dpi} ppp, {format} en {media}, codificar como {language}
+plan.format.color	color
+plan.format.gray	gris
+plan.format.mono	blanco y negro
+plan.err.no_resolution	ninguna resolución utilizable
+plan.note.printer_bw	la impresora es en blanco y negro: se imprime en gris
+plan.note.pcl5_bw	PCL 5 imprime en blanco y negro (con tramado)
+plan.err.no_language	{name} no tiene ningún lenguaje de página configurado. Las impresoras raw, LPD y USB necesitan uno (el programa nunca adivina): `axross-printer info -P {name}` muestra lo que la impresora dice entender; después `axross-printer add {name} {uri} --language pclxl|pcl|ps|pdf|pwg|urf`.
+plan.warn.unlisted_format	la impresora no lista {mime} entre los formatos de documento que acepta: se envía igualmente, puede rechazarlo o imprimir basura
+plan.warn.ranges_printer	los intervalos de páginas se dejan a la impresora para {mime}: puede ignorarlos
+plan.warn.ranges_no_apply	intervalos de páginas ignorados: la impresora no los aplica y el archivo no se renderiza aquí
+plan.warn.ranges_render	intervalos de páginas ignorados: requieren renderizar y el archivo se envía tal cual
+plan.warn.color_ignored	modo de color ignorado: no se puede establecer para un archivo enviado tal cual
+plan.warn.quality_ignored	calidad ignorada: no se puede establecer para un archivo enviado tal cual
+plan.warn.paper_pjl	tamaño de papel ignorado: PJL no tiene nombre para él
+plan.warn.copies_once	no se pueden fijar las copias de un archivo enviado tal cual sin --pjl-wrap: se envía una vez
+plan.warn.duplex_raw	no se puede fijar la impresión a doble cara de un archivo enviado tal cual sin --pjl-wrap
+plan.warn.paper_raw	no se puede fijar el tamaño de papel de un archivo enviado tal cual sin --pjl-wrap
+plan.warn.colorquality_raw	no se pueden fijar el modo de color ni la calidad de un archivo enviado tal cual
+plan.warn.orientation	orientación ignorada: requiere renderizar y el archivo se envía tal cual
+plan.warn.scaling	escalado ignorado: requiere renderizar y el archivo se envía tal cual
+plan.warn.dpi_format	--dpi y --format ignorados: no se renderiza ni se convierte nada
+plan.note.pjl_envelope	una envoltura PJL (UEL, JOB, EOJ) rodea el archivo; los bytes del archivo no cambian
+plan.err.no_format	la impresora no lista ningún formato de documento que podamos producir (PDF, PWG Raster, URF, PCLm, PCL XL, PostScript)
+plan.err.duplex_missing	la impresora no ofrece {side} (indica: {list})
+plan.err.duplex_profile	{name} no está configurada para doble cara (añádela con --duplex)
+plan.err.file_vs_printer	este archivo es {kind}, pero {name} acepta {accepted}
+plan.note.copies_ready	no se añaden copias de datos ya preparados: decide el archivo
+plan.note.pdf_once	el PDF se envía una vez: envía el trabajo de nuevo para más copias
+plan.err.no_raster	{name} acepta {accepted}, pero nada de eso se puede producir aquí a partir de un documento {kind}
+plan.note.pclm_gray	PCLm no tiene modo de 1 bit: gris
+err.raster.no_pages	sin páginas
+err.raster.too_many_pages	demasiadas páginas
+err.raster.square	{format} necesita una resolución cuadrada
+err.raster.zero_res	la resolución es cero
+err.raster.pcl5_dpi	el raster PCL 5 necesita 75, 100, 150, 200, 300, 600 o 1200 ppp
+err.raster.pcl5_1bit	el raster PCL 5 acepta páginas de 1 bit (aplica antes el tramado)
+err.raster.pclm_pixels	PCLm necesita píxeles en gris o en color
+err.raster.pclxl_big	página demasiado grande para PCL XL (65535 píxeles)
+err.raster.urf_1bit	URF no tiene aquí modo de 1 bit: convierte antes a gris
+err.raster.page_dims	una página tiene dimensiones no válidas
+err.render.busy	todos los procesos de renderizado están ocupados
+err.render.crashed	el renderizador falló con este documento
+err.render.took_longer	{what} tardó más de {secs} s
+render.what.pdf_open	Abrir el PDF
+render.what.image_header	Leer la cabecera de la imagen
+render.what.text_layout	Maquetar el texto
+render.what.image_decode	Decodificar la imagen
+err.render.stopped	el renderizador se detuvo
+err.render.pdf_read	no se puede leer el PDF: {detail}
+err.render.pdf_empty	el PDF no tiene páginas
+err.render.pdf_pages	el PDF tiene demasiadas páginas
+err.render.img_read	no se puede leer la imagen: {detail}
+err.render.img_big	la imagen es demasiado grande
+err.render.img_decode	no se puede decodificar la imagen: {detail}
+err.render.file_big	el archivo es demasiado grande
+err.render.no_page	la página {n} no existe
+err.render.page_big	la página es demasiado grande con esta resolución
+err.render.printer_data	los datos ya preparados para la impresora no se renderizan
+err.render.job_took	renderizar el trabajo tardó más de {secs} s
+err.render.page_took	renderizar una página tardó más de {secs} s
+err.render.not_image	no es una imagen
+err.render.not_rendered	{what}: no se renderizó (usa una impresora que acepte PDF directamente, o un archivo más pequeño)
+err.render.inline_image	el PDF contiene una imagen en línea de {w} x {h} píxeles (unos {mib} MiB descodificada, el límite es {limit} MiB)
+err.render.stream_expands	el PDF contiene un flujo comprimido que se expande a más de {limit} MiB
+err.render.stream_may_expand	el PDF contiene un flujo comprimido que puede expandirse a más de {limit} MiB
+err.render.streams_total	los flujos del PDF suman más de {limit} MiB al descomprimirse
+err.render.image	el PDF contiene una imagen de {w} x {h} píxeles (unos {mib} MiB descodificada, el límite es {limit} MiB)
+err.text.long	texto de más de {mib} MiB
+err.text.pages	más de {pages} páginas de texto
+scan.uel_many	más de 100000 secuencias UEL (reinicio de la impresora)
+scan.pjl_odd	instrucción PJL con una palabra de comando extraña ({word})
+scan.pjl_not_allowed	la instrucción PJL @PJL {verb} no está en la lista de permitidas
+scan.pjl_lparm	PJL @PJL SET LPARM:{lang} {name} no está en la lista de permitidas
+scan.pjl_set	PJL @PJL SET {var} no está en la lista de permitidas
+scan.pjl_enter	PJL ENTER sin LANGUAGE
+scan.pjl_job	PJL JOB con un parámetro desconocido
+scan.lang_unknown	un lenguaje de página que el analizador no conoce (analizado como PostScript, de la forma más estricta)
+scan.ps_in_other	un programa PostScript dentro de datos de otro lenguaje
+scan.pdf_ps_xobject	XObject PostScript de PDF (/Subtype /PS): PostScript sin procesar para que lo ejecute la impresora
+scan.ps_in_pdf	un programa PostScript dentro de un PDF
+scan.pcl_fonts	la secuencia PCL ESC*c{val}F borra fuentes o las hace permanentes
+scan.pcl_macros	la secuencia PCL ESC&f{val}X borra macros o las hace permanentes
+scan.pcl_config	secuencia PCL ESC&b#W (configuración de la impresora)
+scan.ps_string_open	cadena PostScript sin terminar (el analizador no puede seguir el resto)
+scan.a85_open	cadena ASCII85 sin terminar
+scan.hex_open	cadena hexadecimal sin terminar
+scan.ps_bin_token	token binario de PostScript (bytes 0x80 a 0x9f): cualquier nombre de operador puede ocultarse en dos bytes
+scan.fonts_many	más de 64 programas de fuentes incrustados
+scan.hidden_word	palabra PostScript {word} oculta en un bloque de datos codificado
+scan.hidden_device	nombre de dispositivo PostScript %{dev} oculto en un bloque de datos codificado
+scan.currentfile	currentfile se lee directamente (el analizador no puede seguir dónde terminan los datos)
+scan.currentfile_chain	la cadena de filtros de currentfile no es '/ASCII85Decode filter'
+scan.name_password	nombre PostScript /{name}
+scan.name_dynamic	nombre PostScript /{name} (sirve para obtener y ejecutar un operador)
+scan.file_device	nombre de dispositivo de archivo PostScript ({name})
+scan.cvx	PostScript cvx (hace ejecutables los datos calculados)
+scan.exec	PostScript exec sobre algo que no es un procedimiento (un objeto calculado en tiempo de ejecución)
+scan.stopped	PostScript stopped sobre un objeto calculado (ejecuta cualquier objeto)
+scan.eexec	PostScript eexec fuera de un recurso de fuente (descifra y ejecuta datos)
+scan.quit	PostScript quit (detiene el intérprete; lo que sigue lo lee la detección de lenguaje de la impresora)
+scan.runlibfile	PostScript runlibfile (ejecuta un archivo guardado en la impresora)
+scan.word_parse	PostScript {word} (analiza o ejecuta datos, o lee la pila de diccionarios)
+scan.forall	PostScript forall sobre un diccionario (recorre systemdict: todos los operadores son alcanzables)
+scan.dict_get	una entrada de systemdict o statusdict obtenida con un nombre calculado
+scan.load_name	PostScript {word} de un nombre construido a partir de una cadena
+scan.put_proc	PostScript {word} en el procedimiento {proc} (código modificado en tiempo de ejecución)
+scan.file_write_mode	archivo PostScript en modo de escritura
+scan.file_writing	archivo PostScript abierto para escritura
+scan.file_mode_computed	archivo PostScript con un modo que no es una cadena literal
+scan.write_redefine	escritura PostScript en {dict} ({word}): los operadores pueden redefinirse
+scan.write_key	escritura PostScript en {dict} ({word}) con una clave que no es un ajuste de controlador conocido
+scan.word_found	palabra PostScript {word} (encontrada en texto o datos binarios)
+scan.device_name	nombre de dispositivo PostScript %{dev}
+scan.bin_in_ps	datos binarios dentro de PostScript (el analizador no puede seguir dónde terminan)
+scan.font_word	palabra PostScript {word} dentro de un programa de fuente incrustado
+scan.font_device	nombre de dispositivo PostScript %{dev} dentro de un programa de fuente incrustado
+run.scan.control	este archivo contiene comandos que controlan la propia impresora
+run.scan.dynamic	la impresora ejecutaría PostScript de este archivo que no se puede comprobar de antemano
+run.finding	{what} en el byte {offset}
+run.range_empty	el intervalo de páginas {range} no selecciona ninguna página de este documento de {pages} páginas
+run.not_raster	{lang} no es un lenguaje raster
+run.too_big	el trabajo codificado supera los {mib} MiB: baja la resolución, imprime menos páginas o usa una impresora que acepte PDF
+run.input_too_big	{path} es mayor de {mib} MiB
+run.own_pjl	el archivo ya trae su propio PJL: no se envuelve otra vez
+run.warning	aviso
+run.reading	leyendo el documento
+run.no_pdf_text	no hay PDF para el texto
+run.internal_asis	error interno: un plan «tal cual» llegó al renderizador
+run.printer_changed	la impresora ignoró o cambió estas opciones: {options}
+run.not_plain	{path} no es un archivo normal
+run.preview_big	{path} es demasiado grande para una vista previa (más de {mib} MiB)
+run.preview_none	son datos de impresora: no hay nada que previsualizar
+engine.err.unknown_printer	no hay ninguna impresora guardada «{arg}» ni es una dirección (consulta `axross-printer printers`, `discover`)
+info.usb_no_status	las impresoras USB no informan aquí de su estado por el bus
+info.connected	conectada
+info.reachable	accesible; esta impresora no informa de su estado
+info.err.jobs	solo las impresoras IPP tienen lista de trabajos (las raw, LPD y USB no devuelven ninguna)
+info.err.cancel	solo se pueden cancelar los trabajos IPP
+info.err.identify	Identify-Printer es una operación IPP
+upgrade.note.unpinned	su certificado aún no está fijado
+upgrade.note.differs	su certificado difiere del fijado
+upgrade.headline	esta impresora también habla {protocol} ({reasons})
+upgrade.note.unproven	{uri} también responde, pero no se pudo demostrar que sea esta impresora
+upgrade.note.usb_on_network	esta impresora USB también está en la red como {uri} (mismo {proof})
+upgrade.note.unencrypted	{uri} está disponible, sin cifrar
+upgrade.reason.encrypted	cifrado
+upgrade.reason.status	estado completo
+upgrade.reason.supplies	niveles de consumibles
+upgrade.reason.formats	negociación de formatos
+upgrade.reason.duplex	detección de doble cara
+upgrade.reason.direct	un puerto de datos directo en lugar de un protocolo de cola
+upgrade.reason.pjl	estado PJL
+upgrade.err.no_printer	no hay ninguna impresora guardada «{name}»
+upgrade.err.nothing_known	aún no se sabe nada de otros protocolos de esta impresora: ejecuta `axross-printer upgrade -P NAME --check`
+upgrade.err.not_endpoint	{target} no está entre los puntos finales encontrados para «{name}»
+upgrade.err.other_host	{target} está en otro host distinto de «{name}» ({host}): una impresora no se traslada a otro host. Guárdala de nuevo con `axross-printer add` si de verdad se movió
+upgrade.err.usb_other_host	aviso: {target} es otro host distinto de esta impresora USB. La identidad está poco demostrada (número de serie {serial}, que está impreso en la etiqueta y es público); la impresora no se cambia. Comprueba que {host} es tu impresora y repite con --confirm-other-host
+upgrade.unknown	desconocido
+upgrade.err.unproven	no se pudo demostrar que este punto final sea la misma impresora: no se cambió nada
+upgrade.err.weak	la identidad de {host} está poco demostrada (un identificador, un número de serie, no basta para trasladar una impresora a otro host): no se cambió nada
+upgrade.err.not_same	ese punto final responde con la identidad de otra impresora (otro UUID o número de serie): no se cambió nada
+upgrade.err.no_earlier	esta impresora no tiene una dirección anterior a la que volver
+upgrade.its_answers	sus respuestas
+upgrade.needs_trust	(primero hay que confirmar su certificado)
+upgrade.info	{headline} en {target} (la misma impresora, demostrado por {proof}). Cambia con: axross-printer upgrade -P {name} --to {to}{trust}
+gui.state.offline	sin conexión
+gui.state.ready	lista
+gui.state.printing	imprimiendo
+gui.state.attention	necesita atención
+gui.state.checking	comprobando...
+gui.state.unknown	desconocido
+gui.view.plain_allowed	Sin cifrar: todo lo que se imprima en esta impresora se puede leer en la red.
+gui.view.plain_chip	ipp:// sin cifrar
+gui.view.level_unknown	nivel desconocido
+gui.view.low	bajo
+gui.view.tagline	impresión directa por IPP, raw 9100, LPD y USB
+gui.view.theme_paper	Papel
+gui.view.theme_graphite	Grafito
+gui.view.about	Acerca de
+gui.view.settings	Ajustes
+gui.view.history	Historial
+gui.view.add_printer	Añadir impresora
+gui.view.section_printers	IMPRESORAS
+gui.view.no_printers	Aún no hay impresoras.
+gui.view.section_network	EN ESTA RED
+gui.view.scan	Buscar
+gui.view.found_ipv6	{addr} - dirección IPv6 global, comprueba que es tuya
+gui.view.add	Añadir
+gui.view.nothing_new	No se encontró nada nuevo.
+gui.view.switch_q	{headline} – ¿cambiar?
+gui.view.switch_detail	{target}  (la misma impresora, demostrado por {proof}). {trust}La impresora conserva su dirección anterior como respaldo.
+gui.view.needs_trust	Primero hay que confirmar su certificado.
+gui.view.switch	Cambiar
+gui.view.not_now	Ahora no
+gui.view.never	Nunca para esta impresora
+gui.view.before_switch	Antes del cambio esta impresora usaba {uri}.
+gui.view.switch_back	Volver atrás
+gui.view.no_selected	Ninguna impresora seleccionada
+gui.view.add_hint	Añade una impresora de la red, por su dirección o por USB.
+gui.view.print_dots	Imprimir...
+gui.view.refresh	Actualizar
+gui.view.identify	Identificar
+gui.view.identify_tip	hacer que la impresora pite y parpadee (IPP Identify-Printer)
+gui.view.files_setting	archivos: como dice el ajuste
+gui.view.files_asis	archivos: tal cual
+gui.view.files_converted	archivos: convertidos
+gui.view.as_setting	como dice el ajuste
+gui.view.send_asis	enviar los archivos tal cual cuando sea posible
+gui.view.always_convert	convertir siempre
+gui.view.asis_tip	Enviar un archivo tal cual, sin renderizarlo aquí, siempre que esta impresora acepte su formato
+gui.view.look_better	buscar protocolos mejores
+gui.view.look_tip	Tras una conexión correcta, el programa comprueba en segundo plano y como mucho una vez al día si la misma impresora también habla IPPS u otro protocolo que le convenga más. Desactivado: sin tráfico para esto.
+gui.view.really_remove	¿Seguro que quieres eliminar {name}?
+gui.view.keep	Conservar
+gui.view.remove	Eliminar
+gui.view.unreachable	No se puede alcanzar esta impresora: {error}
+gui.view.card_status	Estado
+gui.view.f_state	estado
+gui.view.from_sources	(de {sources})
+gui.view.f_reasons	motivos
+gui.view.f_message	mensaje
+gui.view.f_printed	impresas
+gui.view.pages_n.one	{count} página
+gui.view.pages_n.other	{count} páginas
+gui.view.card_supplies	Consumibles
+gui.view.card_paper	Papel y formatos
+gui.view.f_loaded	cargado
+gui.view.f_sides	caras
+gui.view.f_takes	acepta
+gui.view.card_speaks	Habla
+gui.view.card_queue	Cola
+gui.view.no_printer_jobs	No hay trabajos en la impresora.
+gui.view.card_jobs	Trabajos
+gui.view.no_joblist	Las impresoras raw, LPD y USB no llevan lista de trabajos. Los trabajos que enviaste están en el historial.
+gui.view.section_history	HISTORIAL
+gui.view.history_note	solo nombres e impresoras, nunca el contenido
+gui.view.clear	Vaciar
+gui.view.no_jobs_yet	Aún no hay trabajos.
+gui.view.history_row	{pages} pág., {result}

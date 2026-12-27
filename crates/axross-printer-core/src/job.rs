@@ -21,7 +21,7 @@ impl Duplex {
             "off" | "none" | "simplex" | "one-sided" => Duplex::Off,
             "long" | "long-edge" | "duplex" | "on" | "two-sided-long-edge" => Duplex::Long,
             "short" | "short-edge" | "tumble" | "two-sided-short-edge" => Duplex::Short,
-            o => return Err(Error::Usage(format!("--duplex: long, short or off, not {o:?}"))),
+            o => return Err(Error::Usage(t!("err.job.duplex", v = o))),
         })
     }
     /// The IPP `sides` keyword.
@@ -71,7 +71,7 @@ impl Quality {
             "draft" => Quality::Draft,
             "normal" => Quality::Normal,
             "high" => Quality::High,
-            o => return Err(Error::Usage(format!("--quality: draft, normal or high, not {o:?}"))),
+            o => return Err(Error::Usage(t!("err.job.quality", v = o))),
         })
     }
     pub fn ipp(self) -> i32 {
@@ -107,7 +107,7 @@ impl Scaling {
             "fit" => Scaling::Fit,
             "fill" => Scaling::Fill,
             "none" => Scaling::None,
-            o => return Err(Error::Usage(format!("--scale: fit, fill or none, not {o:?}"))),
+            o => return Err(Error::Usage(t!("err.job.scale", v = o))),
         })
     }
     pub fn ipp(self) -> &'static str {
@@ -128,7 +128,7 @@ impl PageRanges {
     pub fn parse(s: &str) -> Result<PageRanges> {
         let mut v = Vec::new();
         for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-            let bad = || Error::Usage(format!("bad page range {part:?} (like 1-3,7,10-)"));
+            let bad = || Error::Usage(t!("err.job.range", v = part));
             let (a, b) = match part.split_once('-') {
                 Some((a, "")) => (a.parse::<u32>().map_err(|_| bad())?, u32::MAX),
                 Some(("", b)) => (1, b.parse::<u32>().map_err(|_| bad())?),
@@ -144,10 +144,10 @@ impl PageRanges {
             v.push((a, b));
         }
         if v.is_empty() {
-            return Err(Error::Usage("empty page range".into()));
+            return Err(Error::Usage(t!("err.job.range_empty")));
         }
         if v.len() > 64 {
-            return Err(Error::Usage("too many page ranges".into()));
+            return Err(Error::Usage(t!("err.job.range_many")));
         }
         v.sort();
         // merge
@@ -247,12 +247,12 @@ impl Default for JobOptions {
 impl JobOptions {
     pub fn validate(&self) -> Result<()> {
         if self.copies == 0 || self.copies > 999 {
-            return Err(Error::Usage("--copies: 1 to 999".into()));
+            return Err(Error::Usage(t!("err.job.copies")));
         }
         if let Some(d) = self.dpi
             && !(72..=1200).contains(&d)
         {
-            return Err(Error::Usage("--dpi: 72 to 1200".into()));
+            return Err(Error::Usage(t!("err.job.dpi")));
         }
         if let Some(m) = &self.media {
             MediaSize::resolve(m)?;
@@ -287,8 +287,7 @@ impl MediaSize {
             "5x7" => "na_5x7_5x7in",
             _ => s,
         };
-        Self::from_pwg(alias)
-            .ok_or_else(|| Error::Usage(format!("unknown paper size {s:?} (a4, letter, ... or iso_a4_210x297mm)")))
+        Self::from_pwg(alias).ok_or_else(|| Error::Usage(t!("err.job.paper", v = s)))
     }
 
     pub fn from_pwg(name: &str) -> Option<MediaSize> {

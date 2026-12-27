@@ -1,0 +1,25 @@
+# Texts that are the same in more than one language on purpose (protocol and command names, key names, units).
+unused-key reason.*
+identical-key cli.err.add_address
+identical-key cli.err.cancel_usage
+identical-key cli.err.offline_lang
+identical-key cli.err.print_usage
+identical-key cli.err.remove_usage
+identical-key cli.help.print_basic
+identical-key cli.label.info
+identical-key cli.label.model
+identical-key cli.msg.dry_summary
+identical-key err.mdns
+identical-key err.snmp.detail
+identical-key gui.add.address_hint
+identical-key gui.add.tab_usb
+identical-key gui.files.col_name
+identical-key gui.files.enter
+identical-key gui.files.home
+identical-key gui.files.place_downloads
+identical-key gui.kind.folder
+identical-key gui.print.quality_normal
+identical-key gui.settings.language_auto
+identical-key gui.state.offline
+identical-key gui.view.card_status
+identical-key reason.offline

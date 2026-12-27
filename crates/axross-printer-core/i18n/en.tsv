@@ -1,0 +1,934 @@
+gui.trust.waiting	the printer's certificate is waiting for your answer
+gui.trust.too_many	too many certificate questions are waiting: answer them, then try again
+gui.trust.not_trusted	the printer's certificate was not trusted
+gui.release.queue	{why}. Print the file again after answering the question.
+gui.release.print	{why}. Print again after answering the question.
+gui.release.check	{why}. Press Check again after answering the question.
+gui.what.printer	printer
+gui.what.probe	probe
+gui.what.print	print
+gui.what.job_list	job list
+gui.what.switch	switch
+gui.err.printer_list	the printer list: {error}
+gui.msg.saved	saved {name}
+gui.msg.removed	removed {name}
+gui.progress.rendering_head	rendering
+gui.progress.rendering	rendering page {done} of {total}
+gui.progress.sending_head	sending
+gui.progress.sending	sending {sent} of {total}
+gui.progress.accepted	accepted by the printer as job {id}
+gui.progress.sent	sent
+gui.progress.job_state	job {state}
+gui.done.sent_job	sent to {printer}, job {id}
+gui.done.sent	sent to {printer}
+gui.done.cancel	cancel {id} on {printer}
+gui.done.identify	identify {printer}
+gui.done.choice_not_saved	{printer}: the choice could not be saved
+gui.msg.done	{what}: done
+gui.msg.switched	{printer} now uses {uri}; the earlier address is kept (Switch back)
+gui.err.switch_failed	could not switch {printer}: {error}
+gui.err.settings	settings: {text}
+gui.msg.add_first	add a printer first
+gui.err.copies_number	copies: a number
+gui.refused.control	Not sent: this file contains commands that control the printer itself ({shown}). The app never sends these. Print a PDF or an image instead (the app converts those itself). If you wrote the file and trust it, the command line can send it (axross-printer print --allow-printer-control).
+gui.refused.declined	Not sent: you chose not to let the printer run the code of this file.
+gui.add.check_first	check the printer first
+gui.add.choose_language	choose the page language of this printer (the tool never guesses)
+gui.err.no_worker_job	could not start a worker for this job (out of threads?)
+gui.err.no_worker_preview	could not start a worker for the preview
+gui.err.unknown_option	unknown option {opt}
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nStarted from a terminal, the window goes to the background and the prompt comes back\n(its output: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   stay in the terminal\n--debug            stay in the terminal and log to it\n--lang xx          language of the texts: de, en, pl, es (also AXROSS_LANG; default: the system language, else de)\n--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry
+cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 hex digits)
+cli.err.replace_pin	--replace-pin needs --trust-fingerprint (the new fingerprint, compared by you)
+cli.err.strict_vs_off	--strict-scan and --no-scan-warnings contradict each other
+cli.err.user_needs_password	--user needs --password-file, --password-stdin or AXROSS_PRINTER_PASSWORD
+cli.err.printer_needed	-P PRINTER is needed (a saved name or an address)
+cli.err.remove_usage	remove NAME
+cli.err.unknown_command	unknown command “{cmd}”
+cli.err.upgrade_saved	upgrade works on a saved printer (`axross-printer add NAME ADDRESS`)
+cli.err.marked	{name} is marked {mark}: `axross-printer upgrade -P {name} --probe` allows the check again
+cli.mark.no_probe	do not probe
+cli.mark.never	never (no suggestions)
+cli.err.to	--to: ipps, ipp or raw, not “{v}”
+cli.err.no_answer_as	{name} does not answer as {proto} (or not as the same printer)
+cli.err.nothing_to_switch	nothing to switch to
+cli.err.plain_ipp	plain ipp:// is unencrypted and an opt-in per printer: save the printer with --allow-plain-ipp first
+cli.err.add_usage	add NAME ADDRESS  (or: add NAME --usb [N])
+cli.err.no_usb	no such USB printer: see `axross-printer discover --usb`
+cli.err.add_address	add NAME ADDRESS
+cli.err.language	--language: pclxl, pcl, ps, pdf, pwg, urf, pclm, not “{v}”
+cli.err.ipp_plain	ipp:// is not encrypted. Use ipps://, or save this printer with --allow-plain-ipp if it cannot do TLS.
+cli.err.no_language_reported	the printer does not say what it speaks: add --language pclxl|pcl|ps|pdf|pwg|urf (the tool never guesses)
+cli.err.cannot_ask	could not ask the printer what it speaks ({error}): add --language pclxl|pcl|ps|pdf|pwg|urf (the tool never guesses)
+cli.err.need_language	raw, LPD and USB printers need --language (the tool never guesses)
+cli.err.orientation	--orientation: portrait or landscape, not “{v}”
+cli.err.format	--format: auto, pdf, pwg, urf, pclm, pclxl, pcl, ps, jpeg or text, not “{v}”
+cli.err.continue_vs_stop	--continue-on-error and --stop-on-error contradict each other
+cli.err.print_usage	print FILE... -P PRINTER
+cli.err.pjl_wrap	--pjl-wrap goes with --as-is (the envelope around a file sent as it is)
+cli.err.asis_vs_render	--as-is and --render contradict each other
+cli.err.offline_lang	--offline LANG: pdf, pwg, urf, pclm, pclxl, pcl, ps
+cli.err.save_one	--save takes one file
+cli.err.offline_needs	--offline needs --save FILE or --dry-run
+cli.err.cancel_usage	cancel -P PRINTER JOBID
+cli.err.cannot_start	cannot start {path}: {error}
+cli.err.number	--{name}: a number, not “{v}”
+cli.err.unknown_option	unknown option {opt}
+cli.err.needs_value	--{name} needs a value
+cli.err.takes_no_value	--{name} takes no value
+cli.trust.presents	The printer {host} presents a certificate that is not pinned yet:
+cli.trust.ask	Compare this with the printer's display or web page. Trust it and pin it? [type yes]
+cli.trust.yes	yes
+cli.trust.not_trusted	the certificate of {host} is not trusted yet
+cli.trust.compare	Compare the fingerprint with the printer's own display or web page, then run again with
+cli.trust.changed	THE CERTIFICATE OF {host} CHANGED
+cli.trust.changed_hint	This can be a firmware update or someone in the way. If you know the change is yours, replace the pin explicitly:
+cli.hint.dynamic	This is a warning, not a verdict: many drivers write PostScript like this. If you trust the file, send it for this one job with --allow-dynamic-ps. Otherwise print a PDF or an image: axross-printer converts those itself and the printer never runs the author's program (docs/SCANNER.md).
+cli.hint.control	The scanner is a heuristic, not a guarantee (docs/SCANNER.md). If you wrote or fully trust the file, send it with --allow-printer-control; otherwise print a PDF or an image, which axross-printer converts itself.
+cli.msg.warning	warning
+cli.msg.help_hint	axross-printer --help lists the commands
+cli.msg.removed	removed {name}
+cli.msg.auto_failed	could not switch {name} automatically: {error}
+cli.msg.switched_auto	{name} now uses {uri} (the same printer; the earlier address is kept, `axross-printer upgrade -P {cmd_name} --revert` goes back)
+cli.msg.switched	{name} now uses {uri} (the earlier address is kept)
+cli.msg.not_switched	not switched: {error}
+cli.msg.never	no more suggestions, and no more looking for other protocols
+cli.msg.no_probe	no traffic to look for other protocols
+cli.msg.probe_again	may look for other protocols again
+cli.msg.back_to	back to {uri}
+cli.msg.suggestion	{headline} at {target} (shown by {proof})
+cli.msg.no_better	no better protocol found for this printer
+cli.msg.now	now {uri}  (the earlier address is kept: `axross-printer upgrade -P {name} --revert` goes back)
+cli.msg.no_printers	no saved printers: `axross-printer discover`, then `axross-printer add NAME ADDRESS`
+cli.msg.looking	looking for printers for {secs} s (mDNS)...
+cli.msg.global_ipv6	(a global IPv6 address, not a private network: check that this is your printer)
+cli.msg.none_mdns	none found by mDNS (is the printer on this network segment? try --subnet 192.168.1.0/24 or add it by address)
+cli.msg.probing	probing {cidr} (631, 9100, 515)...
+cli.msg.no_usb	no USB printer found (permissions? docs/USB.md)
+cli.msg.plain_warning	WARNING: {name} will be used over plain ipp:// - everything you print to it can be read on the network.
+cli.msg.language	language: {lang} (reported by the printer through {src}; it speaks: {speaks})
+cli.msg.saved_anyway	note: could not reach the printer now ({error}); saved anyway
+cli.msg.saved	saved {name}: {uri}{lang}
+cli.msg.saved_lang	language {lang}
+cli.label.speaks	speaks
+cli.label.note	note
+cli.msg.rendering	rendering page {done}/{total}
+cli.msg.sent_file	sent {file} ({bytes} bytes)
+cli.msg.validate_ok	accepted
+cli.msg.validate_refused	refused: {error}
+cli.msg.note	note: {note}
+cli.msg.scan_warnings.one	{count} scan warning, see above: {what}
+cli.msg.scan_warnings.other	{count} scan warnings, see above: {what}
+cli.msg.nothing_sent	nothing was sent
+cli.msg.file_sent	the file was sent
+cli.msg.dry_summary	{bytes} bytes, {pages}
+cli.msg.written_to	written to {path}
+cli.msg.sent_bytes	sent {bytes} bytes
+cli.msg.pjl_split	{file} of them the file, the rest the PJL envelope
+cli.msg.job	job {id}
+cli.msg.summary_checked	{ok} of {total} files checked, {failed} failed
+cli.msg.summary_printed	{ok} of {total} files printed, {failed} failed
+cli.msg.not_tried	{count} not tried (--stop-on-error)
+cli.msg.no_jobs	no jobs
+cli.msg.job_cancelled	job {id} cancelled
+cli.msg.identified	{name} was asked to beep and flash
+cli.msg.pin_removed	pin of {host} removed
+cli.msg.pinned	pinned {fp}
+cli.msg.no_pin	no certificate pinned
+cli.msg.history_cleared	history cleared
+cli.msg.pages.one	{count} page
+cli.msg.pages.other	{count} pages
+cli.msg.no_jobs_yet	no jobs yet
+history.sent	sent
+cli.label.state	state
+cli.label.reasons	reasons
+cli.label.message	message
+cli.label.pages	pages
+cli.label.pages_printed.one	{count} printed
+cli.label.pages_printed.other	{count} printed
+cli.label.supplies	supplies
+cli.label.source	source
+cli.label.model	model
+cli.label.info	info
+cli.label.location	location
+cli.label.device_id	device id
+cli.label.features	features
+cli.label.formats	formats
+cli.label.preferred	preferred
+cli.label.colour	colour
+cli.label.sides	sides
+cli.label.media	media
+cli.label.loaded	loaded
+cli.label.copies	copies
+cli.label.ranges	ranges
+cli.label.ranges_ok	page-ranges supported
+cli.label.auth	auth
+cli.label.security	security
+cli.label.now	now
+cli.label.subject	subject
+cli.label.issuer	issuer
+cli.label.self_signed	self-signed
+cli.label.valid	valid
+cli.label.valid_range	{from} to {to}
+cli.label.pinned	pinned
+cli.label.low	LOW
+cli.label.not_accepting	not accepting jobs
+job.state.pending	pending
+job.state.held	held
+job.state.processing	processing
+job.state.stopped	stopped
+job.state.canceled	canceled
+job.state.aborted	aborted
+job.state.completed	completed
+job.state.unknown	unknown
+printer.state.idle	idle
+printer.state.processing	printing
+printer.state.stopped	stopped
+printer.state.unknown	unknown
+reason.paused	paused
+reason.offline	offline
+reason.unspecified	see the printer's own message
+reason.supply_low	supply almost empty
+reason.supply_empty	supply empty
+reason.media_low	paper almost out
+reason.media_empty	out of paper
+reason.media_jam	paper jam
+reason.cover_open	cover or door open
+reason.tray_missing	tray missing
+reason.output_full	output tray full or missing
+reason.waste_full	waste container (almost) full
+reason.spool_full	spool area full
+reason.shutdown	shutting down
+reason.connecting	connecting to the device
+reason.timed_out	timed out
+reason.pausing	moving to pause
+reason.service	needs service
+cli.help.intro	axross-printer: print directly to the printer (IPP, raw 9100, LPD, USB), no print system needed
+cli.help.usage_title	USAGE
+cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       save a USB printer (N: its number in `discover --usb`)\n        (add ... --as-is | --render: this printer gets files as they are whenever it takes the format | never)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer gui [--foreground]
+cli.help.upgrade	UPGRADE  After a successful connection the tool looks, within a few seconds and at most once a day, whether the SAME\n  printer (proven by UUID, serial number or MAC, never by the address alone) also speaks a better protocol, and says so\n  in an `info:` line on stderr. It never switches by itself unless settings.toml has auto_upgrade_ipps = true.\n  upgrade -P NAME          check now and switch to the suggestion (the old address is kept as a fallback)\n  upgrade ... --check      only say what was found      --to ipps|ipp|raw   choose the protocol\n  upgrade ... --revert     back to the earlier address  --never   no more suggestions, no more probing\n  upgrade ... --no-probe   send no traffic at all to look for other protocols (--probe allows it again)\n  --no-upgrade-check       skip the check in this run   (add ... --no-probe saves the printer that way)\n  Plain ipp:// is only mentioned (“available, unencrypted”) unless the printer was saved with --allow-plain-ipp.
+cli.help.printer_is	PRINTER is a saved name or an address: ipps://host/ipp/print  socket://host[:9100]  lpd://host/queue  usb://Make/Model
+cli.help.print_title	PRINT OPTIONS
+cli.help.print_basic	-n, --copies N     --duplex long|short|off     --media a4|letter|iso_a4_210x297mm\n  --color | --gray | --mono     --quality draft|normal|high     --pages 1-3,7\n  --orientation portrait|landscape     --scale fit|fill|none     --dpi N\n  --format auto|pdf|pwg|urf|pclm|pclxl|pcl|ps|jpeg|text     --title TEXT     --hide-name
+cli.help.print_asis	--as-is, --raw-file   send the file's bytes exactly as they are: nothing rendered, converted or wrapped. The format\n                    is announced as sniffed (IPP: application/pdf, .../postscript, image/jpeg, ... or application/octet-stream;\n                    a format the printer does not list is warned about and sent anyway). Options that need\n                    rendering (scaling, dpi, orientation, page ranges on raw printers) are ignored with a warning;\n                    IPP job attributes (copies, sides, media, colour, page ranges the printer applies) still go along.\n  --pjl-wrap        with --as-is to raw 9100, LPD or USB: add only the PJL envelope (UEL, JOB, EOJ) and carry\n                    copies, duplex and paper in it. Without it the bytes only, even if the printer's profile says pjl\n  --render          never send as it is in this run (overrides the setting and the printer's own choice)
+cli.help.print_more	--continue-on-error   with several files (the default): a file that fails does not stop the others\n  --stop-on-error       with several files: stop after the first one that fails (the rest are not tried)\n  --dry-run         show the plan and convert, send nothing\n  --save FILE       write the converted data to FILE instead of sending it\n  --offline LANG    plan and convert without a printer (with --save), e.g. --offline pwg\n  --wait            wait until an IPP job is finished\n  --no-scan-warnings   do not scan ready-made files at all, no warnings (settings.toml: scan_warnings = false)\n  --strict-scan        refuse files with printer-control commands and PostScript that runs code that cannot be\n                       checked (settings.toml: strict_scan = true); then --allow-dynamic-ps lets one such file\n                       through and --allow-printer-control lifts the check for one job. In the default mode\n                       (warn only, file sent) these two options are accepted and do nothing.
+cli.help.conn_title	CONNECTION OPTIONS
+cli.help.conn	--timeout S                  per-request time budget (default 15)\n  --trust-fingerprint SHA256:..  trust this certificate (ipps), pin it on success\n  --replace-pin                with --trust-fingerprint: replace a CHANGED pin (explicit, never automatic)\n  --insecure-tls               accept any certificate for this one command (never stored)\n  --allow-plain-ipp            allow ipp:// (unencrypted) for an address given on the command line\n  --user NAME  --password-file FILE | --password-stdin     (or AXROSS_PRINTER_PASSWORD)\n  --community NAME             SNMP community (default public)\n  --json                       machine-readable output\n  --debug                      log to the terminal too
+cli.help.lang	--lang xx                     language of the texts: de, en, pl, es (also AXROSS_LANG; default: the system language, else de)
+cli.help.exit_title	EXIT CODES
+cli.help.exit	0 ok   1 local error   2 usage   3 printer unreachable   4 printer refused   5 certificate trust   6 conversion failed\n            (print with several files: 0 all went, 1 at least one failed, with a result line per file and a summary)
+err.unreachable	printer unreachable: {detail}
+err.rejected	the printer refused: {status}
+err.rejected_msg	the printer refused: {status}: {message}
+err.trust.unknown	unknown certificate of {host}: {fingerprint} (not trusted yet)
+err.trust.changed	THE CERTIFICATE OF {host} CHANGED: pinned {old}, now {new}
+err.conversion	conversion failed: {detail}
+err.timeout	timed out: {detail}
+err.cancelled	cancelled
+err.protocol	bad answer from the printer: {detail}
+err.refusal.control	refused: this file is sent to the printer as it is, and it contains commands that control the printer itself
+err.refusal.dynamic	this file makes the printer run PostScript code that cannot be checked in advance: the printer would run arbitrary code from the file
+err.refusal.more	and {n} more
+err.uri.escape	bad %-escape in “{s}”
+err.uri.utf8	the address is not UTF-8
+err.uri.not_address	not a printer address: “{s}”
+err.uri.scheme	unknown scheme “{s}” (ipp, ipps, socket, lpd, usb)
+err.uri.too_long	address too long
+err.uri.credentials	credentials in an address are not accepted (use --password-file)
+err.uri.ipv6	bad IPv6 address
+err.uri.host	bad host in “{s}”
+err.uri.port	bad port in “{s}”
+err.uri.path	bad path in “{s}” (printable ASCII only, no spaces, ? or #, well-formed %XX escapes)
+err.uri.queue	bad LPD queue name in “{s}” (letters, digits and . _ - only)
+err.job.duplex	--duplex: long, short or off, not “{v}”
+err.job.quality	--quality: draft, normal or high, not “{v}”
+err.job.scale	--scale: fit, fill or none, not “{v}”
+err.job.range	bad page range “{v}” (like 1-3,7,10-)
+err.job.range_empty	empty page range
+err.job.range_many	too many page ranges
+err.job.copies	--copies: 1 to 999
+err.job.dpi	--dpi: 72 to 1200
+err.job.paper	unknown paper size “{v}” (a4, letter, ... or iso_a4_210x297mm)
+err.net.lookup	looking up {host}
+err.net.no_address_for	no address for {host}
+err.net.lookup_failed	{host}: lookup failed
+err.net.connecting	connecting to {host}:{port}
+err.net.connect_timeout	connect timed out
+err.net.no_address	no address
+err.net.budget	time budget used up
+err.net.no_data	no data from the printer
+err.net.no_more	the printer takes no more data
+err.store.busy	another axross-printer is writing the settings: try again
+err.store.too_large	{path} is too large
+err.store.pin	a pin is 64 hex digits
+err.store.name	bad printer name “{v}” (letters, digits, - _ . and space, up to 64)
+err.store.no_home	no home folder for the configuration
+settings.damaged	settings.toml is damaged and was ignored ({error}): {how}
+settings.damaged.last	the last settings that were saved stay in force
+settings.damaged.defaults	the defaults are used
+settings.damaged.strict	strict scanning stays ON (the damaged file mentions it)
+settings.damaged.kept	the damaged file was kept as {name}
+gui.detach.no_state	no state folder (HOME is not set) for its log - started in the foreground
+gui.detach.cannot_write	cannot write its log {path} - started in the foreground
+gui.detach.no_background	could not start in the background ({error}) - started here
+gui.detach.failed	axross-printer-gui could not start:
+gui.detach.log_hint	(its log: {path}; --foreground runs it in this terminal)
+gui.detach.starting	axross-printer-gui is starting in the background (its log: {path})
+gui.button.cancel	Cancel
+gui.button.close	Close
+gui.button.print	Print
+gui.button.browse	Browse
+gui.button.check	Check
+gui.button.up	Up
+gui.scan.banner_control	Warning: this file contains commands that control the printer. It is sent anyway.
+gui.scan.banner_dynamic	Warning: the printer will run code from this file that cannot be checked. It is sent anyway.
+gui.scan.hide_details	hide details
+gui.scan.details	details
+gui.scan.more	and {n} more
+gui.scan.heuristic	A heuristic, not a verdict: many drivers write files like this (docs/SCANNER.md).
+gui.about.title	About axross-printer
+gui.about.license	Licensed under the Apache License 2.0.
+gui.about.fonts	Fonts
+gui.about.fonts_full	Full licence texts of the fonts
+gui.settings.title	Settings
+gui.settings.section_asis	DOCUMENTS SENT AS THEY ARE (PostScript, PCL, PDF)
+gui.settings.scan_warnings	Warn about printer-control commands and code that cannot be checked
+gui.settings.scan_warnings_tip	On by default. The file is looked through before it is sent and a warning with the reasons is shown; the file is still sent. Off: the file is not scanned and nothing is shown.
+gui.settings.strict	Refuse files with printer-control commands (strict mode)
+gui.settings.strict_tip	Off by default. On: a file with named printer-control commands is not sent, and PostScript that runs code that cannot be checked is sent only after you agree for that one file.
+gui.settings.heuristic	The scan is a heuristic, not a guarantee (docs/SCANNER.md).
+gui.settings.section_conversion	CONVERSION
+gui.settings.as_is	Always send files as they are when possible
+gui.settings.as_is_tip	Off by default. On: a file in a format the printer takes (a PDF to a PDF printer, PostScript to a PostScript printer) goes out byte for byte, with no rendering here and no PJL wrapper. A printer can have its own choice (printer page). Other files are converted as usual.
+gui.settings.parallel	Files sent at the same time in an “all at once” batch:
+gui.settings.parallel_tip	Each job holds its file in memory and a printer takes only a few jobs at a time; the rest of the batch waits for a free place.
+gui.settings.section_protocols	PROTOCOLS
+gui.settings.auto_ipps	Automatically switch to IPPS when the same printer offers it
+gui.settings.auto_ipps_tip	Off by default: a better protocol is only suggested on the printer's page. On: a printer proven to be the same device is switched to IPPS by itself (the old address is kept as a fallback). A certificate seen for the first time is still confirmed by you; plain ipp:// is never chosen this way.
+gui.settings.section_language	LANGUAGE
+gui.settings.language	Language:
+gui.settings.language_auto	System
+gui.settings.language_tip	“System” follows the language of the computer; if that is not German, English, Polish or Spanish, German is used. The command line options --lang and AXROSS_LANG win over this setting.
+gui.print.field_file	File
+gui.print.batch_summary	{n} files, one job each
+gui.print.and_more	and {n} more
+gui.print.first_file	The plan and the preview show the first file.
+gui.print.path_hint	path, or drop a file here
+gui.print.field_send	Send
+gui.print.one_by_one	one after the other
+gui.print.all_at_once	all at once
+gui.print.only_ipp_parallel	Only IPP printers take several jobs at the same time
+gui.print.field_printer	Printer
+gui.print.field_copies	Copies
+gui.print.field_duplex	Two-sided
+gui.print.duplex_off	off
+gui.print.duplex_long	long edge
+gui.print.duplex_short	short edge
+gui.print.field_paper	Paper
+gui.print.paper_default	printer default
+gui.print.field_color	Colour
+gui.print.color_auto	auto
+gui.print.color_color	colour
+gui.print.color_gray	gray
+gui.print.color_mono	black and white
+gui.print.field_quality	Quality
+gui.print.quality_draft	draft
+gui.print.quality_normal	normal
+gui.print.quality_high	high
+gui.print.field_pages	Pages
+gui.print.pages_hint	all  (like 1-3,7)
+gui.print.field_scaling	Scaling
+gui.print.scale_fit	fit
+gui.print.scale_fill	fill
+gui.print.scale_none	actual size
+gui.print.field_orientation	Orientation
+gui.print.orient_portrait	portrait
+gui.print.orient_landscape	landscape
+gui.print.field_asis	As it is
+gui.print.asis_check	Send file as it is (no conversion)
+gui.print.asis_on_tip	The file's bytes go out unchanged: nothing is rendered or wrapped here. Options that need rendering are ignored.
+gui.print.asis_off_tip	Off: documents are converted for this printer when it needs it.
+gui.print.section_plan	WHAT WILL BE SENT
+gui.print.choose_file	choose a file
+gui.print.working	working it out...
+gui.print.printing	Printing...
+gui.print.print_n	Print {n} files
+gui.print.cancel_job	Cancel job
+gui.print.section_preview	PREVIEW
+gui.print.no_file	No file chosen
+gui.file.choose_title	Choose a file
+gui.add.title	Add a printer
+gui.add.tab_network	On the network
+gui.add.tab_address	By address
+gui.add.tab_usb	USB
+gui.add.scan_again	Scan again
+gui.add.looking	Looking for printers...
+gui.add.none_found	No printer answered. Is it on this network segment? Use By address.
+gui.add.global_ipv6	global IPv6 address: check it is your printer
+gui.add.address_hint	ipps://printer.local/ipp/print   socket://10.0.0.5   lpd://10.0.0.5/raw
+gui.add.host_only	A host name alone is taken as ipps://host/ipp/print.
+gui.add.no_usb	No USB printer found. On Linux the user needs access to /dev/usb/lp* or the device (docs/USB.md).
+gui.add.plain_title	This address is plain ipp:// - not encrypted
+gui.add.plain_body	Everything you print to this printer, and the printer's answers, can be read by anyone on the network path. Use ipps:// if the printer can do TLS. Allow plain ipp:// only for this printer and only if it cannot.
+gui.add.plain_allow	Use unencrypted ipp:// for this printer
+gui.add.plain_no	Do not
+gui.add.asking	asking the printer...
+gui.add.speaks	speaks
+gui.add.nothing_told	nothing it told us
+gui.add.page_language	page language
+gui.add.choose	choose...
+gui.add.never_guessed	never guessed: pick what the printer speaks
+gui.add.name	name
+gui.add.paper	paper
+gui.add.duplex_check	can print two-sided
+gui.add.hint_check	Choose a printer above, or type an address and press Check.
+gui.add.save	Save printer
+gui.dynamic.title	The printer would run code that cannot be checked
+gui.dynamic.body	This PostScript file builds or looks up code while it runs. The printer will run arbitrary PostScript from this file, and no check in advance can say what it does. Many printer drivers write files like this, so it is not proof of an attack. Send it only if you made the file or trust where it came from. Printing a PDF or an image never has this problem.
+gui.dynamic.why	Why this file is flagged
+gui.dynamic.never	Operations that change the printer itself (its disk, passwords, system parameters) are never sent, whatever you choose here.
+gui.dynamic.dont_send	Do not send
+gui.dynamic.send_anyway	Send anyway (this file only)
+gui.dynamic.send_batch	Send this and the {n} remaining files of the batch anyway
+gui.dynamic.batch_tip	Named printer-control operations are still refused for every file
+gui.trust.title_changed	The printer's certificate CHANGED
+gui.trust.body_changed	This can be a firmware update, a replaced network card, or somebody in the way. Do not continue unless you know why.
+gui.trust.title_new	Trust this printer's certificate?
+gui.trust.body_new	The printer has not been seen before. Compare the fingerprint with the one on the printer's own display or web page. If they match, the certificate is pinned and checked on every later connection.
+gui.trust.f_printer	printer
+gui.trust.f_pinned	pinned
+gui.trust.f_now	now
+gui.trust.f_fingerprint	fingerprint
+gui.trust.f_subject	subject
+gui.trust.f_issuer	issuer
+gui.trust.f_valid	valid
+gui.trust.self_signed	(self-signed)
+gui.trust.valid_range	{from} to {to}
+gui.trust.confirm_replace	I compared the new fingerprint with the printer and want to replace the pin
+gui.trust.replace	Replace the pin
+gui.trust.keep	Keep the old pin and stop
+gui.trust.trust	Trust and pin
+gui.tab.printer	Printer
+gui.tab.files	Files
+gui.files.back	Back
+gui.files.forward	Forward
+gui.files.up	Up
+gui.files.home	Home
+gui.files.reload	Reload
+gui.files.path_hint	path (~ is your home folder)
+gui.files.filter_hint	Filter as you type (a*.pdf); Enter: search subfolders
+gui.files.stop_search	Stop search
+gui.files.search_sub	Search subfolders
+gui.files.back_to_folder	Back to the folder
+gui.files.hidden	Hidden
+gui.files.all_files	All files
+gui.files.all_files_tip	Also show files that cannot be printed
+gui.files.new_folder	New folder
+gui.files.rename	Rename
+gui.files.copy	Copy
+gui.files.cut	Cut
+gui.files.paste	Paste
+gui.files.delete	Delete
+gui.files.delete_tip	Delete key; permanent
+gui.files.reveal	Show in file manager
+gui.files.bookmark_folder	Bookmark folder
+gui.files.print_dots	Print...
+gui.files.print_folder	Print folder...
+gui.files.print_one	Print 1 file...
+gui.files.enter	Enter
+gui.files.places	PLACES
+gui.files.volumes	VOLUMES
+gui.files.bookmarks	BOOKMARKS
+gui.files.none_yet	none yet
+gui.files.remove_bookmark	remove the bookmark
+gui.files.recent	RECENT
+gui.files.section_preview	PREVIEW
+gui.files.select_to_preview	Select a file to see its first page or lines.
+gui.files.page_1_of	page 1 of {pages}
+gui.files.col_name	Name
+gui.files.col_size	Size
+gui.files.col_type	Type
+gui.files.col_modified	Modified
+gui.files.reading	reading the folder...
+gui.files.slow	This folder is slow to answer (a network folder?). You can go elsewhere meanwhile.
+gui.files.searching	searching...
+gui.files.nothing_found	nothing found
+gui.files.empty	this folder is empty
+gui.files.all_hidden	nothing to show here: all files are hidden by the filter (All files shows everything)
+gui.files.link_suffix	{name} (link)
+gui.files.open	Open
+gui.files.print_selected	Print selected...
+gui.files.delete_dots	Delete...
+gui.files.bookmark	Bookmark
+gui.files.drag.one	{count} item: drop on a printer to print
+gui.files.drag.other	{count} items: drop on a printer to print
+gui.files.create	Create
+gui.files.apply	Apply
+gui.files.exists_title	A file with this name is already there
+gui.files.replace	Replace
+gui.files.keep_both	Keep both
+gui.files.delete_title.one	Delete {count} item for good?
+gui.files.delete_title.other	Delete {count} items for good?
+gui.files.delete_body	There is no trash: deleted files cannot be recovered. A folder is deleted with everything in it; a link is removed, not what it points to.
+gui.files.and_more_n	and {n} more
+gui.files.keep_them	Keep them
+gui.files.delete_perm	Delete permanently
+gui.files.conflict_all	Do this for all remaining conflicts
+gui.files.skip	Skip
+gui.files.stop	Stop
+gui.files.drop_title	Print the files in these folders?
+gui.files.drop_files.one	{count} file dropped with them will be printed too.
+gui.files.drop_files.other	{count} files dropped with them will be printed too.
+gui.files.drop_unreadable	cannot be read: {error}
+gui.files.drop_none	no printable files
+gui.files.drop_printable.one	{count} printable file
+gui.files.drop_printable.other	{count} printable files
+gui.files.drop_truncated	(the first ones only)
+gui.files.drop_links.one	{text}; {count} link to a file left out
+gui.files.drop_links.other	{text}; {count} links to files left out
+gui.files.recursive	Also the files in subfolders
+gui.files.print_total.one	Print {count} file
+gui.files.print_total.other	Print {count} files
+gui.queue.title	PRINT QUEUE
+gui.queue.counts	{done} done, {failed} failed, {cancelled} cancelled, {open} open
+gui.queue.clear_finished	Clear finished
+gui.queue.cancel_all	Cancel all
+gui.queue.as_is	as is
+gui.queue.rendered	rendered
+gui.queue.s_waiting	waiting
+gui.queue.s_scanning	scanning
+gui.queue.s_sending	sending
+gui.queue.s_asking	asking
+gui.queue.s_done	done
+gui.queue.s_failed	failed
+gui.queue.s_cancelled	cancelled
+gui.queue.add_first	add a printer first
+gui.queue.nothing	nothing to print
+gui.queue.nothing_there	nothing to print there
+gui.queue.skipped.one	skipped {count} item: {first}
+gui.queue.skipped.other	skipped {count} items: {first}
+gui.queue.not_sent	not sent
+gui.queue.accepted	accepted as job {id}
+gui.queue.sent_job	sent, job {id}
+gui.queue.sent	sent
+gui.queue.control_strict	not sent: it contains commands that control the printer itself ({reasons}). Strict mode is on.
+gui.queue.declined	not sent: you chose not to let the printer run the code of this file
+gui.files.no_worker	could not start a worker for this (out of threads?)
+gui.files.too_many_requests	too many requests are still waiting for the file system (a network folder that does not answer?): try again later
+gui.files.not_regular	not a regular file
+gui.files.settings_not_saved	browser settings not saved: {error}
+gui.files.not_plain	not a plain file
+gui.files.binary	binary data
+gui.files.too_large	{name}: too large for a preview
+gui.files.raster_no_preview	printer raster: no preview
+gui.files.printer_lang_no_preview	a printer-language file: sent as it is, no preview
+gui.files.no_preview	no preview for this kind of file
+gui.files.place_desktop	Desktop
+gui.files.place_documents	Documents
+gui.files.place_downloads	Downloads
+gui.files.cut_notice.one	Cut {count} item
+gui.files.cut_notice.other	Cut {count} items
+gui.files.copied_notice.one	Copied {count} item
+gui.files.copied_notice.other	Copied {count} items
+gui.files.op_running	another operation is still running
+gui.files.copying.one	Copying {count} item
+gui.files.copying.other	Copying {count} items
+gui.files.moving.one	Moving {count} item
+gui.files.moving.other	Moving {count} items
+gui.files.deleting.one	Deleting {count} item
+gui.files.deleting.other	Deleting {count} items
+gui.files.done_copied.one	Copied {count} item
+gui.files.done_copied.other	Copied {count} items
+gui.files.done_moved.one	Moved {count} item
+gui.files.done_moved.other	Moved {count} items
+gui.files.done_deleted.one	Deleted {count} item
+gui.files.done_deleted.other	Deleted {count} items
+gui.files.cancelled_after.one	Cancelled after {count} item
+gui.files.cancelled_after.other	Cancelled after {count} items
+gui.files.skipped_n	, {n} skipped
+gui.files.and_more_failed	and {n} more failed
+gui.files.list_truncated	this folder has more than {n} entries: only the first ones are shown
+gui.files.rename_failed	Rename: {error}
+gui.files.limit_results	(result limit reached)
+gui.files.limit_dirs	(folder limit reached)
+gui.files.unreadable	, {n} folders unreadable
+gui.files.found_summary	{hits} found in {dirs} folders{skipped}{stopped}{end}
+gui.files.stopped	- stopped
+gui.kind.folder	folder
+gui.kind.image	image
+gui.kind.text	text
+gui.kind.file	file
+gui.fs.denied	permission denied
+gui.fs.gone	no longer there
+gui.fs.exists	already exists
+gui.fs.name_empty	the name is empty
+gui.fs.name_bad	that name is not allowed
+gui.fs.name_long	the name is longer than 255 bytes
+gui.fs.name_chars	a name cannot hold / \\ or control characters
+gui.fs.name_bidi	a name cannot hold text-direction control characters
+gui.fs.name_win_chars	a name cannot hold : * ? " < > |
+gui.fs.name_dot	a name cannot end with a dot
+gui.fs.name_reserved	that name is reserved by Windows (CON, NUL, COM1, ...)
+gui.fs.already_exists	{name} already exists
+gui.fs.no_rename	this cannot be renamed
+gui.fs.file_vs_folder	a file and a folder cannot replace each other
+gui.fs.folder_not_replaced	a folder is already there: it is not replaced
+gui.fs.no_temp_name	no free temporary name
+gui.fs.mount_not_copied	a mount point (another volume): not copied
+gui.fs.into_itself_copy	a folder cannot be copied into itself
+gui.fs.file_in_way	a file is in the way
+gui.fs.not_regular_left	not a regular file (a pipe, device or socket): left alone
+gui.fs.folder_in_way	a folder is in the way
+gui.fs.symlink_unsupported	a symbolic link is not copied on this system
+gui.fs.no_copy	this cannot be copied
+gui.fs.mount_not_moved	a mount point (another volume): not moved
+gui.fs.into_itself_move	a folder cannot be moved into itself
+gui.fs.original_not_removed	copied, but the original could not be removed: {error}
+gui.fs.original_kept	copied, but the original folder holds new files and was kept
+gui.fs.root_not_deleted	this is a root folder: not deleted
+gui.fs.mount_not_deleted	this is a mount point (another volume): not deleted
+gui.fs.contains_mount	contains a mount point ({path}): not deleted
+gui.files.print_dots_n.one	Print {count} file...
+gui.files.print_dots_n.other	Print {count} files...
+gui.files.no_file_manager	cannot open the file manager ({prog}): {error}
+err.lpd.waiting	waiting for the printer's answer to {what}
+err.lpd.refused	the printer refused {what} (wrong queue name?)
+lpd.what.queue	the queue
+lpd.what.ctl_header	the control file header
+lpd.what.ctl	the control file
+lpd.what.data_header	the data file header
+lpd.what.data	the data file
+err.lpd.no_address	no address
+err.lpd.reserved_timeout	connecting from a reserved source port
+err.lpd.need_root	the printer wants a source port 721-731 (RFC 1179), which needs root or CAP_NET_BIND_SERVICE here
+err.lpd.no_port	no source port 721-731 was free
+err.lpd.queue_needed	an LPD queue name is needed: lpd://host/queue (letters, digits and . _ - only)
+err.io.printer	the printer
+err.io.sending_doc	sending the document
+err.io.sending	sending to the printer
+err.io.asking_queue	asking for the queue
+err.io.querying	querying the printer
+err.rejected.auth	authentication required (--user, --password-file)
+err.pjl.value	not allowed in a PJL value: “{v}”
+err.pjl.enter	{lang} cannot be entered with PJL
+err.usb.not_usb	not a usb:// address
+err.usb.moved	no USB printer {make} {model} is at {dev} any more; one printer of that name is connected at {now}, but without a serial number the program cannot know it is the same one. Save the printer again (axross-printer add) if it is
+err.usb.another_port	another port
+err.usb.none	no USB printer {make} {model} is connected (or no permission: see docs/USB.md)
+err.usb.ambiguous	{n} USB printers match {make} {model}: {list}. Say which one with ?path=<port> in the address (usb://{make}/{model}?path={port})
+usb.unknown_port	unknown port
+usb.at_serial	{at} (serial {serial})
+usb.no_serial	none
+err.usb.write	USB write: {detail}
+err.usb.no_data	the USB printer does not take data
+err.usb.writer_stopped	the USB writer stopped
+err.usb.device_path	{path}: {detail} (is the printer on, and may you write to it? see docs/USB.md)
+err.usb.gone	the USB printer is gone
+err.usb.open	cannot open the USB printer: {detail} (permissions? see docs/USB.md)
+err.usb.claim	cannot claim the printer interface: {detail}{hint}
+err.usb.claim_mac	(macOS: the system print service may hold the printer: remove it from System Settings > Printers & Scanners, or close the program that uses it)
+err.usb.claim_other	(another program or driver may hold the printer)
+err.usb.no_bulk	the printer interface has no bulk OUT endpoint
+err.usb.bulk	bulk endpoint: {detail}
+err.disc.subnet	a subnet like 192.168.1.0/24
+err.disc.subnet4	an IPv4 subnet like 192.168.1.0/24
+err.disc.prefix	bad prefix length
+err.disc.range	the probe covers /22 to /30
+err.disc.private	the probe stays in private address space (10/8, 172.16/12, 192.168/16, 169.254/16)
+err.snmp.not_message	SNMP: not a message
+err.snmp.version	SNMP: unsupported version
+err.snmp.no_community	SNMP: no community
+err.snmp.not_response	SNMP: not a response
+err.snmp.no_bindings	SNMP: no variable bindings
+err.snmp.many_bindings	SNMP: too many bindings
+err.snmp.bad_binding	SNMP: bad binding
+err.snmp.no_answer	the printer does not answer SNMP
+err.snmp.detail	SNMP: {detail}
+err.snmp.truncated	truncated
+err.snmp.bad_length	bad length
+err.snmp.beyond	length beyond the packet
+err.mdns	mDNS: {detail}
+err.ipp.not_ipp	{uri} is not an IPP address
+err.ipp.plain_password	a password is never sent over plain ipp://
+err.ipp.need_encryption	the printer requires an encrypted connection: use ipps://
+err.ipp.no_printer_attrs	no printer attributes in the answer
+err.ipp.no_job_attrs	no job attributes in the answer
+err.ipp.value_long	IPP value longer than 65535 bytes
+err.ipp.truncated	IPP message truncated
+err.ipp.value_too_long	IPP value too long
+err.ipp.nested	IPP collection nested too deep
+err.ipp.members	IPP collection has too many members
+err.ipp.member_values	IPP member has too many values
+err.ipp.version	IPP version {major}.{minor} not understood
+err.ipp.groups	too many IPP groups
+err.ipp.attributes	too many IPP attributes
+err.ipp.attr_values	IPP attribute has too many values
+err.ipp.no_name	IPP value without an attribute name
+err.http.head_long	HTTP head too long
+err.http.status	bad HTTP status
+err.http.headers	too many HTTP headers
+err.http.chunk_head	HTTP body ended inside a chunk header
+err.http.chunk_line	HTTP chunk line too long
+err.http.chunk_size	bad chunk size
+err.http.body_limit	HTTP body larger than the limit
+err.http.closed	the printer closed the connection without an answer
+err.tls.bad_host	bad host name “{host}”
+err.tls.handshake	TLS handshake with {hostport} failed: {detail}
+err.tls.handshake_ok_cert	the printer's certificate matches ({fp}), but the TLS handshake failed: {detail} (a server that replays the certificate without holding its private key fails like this)
+err.tls.handshake_old	TLS handshake with {hostport} failed: {detail} (an old printer may speak only TLS 1.0/1.1 or have a 1024-bit key; ipps needs TLS 1.2+)
+err.tls.handshake_what	TLS handshake with {hostport}
+err.ipp.plain_not_saved	plain ipp:// is not encrypted: it is used only for printers saved with the plain-ipp opt-in (add --allow-plain-ipp)
+err.ipp.password_insecure	a password is never sent over a connection whose certificate is not checked (--insecure-tls): pin the printer's certificate first
+err.ipp.redirect	the printer redirects to {loc} (HTTP {status}): not followed. Save the printer with that address if it is the right one
+err.ipp.request_id	the answer is for request {got} but request {sent} was sent
+err.http.not_http	not an HTTP answer: “{line}”
+err.http.doc_ended	the document ended early
+err.tls.not_trusted	certificate not trusted
+err.render.stragglers	earlier renders of difficult documents are still running in the background: wait a moment or restart the program
+err.render.unsupported	this file type is not supported (PDF, JPEG, PNG, plain text, or ready printer data)
+err.render.page_memory	a {w}x{h} pixel page is too large for the memory budget: use a lower resolution
+err.render.too_many_pages	{n} pages selected, more than the limit of {limit} pages for one job: use a page range
+render.what.prepare_image	preparing the image
+plan.describe.passthrough	send the file as {language} (unchanged)
+plan.describe.as_is	send the file as it is: {mime} over {protocol}, the file's bytes unchanged, nothing converted
+plan.describe.wrap_pdf	make a PDF ({media}) and send it
+plan.describe.raster	render at {dpi} dpi, {format} on {media}, encode as {language}
+plan.format.color	colour
+plan.format.gray	gray
+plan.format.mono	black and white
+plan.err.no_resolution	no usable resolution
+plan.note.printer_bw	the printer is black and white: printing in gray
+plan.note.pcl5_bw	PCL 5 prints black and white (dithered)
+plan.err.no_language	{name} has no page language set. Raw, LPD and USB printers need one (the tool never guesses): `axross-printer info -P {name}` shows what the printer says it speaks; then `axross-printer add {name} {uri} --language pclxl|pcl|ps|pdf|pwg|urf`.
+plan.warn.unlisted_format	the printer does not list {mime} as a document format it takes: sent anyway, it may refuse or print garbage
+plan.warn.ranges_printer	page ranges are left to the printer for {mime}: it may ignore them
+plan.warn.ranges_no_apply	page ranges ignored: the printer does not apply them and the file is not rendered here
+plan.warn.ranges_render	page ranges ignored: they need rendering and the file is sent as it is
+plan.warn.color_ignored	colour mode ignored: it cannot be set for a file sent as it is
+plan.warn.quality_ignored	quality ignored: it cannot be set for a file sent as it is
+plan.warn.paper_pjl	paper size ignored: PJL has no name for it
+plan.warn.copies_once	copies cannot be set for a file sent as it is without --pjl-wrap: sent once
+plan.warn.duplex_raw	two-sided printing cannot be set for a file sent as it is without --pjl-wrap
+plan.warn.paper_raw	paper size cannot be set for a file sent as it is without --pjl-wrap
+plan.warn.colorquality_raw	colour mode and quality cannot be set for a file sent as it is
+plan.warn.orientation	orientation ignored: it needs rendering and the file is sent as it is
+plan.warn.scaling	scaling ignored: it needs rendering and the file is sent as it is
+plan.warn.dpi_format	--dpi and --format ignored: nothing is rendered or converted
+plan.note.pjl_envelope	a PJL envelope (UEL, JOB, EOJ) goes around the file; the file's own bytes are unchanged
+plan.err.no_format	the printer lists no document format we can produce (PDF, PWG Raster, URF, PCLm, PCL XL, PostScript)
+plan.err.duplex_missing	the printer does not offer {side} (it lists: {list})
+plan.err.duplex_profile	{name} is not set up for duplex (add it with --duplex)
+plan.err.file_vs_printer	this file is {kind} but {name} takes {accepted}
+plan.note.copies_ready	copies of ready-made data are not added: the file decides
+plan.note.pdf_once	PDF is sent once: send the job again for more copies
+plan.err.no_raster	{name} takes {accepted} but none of that can be produced from a {kind} document here
+plan.note.pclm_gray	PCLm has no 1-bit mode: gray
+err.raster.no_pages	no pages
+err.raster.too_many_pages	too many pages
+err.raster.square	{format} needs a square resolution
+err.raster.zero_res	resolution is zero
+err.raster.pcl5_dpi	PCL 5 raster needs 75, 100, 150, 200, 300, 600 or 1200 dpi
+err.raster.pcl5_1bit	PCL 5 raster takes 1-bit pages (dither first)
+err.raster.pclm_pixels	PCLm needs gray or colour pixels
+err.raster.pclxl_big	page too large for PCL XL (65535 pixels)
+err.raster.urf_1bit	URF has no 1-bit mode here: convert to gray first
+err.raster.page_dims	a page has bad dimensions
+err.render.busy	all render workers are busy
+err.render.crashed	the renderer crashed on this document
+err.render.took_longer	{what} took longer than {secs} s
+render.what.pdf_open	opening the PDF
+render.what.image_header	reading the image header
+render.what.text_layout	laying out the text
+render.what.image_decode	decoding the image
+err.render.stopped	the renderer stopped
+err.render.pdf_read	cannot read the PDF: {detail}
+err.render.pdf_empty	the PDF has no pages
+err.render.pdf_pages	the PDF has too many pages
+err.render.img_read	cannot read the image: {detail}
+err.render.img_big	the image is too large
+err.render.img_decode	cannot decode the image: {detail}
+err.render.file_big	the file is too large
+err.render.no_page	page {n} does not exist
+err.render.page_big	the page is too large at this resolution
+err.render.printer_data	ready printer data is not rendered
+err.render.job_took	rendering the job took longer than {secs} s
+err.render.page_took	one page took longer than {secs} s to render
+err.render.not_image	not an image
+err.render.not_rendered	{what}: not rendered (use a printer that takes PDF itself, or a smaller file)
+err.render.inline_image	the PDF holds an inline image of {w} x {h} pixels (about {mib} MiB when decoded, the limit is {limit} MiB)
+err.render.stream_expands	the PDF holds a compressed stream that expands to more than {limit} MiB
+err.render.stream_may_expand	the PDF holds a compressed stream that can expand to more than {limit} MiB
+err.render.streams_total	the PDF's streams add up to more than {limit} MiB when decompressed
+err.render.image	the PDF holds an image of {w} x {h} pixels (about {mib} MiB when decoded, the limit is {limit} MiB)
+err.text.long	text longer than {mib} MiB
+err.text.pages	more than {pages} pages of text
+scan.uel_many	more than 100000 UEL (printer reset) sequences
+scan.pjl_odd	PJL statement with an odd command word ({word})
+scan.pjl_not_allowed	PJL statement @PJL {verb} is not on the allow-list
+scan.pjl_lparm	PJL @PJL SET LPARM:{lang} {name} is not on the allow-list
+scan.pjl_set	PJL @PJL SET {var} is not on the allow-list
+scan.pjl_enter	PJL ENTER without LANGUAGE
+scan.pjl_job	PJL JOB with an unknown parameter
+scan.lang_unknown	a page language the scanner does not know (scanned as PostScript, the strictest way)
+scan.ps_in_other	a PostScript program inside data of another language
+scan.pdf_ps_xobject	PDF PostScript XObject (/Subtype /PS): raw PostScript for the printer to run
+scan.ps_in_pdf	a PostScript program inside a PDF
+scan.pcl_fonts	PCL escape ESC*c{val}F deletes or makes permanent fonts
+scan.pcl_macros	PCL escape ESC&f{val}X deletes or makes permanent macros
+scan.pcl_config	PCL escape ESC&b#W (printer configuration)
+scan.ps_string_open	unterminated PostScript string (the scanner cannot follow the rest)
+scan.a85_open	unterminated ASCII85 string
+scan.hex_open	unterminated hex string
+scan.ps_bin_token	PostScript binary token (bytes 0x80 to 0x9f): any operator name can be hidden in two bytes
+scan.fonts_many	more than 64 embedded font programs
+scan.hidden_word	PostScript word {word} hidden in an encoded data block
+scan.hidden_device	PostScript device name %{dev} hidden in an encoded data block
+scan.currentfile	currentfile is read directly (the scanner cannot follow where the data ends)
+scan.currentfile_chain	currentfile filter chain is not '/ASCII85Decode filter'
+scan.name_password	PostScript name /{name}
+scan.name_dynamic	PostScript name /{name} (can be used to fetch and run an operator)
+scan.file_device	PostScript file device name ({name})
+scan.cvx	PostScript cvx (makes computed data executable)
+scan.exec	PostScript exec on something other than a procedure (an object computed at run time)
+scan.stopped	PostScript stopped on a computed object (runs any object)
+scan.eexec	PostScript eexec outside a font resource (decrypts and runs data)
+scan.quit	PostScript quit (stops the interpreter; what follows is read by the printer's language detection)
+scan.runlibfile	PostScript runlibfile (runs a file stored on the printer)
+scan.word_parse	PostScript {word} (parses or runs data, or reads the dictionary stack)
+scan.forall	PostScript forall over a dictionary (walks systemdict: every operator is reachable)
+scan.dict_get	an entry of systemdict or statusdict fetched by a computed name
+scan.load_name	PostScript {word} of a name built from a string
+scan.put_proc	PostScript {word} into the procedure {proc} (code patched at run time)
+scan.file_write_mode	PostScript file in write mode
+scan.file_writing	PostScript file opened for writing
+scan.file_mode_computed	PostScript file with a mode that is not a literal string
+scan.write_redefine	PostScript write to {dict} ({word}): operators can be redefined
+scan.write_key	PostScript write to {dict} ({word}) with a key that is not a known driver setting
+scan.word_found	PostScript word {word} (found in text or binary data)
+scan.device_name	PostScript device name %{dev}
+scan.bin_in_ps	binary data inside PostScript (the scanner cannot follow where it ends)
+scan.font_word	PostScript word {word} inside an embedded font program
+scan.font_device	PostScript device name %{dev} inside an embedded font program
+run.scan.control	this file contains commands that control the printer itself
+run.scan.dynamic	the printer will run PostScript from this file that cannot be checked in advance
+run.finding	{what} at byte {offset}
+run.range_empty	the page range {range} selects no page of this {pages}-page document
+run.not_raster	{lang} is not a raster language
+run.too_big	the encoded job is larger than {mib} MiB: lower the resolution, print fewer pages, or use a printer that takes PDF
+run.input_too_big	{path} is larger than {mib} MiB
+run.own_pjl	the file has its own PJL: it is not wrapped again
+run.warning	warning
+run.reading	reading the document
+run.no_pdf_text	no PDF for the text
+run.internal_asis	internal error: an as-is plan reached the renderer
+run.printer_changed	the printer ignored or changed these options: {options}
+run.not_plain	{path} is not a plain file
+run.preview_big	{path} is too large for a preview (more than {mib} MiB)
+run.preview_none	this is printer data: there is nothing to preview
+engine.err.unknown_printer	no saved printer “{arg}” and not an address (see `axross-printer printers`, `discover`)
+info.usb_no_status	USB printers report no status over the bus here
+info.connected	connected
+info.reachable	reachable; this printer reports no status
+info.err.jobs	only IPP printers have a job list (raw, LPD and USB printers give none back)
+info.err.cancel	only IPP jobs can be cancelled
+info.err.identify	Identify-Printer is an IPP operation
+upgrade.note.unpinned	its certificate is not pinned yet
+upgrade.note.differs	its certificate differs from the pinned one
+upgrade.headline	This printer also speaks {protocol} ({reasons})
+upgrade.note.unproven	{uri} answers too, but could not be shown to be this printer
+upgrade.note.usb_on_network	this USB printer is also on the network as {uri} (same {proof})
+upgrade.note.unencrypted	{uri} is available, unencrypted
+upgrade.reason.encrypted	encrypted
+upgrade.reason.status	full status
+upgrade.reason.supplies	supply levels
+upgrade.reason.formats	format negotiation
+upgrade.reason.duplex	duplex detection
+upgrade.reason.direct	a direct data port instead of a spooler protocol
+upgrade.reason.pjl	PJL status
+upgrade.err.no_printer	no saved printer “{name}”
+upgrade.err.nothing_known	nothing is known about other protocols of this printer yet: run `axross-printer upgrade -P NAME --check`
+upgrade.err.not_endpoint	{target} is not among the endpoints found for “{name}”
+upgrade.err.other_host	{target} is on another host than “{name}” ({host}): a printer is not moved to another host. Save it again with `axross-printer add` if it really moved
+upgrade.err.usb_other_host	warning: {target} is another host than this USB printer. The identity is weakly proven (serial number {serial}, which is printed on the label and public); the printer is not switched. Check that {host} is your printer, then repeat with --confirm-other-host
+upgrade.unknown	unknown
+upgrade.err.unproven	this endpoint could not be shown to be the same printer: nothing was changed
+upgrade.err.weak	the identity of {host} is only weakly proven (one identifier, a serial number, is not enough to move a printer to another host): nothing was changed
+upgrade.err.not_same	that endpoint answers with another printer's identity (a different UUID or serial number): nothing was changed
+upgrade.err.no_earlier	this printer has no earlier address to go back to
+upgrade.its_answers	its answers
+upgrade.needs_trust	(its certificate has to be confirmed first)
+upgrade.info	{headline} at {target} (same printer, shown by {proof}). Switch with: axross-printer upgrade -P {name} --to {to}{trust}
+gui.state.offline	offline
+gui.state.ready	ready
+gui.state.printing	printing
+gui.state.attention	needs attention
+gui.state.checking	checking...
+gui.state.unknown	unknown
+gui.view.plain_allowed	Unencrypted: everything printed to this printer can be read on the network.
+gui.view.plain_chip	Unencrypted ipp://
+gui.view.level_unknown	level unknown
+gui.view.low	low
+gui.view.tagline	direct IPP, raw 9100, LPD and USB printing
+gui.view.theme_paper	Paper
+gui.view.theme_graphite	Graphite
+gui.view.about	About
+gui.view.settings	Settings
+gui.view.history	History
+gui.view.add_printer	Add printer
+gui.view.section_printers	PRINTERS
+gui.view.no_printers	No printers yet.
+gui.view.section_network	ON THIS NETWORK
+gui.view.scan	Scan
+gui.view.found_ipv6	{addr} - global IPv6 address, check it is yours
+gui.view.add	Add
+gui.view.nothing_new	Nothing new found.
+gui.view.switch_q	{headline} – switch?
+gui.view.switch_detail	{target}  (the same printer, shown by {proof}). {trust}The printer keeps its earlier address as a fallback.
+gui.view.needs_trust	Its certificate has to be confirmed first.
+gui.view.switch	Switch
+gui.view.not_now	Not now
+gui.view.never	Never for this printer
+gui.view.before_switch	Before the switch this printer used {uri}.
+gui.view.switch_back	Switch back
+gui.view.no_selected	No printer selected
+gui.view.add_hint	Add a printer from the network, by its address, or over USB.
+gui.view.print_dots	Print...
+gui.view.refresh	Refresh
+gui.view.identify	Identify
+gui.view.identify_tip	beep and flash the printer (IPP Identify-Printer)
+gui.view.files_setting	files: as the setting says
+gui.view.files_asis	files: as they are
+gui.view.files_converted	files: converted
+gui.view.as_setting	as the setting says
+gui.view.send_asis	send files as they are when possible
+gui.view.always_convert	always convert
+gui.view.asis_tip	Send a file as it is, without rendering it here, whenever this printer takes its format
+gui.view.look_better	look for better protocols
+gui.view.look_tip	After a successful connection the tool checks, in the background and at most once a day, whether the same printer also speaks IPPS or another protocol that suits it better. Off: no traffic for this.
+gui.view.really_remove	Really remove {name}?
+gui.view.keep	Keep it
+gui.view.remove	Remove
+gui.view.unreachable	This printer cannot be reached: {error}
+gui.view.card_status	Status
+gui.view.f_state	state
+gui.view.from_sources	(from {sources})
+gui.view.f_reasons	reasons
+gui.view.f_message	message
+gui.view.f_printed	printed
+gui.view.pages_n.one	{count} page
+gui.view.pages_n.other	{count} pages
+gui.view.card_supplies	Supplies
+gui.view.card_paper	Paper and formats
+gui.view.f_loaded	loaded
+gui.view.f_sides	sides
+gui.view.f_takes	takes
+gui.view.card_speaks	Speaks
+gui.view.card_queue	Queue
+gui.view.no_printer_jobs	No jobs on the printer.
+gui.view.card_jobs	Jobs
+gui.view.no_joblist	Raw, LPD and USB printers keep no job list. Jobs you sent are under History.
+gui.view.section_history	HISTORY
+gui.view.history_note	names and printers only, never the content
+gui.view.clear	Clear
+gui.view.no_jobs_yet	No jobs yet.
+gui.view.history_row	{pages} p, {result}

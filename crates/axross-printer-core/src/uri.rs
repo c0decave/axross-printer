@@ -126,15 +126,15 @@ fn pct_decode(s: &str) -> Result<String> {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            let h = s.get(i + 1..i + 3).ok_or_else(|| Error::Usage(format!("bad %-escape in {s:?}")))?;
-            out.push(u8::from_str_radix(h, 16).map_err(|_| Error::Usage(format!("bad %-escape in {s:?}")))?);
+            let h = s.get(i + 1..i + 3).ok_or_else(|| Error::Usage(t!("err.uri.escape", s = s)))?;
+            out.push(u8::from_str_radix(h, 16).map_err(|_| Error::Usage(t!("err.uri.escape", s = s)))?);
             i += 3;
         } else {
             out.push(b[i]);
             i += 1;
         }
     }
-    String::from_utf8(out).map_err(|_| Error::Usage("the address is not UTF-8".into()))
+    String::from_utf8(out).map_err(|_| Error::Usage(t!("err.uri.utf8")))
 }
 
 fn pct_encode(s: &str) -> String {
@@ -152,18 +152,17 @@ fn pct_encode(s: &str) -> String {
 impl PrinterUri {
     pub fn parse(s: &str) -> Result<PrinterUri> {
         let s = s.trim();
-        let (scheme, rest) =
-            s.split_once("://").ok_or_else(|| Error::Usage(format!("not a printer address: {s:?}")))?;
+        let (scheme, rest) = s.split_once("://").ok_or_else(|| Error::Usage(t!("err.uri.not_address", s = s)))?;
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "ipp" | "http" => Scheme::Ipp,
             "ipps" | "https" => Scheme::Ipps,
             "socket" => Scheme::Socket,
             "lpd" => Scheme::Lpd,
             "usb" => Scheme::Usb,
-            o => return Err(Error::Usage(format!("unknown scheme {o:?} (ipp, ipps, socket, lpd, usb)"))),
+            o => return Err(Error::Usage(t!("err.uri.scheme", s = o))),
         };
         if s.len() > 2048 {
-            return Err(Error::Usage("address too long".into()));
+            return Err(Error::Usage(t!("err.uri.too_long")));
         }
         if scheme == Scheme::Usb {
             let (main, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -192,10 +191,10 @@ impl PrinterUri {
             None => (rest, ""),
         };
         if auth.contains('@') {
-            return Err(Error::Usage("credentials in an address are not accepted (use --password-file)".into()));
+            return Err(Error::Usage(t!("err.uri.credentials")));
         }
         let (host, port) = if let Some(r) = auth.strip_prefix('[') {
-            let (h, p) = r.split_once(']').ok_or_else(|| Error::Usage("bad IPv6 address".into()))?;
+            let (h, p) = r.split_once(']').ok_or_else(|| Error::Usage(t!("err.uri.ipv6")))?;
             (h.to_string(), p.strip_prefix(':').map(str::to_string))
         } else if let Some((h, p)) = auth.rsplit_once(':') {
             (h.to_string(), Some(p.to_string()))
@@ -207,10 +206,10 @@ impl PrinterUri {
             || host.len() > 253
             || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':' | b'%'))
         {
-            return Err(Error::Usage(format!("bad host in {s:?}")));
+            return Err(Error::Usage(t!("err.uri.host", s = s)));
         }
         let port = match port {
-            Some(p) if !p.is_empty() => p.parse::<u16>().map_err(|_| Error::Usage(format!("bad port in {s:?}")))?,
+            Some(p) if !p.is_empty() => p.parse::<u16>().map_err(|_| Error::Usage(t!("err.uri.port", s = s)))?,
             _ => scheme.default_port(),
         };
         let mut path = path.to_string();
@@ -219,15 +218,13 @@ impl PrinterUri {
                 path = "/ipp/print".to_string();
             }
             if !valid_ipp_path(&path) {
-                return Err(Error::Usage(format!(
-                    "bad path in {s:?} (printable ASCII only, no spaces, ? or #, well-formed %XX escapes)"
-                )));
+                return Err(Error::Usage(t!("err.uri.path", s = s)));
             }
         }
         if scheme == Scheme::Lpd {
             path = path.trim_start_matches('/').to_string();
             if !valid_queue_name(&path) {
-                return Err(Error::Usage(format!("bad LPD queue name in {s:?} (letters, digits and . _ - only)")));
+                return Err(Error::Usage(t!("err.uri.queue", s = s)));
             }
         }
         if scheme == Scheme::Socket {

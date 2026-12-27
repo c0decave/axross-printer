@@ -28,15 +28,15 @@ pub fn resolve(host: &str, port: u16, deadline: Deadline, cancel: &CancelToken) 
             return Err(Error::Cancelled);
         }
         if deadline.expired() {
-            return Err(Error::Timeout(format!("looking up {host}")));
+            return Err(Error::Timeout(t!("err.net.lookup", host = host)));
         }
         match rx.recv_timeout(deadline.slice(Duration::from_millis(200))) {
             Ok(Ok(v)) if !v.is_empty() => return Ok(v),
-            Ok(Ok(_)) => return Err(Error::Unreachable(format!("no address for {host}"))),
+            Ok(Ok(_)) => return Err(Error::Unreachable(t!("err.net.no_address_for", host = host))),
             Ok(Err(e)) => return Err(Error::Unreachable(format!("{host}: {e}"))),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(Error::Unreachable(format!("{host}: lookup failed")));
+                return Err(Error::Unreachable(t!("err.net.lookup_failed", host = host)));
             }
         }
     }
@@ -58,11 +58,11 @@ pub fn connect(host: &str, port: u16, deadline: Deadline, cancel: &CancelToken) 
                 return Err(Error::Cancelled);
             }
             if deadline.expired() {
-                return Err(Error::Timeout(format!("connecting to {host}:{port}")));
+                return Err(Error::Timeout(t!("err.net.connecting", host = host, port = port)));
             }
             let left = end.saturating_sub(t0.elapsed());
             if left.is_zero() {
-                last = Some(io::Error::new(io::ErrorKind::TimedOut, "connect timed out"));
+                last = Some(io::Error::new(io::ErrorKind::TimedOut, t!("err.net.connect_timeout")));
                 break;
             }
             // (a std connect_timeout cannot be cancelled early: slices keep it short)
@@ -79,7 +79,7 @@ pub fn connect(host: &str, port: u16, deadline: Deadline, cancel: &CancelToken) 
             }
         }
     }
-    let e = last.map(|e| e.to_string()).unwrap_or_else(|| "no address".into());
+    let e = last.map(|e| e.to_string()).unwrap_or_else(|| t!("err.net.no_address"));
     Err(Error::Unreachable(format!("{host}:{port}: {e}")))
 }
 
@@ -103,7 +103,7 @@ impl TimedStream {
             return Err(io::Error::other(CancelledIo));
         }
         if self.deadline.expired() {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "time budget used up"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("err.net.budget")));
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl Read for TimedStream {
             match self.sock.read(buf) {
                 Err(e) if is_timeout(&e) => {
                     if self.idle.is_some_and(|i| start.elapsed() >= i) {
-                        return Err(io::Error::new(io::ErrorKind::TimedOut, "no data from the printer"));
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, t!("err.net.no_data")));
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -141,7 +141,7 @@ impl Write for TimedStream {
             match self.sock.write(buf) {
                 Err(e) if is_timeout(&e) => {
                     if self.idle.is_some_and(|i| start.elapsed() >= i) {
-                        return Err(io::Error::new(io::ErrorKind::TimedOut, "the printer takes no more data"));
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, t!("err.net.no_more")));
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -160,7 +160,7 @@ pub struct CancelledIo;
 
 impl std::fmt::Display for CancelledIo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("cancelled")
+        f.write_str(&t!("err.cancelled"))
     }
 }
 
@@ -171,7 +171,8 @@ pub fn is_cancel(e: &io::Error) -> bool {
 }
 
 /// io errors from a [`TimedStream`] back to ours.
-pub fn map_io(e: io::Error, what: &str) -> Error {
+pub fn map_io(e: io::Error, what: impl AsRef<str>) -> Error {
+    let what = what.as_ref();
     if is_cancel(&e) {
         return Error::Cancelled;
     }

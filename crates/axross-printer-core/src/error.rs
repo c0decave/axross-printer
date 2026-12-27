@@ -118,24 +118,31 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Usage(m) => write!(f, "{m}"),
-            Error::Unreachable(m) => write!(f, "printer unreachable: {m}"),
-            Error::Rejected { status, message } if message.is_empty() => write!(f, "the printer refused: {status}"),
-            Error::Rejected { status, message } => write!(f, "the printer refused: {status}: {message}"),
+            Error::Unreachable(m) => write!(f, "{}", t!("err.unreachable", detail = m.as_str())),
+            Error::Rejected { status, message } if message.is_empty() => {
+                write!(f, "{}", t!("err.rejected", status = status.as_str()))
+            }
+            Error::Rejected { status, message } => {
+                write!(f, "{}", t!("err.rejected_msg", status = status.as_str(), message = message.as_str()))
+            }
             Error::Trust(TrustError::Unknown(c)) => {
-                write!(f, "unknown certificate of {}: {} (not trusted yet)", c.host, c.fingerprint_display())
+                write!(f, "{}", t!("err.trust.unknown", host = c.host.as_str(), fingerprint = c.fingerprint_display()))
             }
             Error::Trust(TrustError::Changed { old_sha256, new }) => write!(
                 f,
-                "THE CERTIFICATE OF {} CHANGED: pinned {}, now {}",
-                new.host,
-                fingerprint_display(old_sha256),
-                new.fingerprint_display()
+                "{}",
+                t!(
+                    "err.trust.changed",
+                    host = new.host.as_str(),
+                    old = fingerprint_display(old_sha256),
+                    new = new.fingerprint_display()
+                )
             ),
-            Error::Conversion(m) => write!(f, "conversion failed: {m}"),
+            Error::Conversion(m) => write!(f, "{}", t!("err.conversion", detail = m.as_str())),
             Error::Unsupported(m) => write!(f, "{m}"),
-            Error::Timeout(m) => write!(f, "timed out: {m}"),
-            Error::Cancelled => write!(f, "cancelled"),
-            Error::Protocol(m) => write!(f, "bad answer from the printer: {m}"),
+            Error::Timeout(m) => write!(f, "{}", t!("err.timeout", detail = m.as_str())),
+            Error::Cancelled => write!(f, "{}", t!("err.cancelled")),
+            Error::Protocol(m) => write!(f, "{}", t!("err.protocol", detail = m.as_str())),
             Error::Local(m) => write!(f, "{m}"),
             Error::Refused(r) => write!(f, "{r}"),
         }
@@ -161,18 +168,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
-            RefusalKind::Control => write!(
-                f,
-                "refused: this file is sent to the printer as it is, and it contains commands that control the printer itself"
-            )?,
-            RefusalKind::DynamicCode => write!(
-                f,
-                "this file makes the printer run PostScript code that cannot be checked in advance: the printer would run arbitrary code from the file"
-            )?,
+            RefusalKind::Control => write!(f, "{}", t!("err.refusal.control"))?,
+            RefusalKind::DynamicCode => write!(f, "{}", t!("err.refusal.dynamic"))?,
         }
         write!(f, " ({}", self.reasons.join("; "))?;
         if self.more > 0 {
-            write!(f, "; and {} more", self.more)?;
+            write!(f, "; {}", t!("err.refusal.more", n = self.more))?;
         }
         write!(f, ")")
     }

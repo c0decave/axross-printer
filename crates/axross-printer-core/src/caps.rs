@@ -125,6 +125,20 @@ impl JobState {
     pub fn is_final(self) -> bool {
         matches!(self, JobState::Canceled | JobState::Aborted | JobState::Completed)
     }
+    /// The state in the language in use (`name` is the IPP keyword, for JSON and logs).
+    pub fn label(self) -> String {
+        match self {
+            JobState::Pending => t!("job.state.pending"),
+            JobState::Held => t!("job.state.held"),
+            JobState::Processing => t!("job.state.processing"),
+            JobState::Stopped => t!("job.state.stopped"),
+            JobState::Canceled => t!("job.state.canceled"),
+            JobState::Aborted => t!("job.state.aborted"),
+            JobState::Completed => t!("job.state.completed"),
+            JobState::Unknown => t!("job.state.unknown"),
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             JobState::Pending => "pending",
@@ -148,4 +162,49 @@ pub struct JobInfo {
     pub reasons: Vec<String>,
     pub size_kib: Option<u32>,
     pub impressions_completed: Option<u32>,
+}
+
+impl PrinterState {
+    /// The state in the language in use.
+    pub fn label(self) -> String {
+        match self {
+            PrinterState::Idle => t!("printer.state.idle"),
+            PrinterState::Processing => t!("printer.state.processing"),
+            PrinterState::Stopped => t!("printer.state.stopped"),
+            PrinterState::Unknown => t!("printer.state.unknown"),
+        }
+    }
+}
+
+/// A description of an IPP `printer-state-reasons` keyword in the language in use, for the
+/// keywords people meet most; `None` for any other. The keyword itself is shown raw next to it.
+pub fn reason_description(keyword: &str) -> Option<String> {
+    let base = keyword
+        .strip_suffix("-error")
+        .or_else(|| keyword.strip_suffix("-warning"))
+        .or_else(|| keyword.strip_suffix("-report"))
+        .unwrap_or(keyword);
+    let key = match base {
+        "none" => return None,
+        "paused" => "reason.paused",
+        "offline" => "reason.offline",
+        "other" => "reason.unspecified",
+        "toner-low" | "marker-supply-low" => "reason.supply_low",
+        "toner-empty" | "marker-supply-empty" => "reason.supply_empty",
+        "media-low" => "reason.media_low",
+        "media-empty" | "media-needed" => "reason.media_empty",
+        "media-jam" => "reason.media_jam",
+        "cover-open" | "door-open" | "interlock-open" => "reason.cover_open",
+        "input-tray-missing" => "reason.tray_missing",
+        "output-area-full" | "output-tray-missing" => "reason.output_full",
+        "marker-waste-almost-full" | "marker-waste-full" => "reason.waste_full",
+        "spool-area-full" => "reason.spool_full",
+        "shutdown" => "reason.shutdown",
+        "connecting-to-device" => "reason.connecting",
+        "timed-out" => "reason.timed_out",
+        "moving-to-paused" => "reason.pausing",
+        "opc-life-over" | "developer-empty" | "fuser-over-temp" | "fuser-under-temp" => "reason.service",
+        _ => return None,
+    };
+    Some(crate::i18n::tr(key, &[]))
 }
