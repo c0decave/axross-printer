@@ -266,7 +266,13 @@ pub fn prepare_bytes(
     // common images are not printer programs
     let asis_plan = if opts.as_is || opts.as_is_when_possible { Some(plan_job(spec, caps, kind, opts)?) } else { None };
     if let Some(probe) = asis_plan.filter(|p| p.mode == Mode::AsIs) {
-        if scan_wanted(ctx) && !matches!(kind, Kind::Jpeg | Kind::Png | Kind::PwgRaster | Kind::Urf | Kind::Text) {
+        // Over IPP the printer is told the document format and reads a picture or a text as
+        // that, so those are not looked at. On a raw transport (9100, LPD, USB) the same bytes
+        // are read by the printer's own language detection: a PNG or a text file with a UEL
+        // and PJL after the first kilobyte (all the sniffer looks at) is a job of its own.
+        let trusted_format =
+            spec.is_ipp() && matches!(kind, Kind::Jpeg | Kind::Png | Kind::PwgRaster | Kind::Urf | Kind::Text);
+        if scan_wanted(ctx) && !trusted_format {
             check_passthrough(&bytes, ctx, ev)?;
         }
         let mut plan = probe;
@@ -322,14 +328,11 @@ pub fn prepare_bytes(
     Ok(Prepared { plan, payload, pages, name: name.to_string() })
 }
 
-/// Does the scanner run at all? Not when it is off; in strict mode not for a
-/// job the user lets carry printer control (`--allow-printer-control`).
+/// Does the scanner run at all? Only when it is not off. (`--allow-printer-control`
+/// in strict mode does not switch it off: the printer-control findings are then
+/// warnings, and the dynamic-code check stays.)
 fn scan_wanted(ctx: &Ctx) -> bool {
-    match ctx.scan {
-        ScanPolicy::Off => false,
-        ScanPolicy::Warn => true,
-        ScanPolicy::Strict => !ctx.allow_printer_control,
-    }
+    !matches!(ctx.scan, ScanPolicy::Off)
 }
 
 /// The passthrough scanner (docs/SCANNER.md). By default its findings are a
@@ -348,7 +351,7 @@ fn check_passthrough(bytes: &[u8], ctx: &Ctx, ev: &mut dyn FnMut(Event)) -> Resu
     let strict = ctx.scan == ScanPolicy::Strict;
     if !hard.is_empty() {
         let (reasons, more) = describe(&hard);
-        if strict {
+        if strict && !ctx.allow_printer_control {
             return Err(Error::Refused(Refusal { kind: RefusalKind::Control, reasons, more }));
         }
         ev(Event::ScanWarning(ScanWarning { control: true, reasons, more }));

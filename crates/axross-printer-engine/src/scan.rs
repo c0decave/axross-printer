@@ -477,14 +477,20 @@ fn hidden_ps(body: &[u8], base: usize, strict: bool, out: &mut Out) {
 /// PDF: only the passthrough of PostScript matters (an XObject of subtype PS,
 /// or a program in the clear). Compressed streams are not looked into.
 fn scan_pdf(body: &[u8], base: usize, out: &mut Out) {
+    // names may be written with #xx escapes (`/Subtype /#50S` is `/Subtype /PS`, and the key
+    // itself can be escaped): every name is decoded before it is compared
     let mut i = 0;
-    while let Some(p) = find(body, b"/Subtype", i) {
-        i = p + 8;
-        let mut j = i;
+    while let Some(p) = body[i..].iter().position(|b| *b == b'/').map(|x| x + i) {
+        let (key, after) = pdf_name(body, p + 1);
+        i = after.max(p + 1);
+        if key != b"Subtype" {
+            continue;
+        }
+        let mut j = after;
         while body.get(j).is_some_and(|b| is_ws(*b)) {
             j += 1;
         }
-        if body.get(j..j + 3) == Some(b"/PS") && body.get(j + 3).is_none_or(|c| is_ws(*c) || is_delim(*c)) {
+        if body.get(j) == Some(&b'/') && pdf_name(body, j + 1).0 == b"PS" {
             out.dynamic(base + p, "PDF PostScript XObject (/Subtype /PS): raw PostScript for the printer to run");
             break;
         }
@@ -499,6 +505,25 @@ fn scan_pdf(body: &[u8], base: usize, out: &mut Out) {
             return;
         }
     }
+}
+
+/// The name that starts at `from` (after the slash), `#xx` escapes decoded, and where it ends.
+fn pdf_name(b: &[u8], from: usize) -> (Vec<u8>, usize) {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < b.len() && !is_ws(b[i]) && !is_delim(b[i]) {
+        if b[i] == b'#'
+            && let Some(h) = b.get(i + 1..i + 3)
+            && h.iter().all(u8::is_ascii_hexdigit)
+        {
+            out.push(u8::from_str_radix(std::str::from_utf8(h).unwrap_or("0"), 16).unwrap_or(0));
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    (out, i)
 }
 
 // ---------------------------------------------------------------- PCL 5
@@ -823,14 +848,27 @@ impl<'a> PsScan<'a> {
         while s < d.len() && is_ps_ws(d[s]) {
             s += 1;
         }
-        // the encrypted part ends at the 512 zeros that precede `cleartomark`
-        let zeros = [b'0'; 64];
-        let e = find(d, &zeros, s)
-            .or_else(|| find(d, b"%%EndResource", s))
-            .or_else(|| find(d, b"%%EndFont", s))
-            .unwrap_or(d.len());
+        // A printer decrypts everything after `eexec` and runs it until the font's own
+        // `currentfile closefile`; nothing else ends it: not a run of zeros (the 512 zeros
+        // and `cleartomark` after the font are plain text AFTER that), not a resource
+        // marker. So the whole rest of the data is decrypted (the cap is the scan's own
+        // size cap), and without a `closefile` it runs to the end of the file.
+        let end = d.len().min(s + (64 << 20));
+        let hex = d[s..end].len() >= 4 && d[s..s + 4].iter().all(u8::is_ascii_hexdigit);
+        let plain = eexec_decrypt(&d[s..end]);
+        // The tokeniser carries on after the first `closefile`; but a `closefile` that is not
+        // the real end (in a string, a comment, a name) must not hide what follows, so the
+        // plain text is checked to the very end, and the rest is read as clear text as well.
+        let e = match find(&plain, b"closefile", 0) {
+            Some(p) => {
+                let cut = p + b"closefile".len();
+                // where that is in the ciphertext (the first four plain bytes are the lead-in)
+                let cipher_end = if hex { hex_offset(&d[s..end], (cut + 4) * 2) } else { cut + 4 };
+                (s + cipher_end).min(d.len())
+            }
+            None => d.len(),
+        };
         self.skipped.push((s, e));
-        let plain = eexec_decrypt(&d[s..e.min(s + (64 << 20))]);
         check_font_plain(&plain, self.base + s, out);
         e
     }
@@ -1059,7 +1097,14 @@ impl<'a> PsScan<'a> {
                 }
             }
             b"runlibfile" => {
-                if !self.idioms {
+                // in a DSC document a literal name of an ordinary library file is a driver idiom;
+                // a computed name, a startup file (`Sys/...`, which `Sys/Start` is) or a device
+                // path (`%disk0%...`) is not, whatever the header says
+                let plain_name = matches!(self.prev(1), Some(Tok::Str(n))
+                    if !n.is_empty() && !n.starts_with(b"Sys/") && !n.starts_with(b"/Sys/") && !n.contains(&b'%'));
+                // (the one computed form that real drivers use: a resource name turned into a file
+                // name, `... SB cvs runlibfile`, as in the Ghostscript and Vim CID font setups)
+                if !(self.idioms && (plain_name || self.prev_word(1, b"cvs"))) {
                     self.dynf(at, out, "PostScript runlibfile (runs a file stored on the printer)");
                 }
             }
@@ -1229,6 +1274,20 @@ impl<'a> PsScan<'a> {
             i += 1;
         }
     }
+}
+
+/// The offset just after the `nibbles`-th hex digit of `c` (white space is skipped).
+fn hex_offset(c: &[u8], nibbles: usize) -> usize {
+    let mut n = 0;
+    for (i, &b) in c.iter().enumerate() {
+        if b.is_ascii_hexdigit() {
+            n += 1;
+            if n >= nibbles {
+                return i + 1;
+            }
+        }
+    }
+    c.len()
 }
 
 /// Decrypt the encrypted part of a Type 1 font (Adobe Type 1 Font Format,
@@ -1714,6 +1773,104 @@ mod tests {
         d.extend_from_slice(&[b'0'; 64]);
         d.extend_from_slice(b"\ncleartomark\n%%EndResource\n");
         assert!(scan(&d).is_empty(), "{:?}", scan(&d));
+    }
+
+    /// Encrypt a Type 1 `eexec` section (key 55665, four lead-in bytes); where `zero` says so
+    /// the plain byte is chosen that makes the cipher byte 0 (the attacker's trick).
+    fn eexec_encrypt(plain: &[u8], zero: impl Fn(usize) -> bool) -> Vec<u8> {
+        let mut r: u16 = 55665;
+        let mut out = Vec::new();
+        for (i, &p) in [b'a', b'b', b'c', b'd'].iter().chain(plain.iter()).enumerate() {
+            let k = (r >> 8) as u8;
+            let c = if i >= 4 && zero(i - 4) { 0 } else { p ^ k };
+            out.push(c);
+            r = (c as u16).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+        }
+        out
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn a_zero_run_inside_the_eexec_section_does_not_end_it() {
+        // JUNK%AAA, 32 cipher zeros (64 hex '0'), then the payload: the printer decrypts all of it
+        let payload = b"\n/f systemdict def f /setsystemparams get exec (%disk0%x)(w) file\n";
+        let mut found = false;
+        for pad in 0..200usize {
+            let mut plain = b"JUNK%".to_vec();
+            plain.extend(std::iter::repeat_n(b'A', pad));
+            let zs = plain.len();
+            plain.extend([0u8; 32]);
+            plain.extend_from_slice(payload);
+            let cipher = eexec_encrypt(&plain, |i| (zs..zs + 32).contains(&i));
+            // the keystream bytes of the zero run must not end the comment (no \n, \r)
+            let dec = eexec_decrypt(hex(&cipher).as_bytes());
+            if dec[zs..zs + 32].iter().any(|b| matches!(b, b'\n' | b'\r' | 0x0c)) {
+                continue;
+            }
+            let mut d = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n".to_vec();
+            d.extend_from_slice(hex(&cipher).as_bytes());
+            assert!(hex(&cipher).contains(&"0".repeat(64)), "the zero run is in the file");
+            d.extend_from_slice(b"\n");
+            d.extend_from_slice("0".repeat(512).as_bytes());
+            d.extend_from_slice(b"\ncleartomark\n%%EndResource\n");
+            assert!(bad(&d), "the payload after a zero run must be found");
+            // the same bytes in binary form
+            let mut b = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n".to_vec();
+            b.extend_from_slice(&cipher);
+            b.extend_from_slice(b"\n%%EndResource\n");
+            assert!(bad(&b));
+            found = true;
+            break;
+        }
+        assert!(found, "a suitable pad exists");
+    }
+
+    #[test]
+    fn a_closefile_that_is_not_the_end_does_not_hide_the_rest() {
+        // `(closefile) pop` early, the payload after it
+        let plain = b"(closefile) pop\n/f systemdict def f /setsystemparams get exec\n".to_vec();
+        let cipher = eexec_encrypt(&plain, |_| false);
+        let mut d = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n".to_vec();
+        d.extend_from_slice(&cipher);
+        d.extend_from_slice(b"\n%%EndResource\n");
+        assert!(bad(&d));
+        // a real font end: encrypted program, closefile, then plain trailer
+        let plain =
+            b"/FontName /X def\ndup /Private 8 dict dup begin end readonly put\nmark currentfile closefile\n".to_vec();
+        let cipher = eexec_encrypt(&plain, |_| false);
+        let mut ok = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n".to_vec();
+        ok.extend_from_slice(hex(&cipher).as_bytes());
+        ok.extend_from_slice(b"\n");
+        ok.extend_from_slice("0".repeat(512).as_bytes());
+        ok.extend_from_slice(b"\ncleartomark\n%%EndResource\n");
+        assert!(scan(&ok).is_empty(), "{:?}", scan(&ok));
+        // and a payload after the real closefile in clear text is read as PostScript
+        let mut tail = ok.clone();
+        tail.extend_from_slice(b"systemdict /setsystemparams get exec\n");
+        assert!(bad(&tail));
+    }
+
+    #[test]
+    fn hex_escaped_pdf_names_are_normalised() {
+        for sub in ["/Subtype /PS", "/Subtype /#50S", "/Subtype /P#53", "/Sub#74ype /#50#53", "/Subtype\r\n/#50S"] {
+            let d = format!("%PDF-1.4\n1 0 obj\n<< /Type /XObject {sub} /Length 1 >>\nstream\nx\nendstream\nendobj\n");
+            assert!(bad(d.as_bytes()), "{sub}");
+        }
+        assert!(!bad(b"%PDF-1.4\n1 0 obj\n<< /Subtype /Image /Name /#50ST >>\nendobj\n"));
+    }
+
+    #[test]
+    fn runlibfile_needs_a_plain_literal_name_even_in_a_dsc_document() {
+        let dsc = |body: &str| format!("%!PS-Adobe-3.0\n{body}\n");
+        assert!(bad(dsc("(Sys/Start) runlibfile").as_bytes()));
+        assert!(bad(dsc("(%disk0%x.ps) runlibfile").as_bytes()));
+        assert!(bad(dsc("name runlibfile").as_bytes()));
+        assert!(!bad(dsc("/n 256 string def 1 index n cvs runlibfile").as_bytes()));
+        assert!(!bad(dsc("(Lib/Procs.ps) runlibfile").as_bytes()));
+        assert!(bad(b"%!PS\n(Lib/Procs.ps) runlibfile\n"));
     }
 
     #[test]

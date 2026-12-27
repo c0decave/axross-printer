@@ -269,6 +269,77 @@ fn strict_mode_refuses_printer_control_in_a_passthrough_file() {
 }
 
 #[test]
+fn as_is_is_scanned_for_every_file_type_on_raw_transports() {
+    let e = env("asis-scan");
+    let f = Fake9100::start();
+    e.save("rawp", &f.uri(), |p| {
+        p.language = Some(Language::PostScript);
+        p.snmp = false;
+    });
+    let spec = resolve(&e.store, "rawp").unwrap();
+    // more than the sniffer's first 4 KiB of harmless content, then a UEL and printer control
+    let tail = b"\x1b%-12345X@PJL SET SERVICEMODE=HPBOOT\r\n";
+    let mut text = b"just some harmless text\n".repeat(250);
+    text.extend_from_slice(tail);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(std::iter::repeat_n(0x11u8, 6000));
+    png.extend_from_slice(tail);
+    let mut jpeg = b"\xff\xd8\xff\xe0".to_vec();
+    jpeg.extend(std::iter::repeat_n(0x22u8, 6000));
+    jpeg.extend_from_slice(tail);
+    for (name, data) in [("t.txt", text), ("i.png", png), ("j.jpg", jpeg)] {
+        let path = e.file(name, &data);
+        // strict: refused, nothing on the wire
+        let (r, _) = events_of(&spec, &path, &as_is(), &e.strict());
+        assert!(matches!(&r, Err(Error::Refused(x)) if x.kind == RefusalKind::Control), "{name}: {r:?}");
+        // default: a warning, and the bytes go out unchanged
+        let (r, evs) = events_of(&spec, &path, &as_is(), &e.ctx);
+        assert!(r.is_ok(), "{name}: {r:?}");
+        assert!(evs.iter().any(|v| matches!(v, Event::ScanWarning(w) if w.control)), "{name}");
+        // off: nothing is said
+        let mut off = e.ctx.clone();
+        off.scan = axross_printer_engine::ScanPolicy::Off;
+        let (r, evs) = events_of(&spec, &path, &as_is(), &off);
+        assert!(r.is_ok() && !evs.iter().any(|v| matches!(v, Event::ScanWarning(_))), "{name}");
+    }
+    assert_eq!(f.wait_jobs(6).len(), 6);
+    assert!(f.jobs().iter().all(|j| j.ends_with(tail)), "the files went out byte for byte");
+    // an IPP printer is told the document format: such a file is not a job of its own there
+    let fi = FakeIpp::start(false);
+    e.save("laserp", &fi.uri(), |_| {});
+    let laser = resolve(&e.store, "laserp").unwrap();
+    let path = e.file("i2.png", &{
+        let mut v = b"\x89PNG\r\n\x1a\n".to_vec();
+        v.extend(std::iter::repeat_n(0x11u8, 6000));
+        v.extend_from_slice(tail);
+        v
+    });
+    let (r, _) = events_of(&laser, &path, &as_is(), &e.strict());
+    assert!(!matches!(r, Err(Error::Refused(_))), "not refused by the scanner: {r:?}");
+}
+
+#[test]
+fn strict_with_allow_printer_control_still_checks_dynamic_code() {
+    let e = env("strict-allow-ctl");
+    let (f, spec) = ps_printer(&e);
+    let mut ctx = e.strict();
+    ctx.allow_printer_control = true;
+    // printer control: allowed, but not silently
+    let evil = e.file("evil.ps", EVIL_PS);
+    let mut warned = 0;
+    print_file(&spec, &evil, &JobOptions::default(), &ctx, false, &mut |ev| {
+        warned += matches!(ev, Event::ScanWarning(w) if w.control) as u32
+    })
+    .unwrap();
+    assert_eq!(warned, 1);
+    // dynamic code: still refused without --allow-dynamic-ps
+    let dynamic = e.file("walk.ps", DYNAMIC_PS);
+    let r = print_file(&spec, &dynamic, &JobOptions::default(), &ctx, false, &mut no_events);
+    assert!(matches!(&r, Err(Error::Refused(x)) if x.kind == RefusalKind::DynamicCode), "{r:?}");
+    assert_eq!(f.wait_jobs(1).len(), 1);
+}
+
+#[test]
 fn tofu_flow_end_to_end() {
     let e = env("tofu");
     let f = FakeIpp::start(true);
