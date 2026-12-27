@@ -122,6 +122,10 @@ pub struct PrintDialog {
     /// What the scanner found in the file that was sent (a warning, never a stop).
     pub scan_warnings: Vec<axross_printer_engine::ScanWarning>,
     pub warn_details: bool,
+    /// "Send file as it is (no conversion)".
+    pub as_is: bool,
+    /// How the last job went out: as it is (true) or converted (false).
+    pub went_as_is: Option<bool>,
 }
 
 pub struct Browse {
@@ -512,6 +516,7 @@ impl App {
                 if let Some(p) = self.print.as_mut().filter(|p| p.job == Some(job)) {
                     match ev {
                         Event::Info(m) => p.progress.push(m),
+                        Event::Mode { as_is } => p.went_as_is = Some(as_is),
                         Event::ScanWarning(w) => {
                             if !p.scan_warnings.contains(&w) {
                                 p.scan_warnings.push(w);
@@ -673,6 +678,8 @@ impl App {
             browse: None,
             scan_warnings: Vec::new(),
             warn_details: false,
+            as_is: false,
+            went_as_is: None,
         });
         let _ = dir;
     }
@@ -687,6 +694,7 @@ impl App {
             axross_printer_core::PageRanges::parse(&p.pages_text).map_err(|e| e.to_string())?
         };
         o.media = (!p.media.is_empty() && media_name_ok(&p.media)).then(|| p.media.clone());
+        o.as_is = p.as_is;
         o.validate().map_err(|e| e.to_string())?;
         Ok(o)
     }

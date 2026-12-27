@@ -142,6 +142,16 @@ fn ctx_for(store: &Store, trust: &Trust, cancel: Option<axross_printer_core::Can
     c
 }
 
+/// "Send files as they are when possible": the setting, or the printer's own choice.
+fn with_as_is_default(store: &Store, spec: &axross_printer_engine::PrinterSpec, opts: &JobOptions) -> JobOptions {
+    let mut o = opts.clone();
+    if !o.as_is {
+        o.as_is_when_possible =
+            axross_printer_engine::plan::as_is_preferred(&store.load_settings().unwrap_or_default(), &spec.saved);
+    }
+    o
+}
+
 /// Start the worker: a dispatcher thread that gives each request its own
 /// thread, so one slow printer never holds up another.
 pub fn start(egui_ctx: egui::Context, store_dir: std::path::PathBuf) -> Worker {
@@ -240,7 +250,8 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
             let job = req.job;
             let result = resolve(store, &req.printer).and_then(|s| {
                 let mut ev = |e: Event| send(Res::Event { job, ev: e });
-                axross_printer_engine::run::print_file(&s, &req.path, &req.opts, &ctx, false, &mut ev)
+                let opts = with_as_is_default(store, &s, &req.opts);
+                axross_printer_engine::run::print_file(&s, &req.path, &opts, &ctx, false, &mut ev)
             });
             cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(&job);
             send(Res::JobDone { job, printer: req.printer, result });
@@ -253,6 +264,8 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
         Req::Preview { id, path, printer, caps, opts, page } => {
             let ctx = ctx_for(store, &Trust::default(), None);
             let spec = printer.as_deref().and_then(|p| resolve(store, p).ok());
+            // (the preview shows our own rendering; a file sent as it is has no other picture)
+            let opts = Box::new(JobOptions { as_is: false, ..*opts });
             let result =
                 axross_printer_engine::run::preview(&path, spec.as_ref(), caps.as_deref(), &opts, page, 900, &ctx);
             send(Res::Preview { id, result });
@@ -268,10 +281,14 @@ fn handle(req: Req, store: &Store, send: &dyn Fn(Res), cancels: &Cancels) {
                 };
                 head.truncate(n);
                 let kind = axross_printer_render::sniff(&head);
+                let opts = with_as_is_default(store, &spec, &opts);
                 let p = axross_printer_engine::plan_job(&spec, caps.as_deref(), kind, &opts)?;
                 let mut s = p.describe();
                 for n in &p.notes {
                     s.push_str(&format!(" ({n})"));
+                }
+                for w in &p.warnings {
+                    s.push_str(&format!("\nwarning: {w}"));
                 }
                 Ok(s)
             })();

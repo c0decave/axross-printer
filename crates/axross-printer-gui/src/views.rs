@@ -322,6 +322,7 @@ impl App {
         let make = row.info.as_ref().map(|i| i.caps.make_model.clone()).unwrap_or_default();
         let is_ipp = matches!(scheme, Scheme::Ipp | Scheme::Ipps);
         let langs: Vec<_> = row.info.as_ref().map(|i| i.languages.clone()).unwrap_or_default();
+        let saved_printer = row.saved.clone();
 
         ui.horizontal(|ui| {
             dot(ui, color);
@@ -353,6 +354,26 @@ impl App {
                 .clicked()
             {
                 self.send(Req::Identify { printer: name.clone(), trust: Trust::default() });
+            }
+            // this printer's own choice about files that could go out as they are
+            let mut as_is = saved_printer.as_is;
+            egui::ComboBox::from_id_salt("printer-as-is")
+                .selected_text(match as_is {
+                    None => "files: as the setting says",
+                    Some(true) => "files: as they are",
+                    Some(false) => "files: converted",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut as_is, None, "as the setting says");
+                    ui.selectable_value(&mut as_is, Some(true), "send files as they are when possible");
+                    ui.selectable_value(&mut as_is, Some(false), "always convert");
+                })
+                .response
+                .on_hover_text("Send a file as it is, without rendering it here, whenever this printer takes its format");
+            if as_is != saved_printer.as_is {
+                let mut s = saved_printer.clone();
+                s.as_is = as_is;
+                self.send(Req::Save(Box::new(s)));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.confirm_remove.as_deref() == Some(name.as_str()) {

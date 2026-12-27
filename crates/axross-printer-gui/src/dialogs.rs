@@ -200,6 +200,17 @@ impl App {
                 );
                 ui.add_space(4.0);
                 ui.label(RichText::new("The scan is a heuristic, not a guarantee (docs/SCANNER.md).").small().color(p.muted));
+                ui.add_space(10.0);
+                ui.label(RichText::new("CONVERSION").small().color(p.muted).strong());
+                ui.add_space(4.0);
+                ui.checkbox(&mut s.as_is, "Always send files as they are when possible");
+                ui.label(
+                    RichText::new(
+                        "Off by default. On: a file in a format the printer takes (a PDF to a PDF printer, PostScript to a PostScript printer) goes out byte for byte, with no rendering here and no PJL wrapper. A printer can have its own choice (printer page). Other files are converted as usual.",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
             });
         if s != self.settings {
             self.settings = s.clone();
@@ -435,6 +446,28 @@ impl App {
                                                 changed = true;
                                             }
                                         }
+                                    });
+                                });
+                                field(ui, "As it is", |ui| {
+                                    ui.vertical(|ui| {
+                                        if ui
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Checkbox::new(&mut d.as_is, "Send file as it is (no conversion)"),
+                                            )
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                        ui.label(
+                                            RichText::new(if d.as_is {
+                                                "The file's bytes go out unchanged: nothing is rendered or wrapped here. Options that need rendering are ignored."
+                                            } else {
+                                                "Off: documents are converted for this printer when it needs it."
+                                            })
+                                            .small()
+                                            .color(p.muted),
+                                        );
                                     });
                                 });
                             },

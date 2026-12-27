@@ -637,3 +637,74 @@ fn strict_mode_from_the_settings_refuses_control_and_keeps_the_dialog_for_dynami
     assert!(pump(&mut h, 30, |a| a.print.as_ref().is_some_and(|p| p.done.is_some())));
     assert_eq!(f.wait_jobs(1).len(), 1);
 }
+
+#[test]
+fn the_as_is_checkbox_changes_the_plan_line_and_sends_the_files_bytes() {
+    let rig = Rig::new("asis-box");
+    let f = FakeIpp::start(false);
+    rig.save("laser", &f.uri(), |_| {});
+    let pdf = sample_pdf(2);
+    let path = rig.file("doc.pdf", &pdf);
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 10, |a| a.row("laser").is_some_and(|r| r.info.is_some())));
+    h.state_mut().open_print(Some(path));
+    h.state_mut().print.as_mut().unwrap().dirty_at = Some(Instant::now() - Duration::from_secs(1));
+    assert!(pump(&mut h, 20, |a| a.print.as_ref().is_some_and(|p| matches!(p.plan, Some(Ok(_))))));
+    h.get_by_label("Off: documents are converted for this printer when it needs it.");
+    h.get_by_label("Send file as it is (no conversion)").click();
+    h.step();
+    h.get_by_label("The file's bytes go out unchanged: nothing is rendered or wrapped here. Options that need rendering are ignored.");
+    h.state_mut().print.as_mut().unwrap().dirty_at = Some(Instant::now() - Duration::from_secs(1));
+    assert!(pump(&mut h, 20, |a| a
+        .print
+        .as_ref()
+        .is_some_and(|p| p.plan.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.contains("as it is"))))));
+    let plan = h.state().print.as_ref().unwrap().plan.clone().unwrap().unwrap();
+    assert!(plan.contains("application/pdf") && plan.contains("IPP"), "{plan}");
+    h.state_mut().print.as_mut().unwrap().dirty_at = None;
+    h.state_mut().start_print();
+    assert!(pump(&mut h, 30, |a| a.print.as_ref().is_some_and(|p| p.done.is_some() || p.error.is_some())));
+    let p = h.state().print.as_ref().unwrap();
+    assert!(p.error.is_none(), "{:?}", p.error);
+    assert_eq!(p.went_as_is, Some(true));
+    assert_eq!(f.jobs()[0].data, pdf);
+}
+
+#[test]
+fn the_setting_and_the_printers_own_choice_decide_when_the_box_is_not_ticked() {
+    let rig = Rig::new("asis-setting");
+    let f = Fake9100::start();
+    rig.save_raw("psprn", &f.uri(), Language::PostScript);
+    let ps = rig.file("a.ps", b"%!PS-Adobe-3.0\n/Helvetica findfont 12 scalefont setfont 72 700 moveto (hi) show showpage\n");
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 10, |a| a.row("psprn").is_some_and(|r| r.status().is_some() || r.error.is_some())));
+    let plan_line = |h: &mut Harness<'static, App>| -> String {
+        h.state_mut().selected = Some("psprn".into());
+        h.state_mut().open_print(Some(ps.clone()));
+        h.state_mut().print.as_mut().unwrap().dirty_at = Some(Instant::now() - Duration::from_secs(1));
+        assert!(pump(h, 20, |a| a.print.as_ref().is_some_and(|p| matches!(p.plan, Some(Ok(_))))));
+        let t = h.state().print.as_ref().unwrap().plan.clone().unwrap().unwrap();
+        h.state_mut().print = None;
+        t
+    };
+    assert!(!plan_line(&mut h).contains("as it is"), "off by default");
+    // the Settings window
+    h.get_by_label("Settings").click();
+    h.step();
+    h.step();
+    h.get_by_label("Always send files as they are when possible").click();
+    assert!(pump(&mut h, 5, |_| rig.store().load_settings().unwrap().as_is));
+    assert!(plan_line(&mut h).contains("send the file as it is: application/postscript over raw 9100"));
+    // the printer's own choice beats the setting: always convert
+    let combos: Vec<_> = h.get_all_by_role(egui::accesskit::Role::ComboBox).collect();
+    let mine = combos.iter().find(|c| c.accesskit_node().value().is_some_and(|v| v.contains("files:"))).or(combos.first()).unwrap();
+    mine.click();
+    h.step();
+    h.step();
+    h.get_by_label("always convert").click();
+    assert!(pump(&mut h, 5, |_| rig.store().find("psprn").unwrap().unwrap().as_is == Some(false)));
+    assert!(pump(&mut h, 5, |a| a.row("psprn").is_some_and(|r| r.saved.as_is == Some(false))));
+    assert!(!plan_line(&mut h).contains("as it is"));
+}
