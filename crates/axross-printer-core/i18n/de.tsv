@@ -932,3 +932,66 @@ gui.view.history_note	nur Namen und Drucker, nie der Inhalt
 gui.view.clear	Leeren
 gui.view.no_jobs_yet	Noch keine Aufträge.
 gui.view.history_row	{pages} S., {result}
+gui.view.quit	Beenden
+gui.view.quit_tip	Das Programm schließen ({keys}) - du wirst zuerst gefragt, solange Druckaufträge laufen oder warten
+gui.quit.title	Druckaufträge sind nicht fertig
+gui.quit.body.one	{count} Druckauftrag läuft noch oder wartet. Wenn du jetzt beendest, wird er nicht fertig und nicht gedruckt.
+gui.quit.body.other	{count} Druckaufträge laufen noch oder warten. Wenn du jetzt beendest, werden sie nicht fertig und nicht gedruckt.
+gui.quit.wait	Weiter warten
+gui.quit.cancel_jobs	Aufträge abbrechen und beenden
+gui.quit.anyway	Trotzdem beenden
+gui.quit.update_title	Ein Update läuft
+gui.quit.update_now	Jetzt beenden
+gui.update.section	UPDATES
+gui.update.mode.off	Aus
+gui.update.mode.notify	Bescheid sagen, wenn eines erscheint
+gui.update.mode.install	Von selbst herunterladen und einspielen
+gui.update.mode.title	Updates (beim Start, danach einmal am Tag):
+gui.update.mode.off.tip	Standard: keine Anfrage an GitHub, außer du fragst selbst
+gui.update.mode.notify.tip	Eine Anfrage am Tag an GitHub: ein Hinweis, wenn eines erscheint
+gui.update.mode.install.tip	Heruntergeladen, Signatur und Prüfsumme geprüft, einmal ausgeführt und eingespielt; es läuft ab dem nächsten Start - nichts wird neu gestartet
+gui.update.check	Nach Updates suchen…
+gui.update.title	Updates
+gui.update.this_is	Das ist axross-printer {version}.
+gui.update.not_here	Hier wird nicht aktualisiert: {why}.
+gui.update.releases	Die Releases auf GitHub
+gui.update.no_key	Dieser Build hat noch keinen Signaturschlüssel für Releases: er kann nicht nach Updates suchen. Neue Releases gibt es auf GitHub.
+gui.update.latest	Das neueste Release ist {version}: nichts zu aktualisieren.
+gui.update.failed	Das Update ist fehlgeschlagen: {reason}
+gui.update.as_it_was	Das Programm ist unverändert.
+gui.update.check_now	Jetzt prüfen
+gui.update.asking	Frage GitHub nach dem neuesten Release…
+gui.update.is_out	axross-printer {version} ist erschienen.
+gui.update.explain	„Herunterladen und einspielen“ holt es, prüft Signatur und Prüfsumme und setzt es an die Stelle dieses Programms; es wirkt beim nächsten Start.
+gui.update.download	Herunterladen und einspielen
+gui.update.release_page	Das Release auf GitHub
+gui.update.downloading	Lade axross-printer {version} herunter…
+gui.update.progress	{done} von {total} MB
+gui.update.cancel	Abbrechen
+gui.update.in_place	axross-printer {version} ist eingespielt; es läuft ab dem nächsten Start.
+gui.update.old_kept	Falls es nicht startet, bleibt das alte Programm in der ersten Minute als {previous} erhalten: leg es an die Stelle von {path} zurück.
+gui.update.restart	Jetzt neu starten
+gui.update.starting	axross-printer {version} startet…
+gui.update.saved	axross-printer {version} ist geprüft, aber in den Ordner dieses Programms kann nicht geschrieben werden. Das neue Programm ist {path}: leg es an die Stelle dieses Programms.
+gui.update.rolled_back	{why}; das alte Programm wurde zurückgelegt - das ist axross-printer {version}
+gui.update.not_rolled_back	{why}; das alte Programm konnte nicht zurückgelegt werden ({reason}): es ist {path}
+gui.update.notice.refused	axross-printer {version} ist hier schon einmal nicht gestartet: es wird nicht noch einmal von selbst eingespielt (Einstellungen › Nach Updates suchen…)
+gui.update.notice.not_by_itself	axross-printer {version} ist erschienen; es kann nicht von selbst eingespielt werden: {why} (Einstellungen › Nach Updates suchen…)
+gui.update.notice.out	axross-printer {version} ist erschienen: Einstellungen › Nach Updates suchen…
+gui.update.notice.installed	axross-printer {version} ist eingespielt: es läuft ab dem nächsten Start (Einstellungen › Nach Updates suchen… startet es jetzt neu)
+gui.update.notice.failed	Das Update wurde nicht eingespielt: {reason}
+gui.update.notice.kept	axross-printer {version} ist geprüft und liegt als {path}: in den Ordner dieses Programms kann nicht geschrieben werden - leg es von Hand an seine Stelle
+gui.update.quit.downloading	Ein Update wird heruntergeladen und eingespielt. Beendest du jetzt, bricht es ab: das Programm bleibt, wie es ist, und das Update lässt sich erneut laden.
+gui.update.quit.restarting	Die neue Version startet gerade. Beendest du jetzt, wird ihr Start nicht mehr überwacht: scheitert er, wird das alte Programm nicht von selbst zurückgelegt.
+cli.help.update	UPDATE  Nie von selbst: nur dieser Befehl fragt GitHub (api.github.com, github.com), über https, und nur ein Release, dessen\n  SHA256SUMS eine gültige Signatur des fest eingebauten Release-Schlüssels trägt, wird genommen (dann seine SHA-256 und ein Lauf des neuen Programms).\n  update --check           nur sagen, ob ein neueres Release erschienen ist (Exit 0: aktuell oder Neueres gefunden, 1: Anfrage nicht möglich)\n  update                   holen, prüfen und an die Stelle dieses Programms setzen (das alte bleibt als <Name>.previous)\n  AXROSS_PRINTER_NO_UPDATE_CHECK=1 wirkt hier nicht: der Befehl ist die Anfrage. Ein Paket einer Distribution aktualisiert sich nie selbst.
+cli.update.this	axross-printer {version}
+cli.update.not_here	Hier wird nicht aktualisiert: {why}.
+cli.update.no_key	Dieser Build hat noch keinen Signaturschlüssel für Releases: er kann nicht nach Updates suchen. Neue Releases gibt es unter {url}
+cli.update.latest	Das neueste Release ist {version}: nichts zu aktualisieren.
+cli.update.is_out	axross-printer {version} ist erschienen (das ist {current}): {page}
+cli.update.failed	Das Update ist fehlgeschlagen: {reason}
+cli.update.as_it_was	Das Programm ist unverändert.
+cli.update.downloading	Lade {name} {version} herunter...
+cli.update.in_place	{name} {version} ist eingespielt; es läuft ab dem nächsten Start. Das alte Programm bleibt als {previous} erhalten: lösch es, wenn das neue funktioniert.
+cli.update.saved	{name} {version} ist geprüft, aber in den Ordner dieses Programms kann nicht geschrieben werden. Das neue Programm ist {path}: leg es an die Stelle dieses Programms.
+cli.err.update_usage	Aufruf: axross-printer update [--check]

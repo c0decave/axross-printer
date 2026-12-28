@@ -116,6 +116,15 @@ pub struct Settings {
     /// (`--lang` and `AXROSS_LANG` win over it).
     #[serde(default)]
     pub language: Option<String>,
+    /// How new releases are looked for: `off` (the default: nothing is asked of GitHub), `notify`
+    /// (one request a day, a word when one is out) or `install` (fetched, checked and put in place
+    /// by itself, never a restart). Another word counts as `off`.
+    #[serde(default = "off")]
+    pub update_mode: String,
+}
+
+fn off() -> String {
+    "off".into()
 }
 
 fn three() -> u8 {
@@ -140,6 +149,7 @@ impl Default for Settings {
             auto_upgrade_ipps: false,
             parallel_jobs: 3,
             language: None,
+            update_mode: off(),
         }
     }
 }
@@ -694,7 +704,8 @@ mod tests {
                 strict_scan: false,
                 as_is: false,
                 parallel_jobs: 3,
-                language: None
+                language: None,
+                update_mode: "off".into()
             }
         );
         s.update_settings(|x| x.strict_scan = true).unwrap();
@@ -706,7 +717,8 @@ mod tests {
                 strict_scan: true,
                 as_is: false,
                 parallel_jobs: 3,
-                language: None
+                language: None,
+                update_mode: "off".into()
             }
         );
         s.update_settings(|x| {
@@ -726,7 +738,8 @@ mod tests {
                 strict_scan: true,
                 as_is: false,
                 parallel_jobs: 3,
-                language: None
+                language: None,
+                update_mode: "off".into()
             }
         );
         std::fs::write(d.join("settings.toml"), "= broken").unwrap();

@@ -23,3 +23,6 @@ identical-key gui.settings.language_auto
 identical-key gui.state.offline
 identical-key gui.view.card_status
 identical-key reason.offline
+identical-key cli.update.this
+identical-key gui.update.section
+identical-key gui.update.title

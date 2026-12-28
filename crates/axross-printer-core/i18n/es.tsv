@@ -932,3 +932,66 @@ gui.view.history_note	solo nombres e impresoras, nunca el contenido
 gui.view.clear	Vaciar
 gui.view.no_jobs_yet	Aún no hay trabajos.
 gui.view.history_row	{pages} pág., {result}
+gui.view.quit	Salir
+gui.view.quit_tip	Cerrar el programa ({keys}): se te pregunta antes si hay trabajos de impresión en curso o en espera
+gui.quit.title	Hay trabajos de impresión sin terminar
+gui.quit.body.one	{count} trabajo de impresión sigue en curso o en espera. Si sales ahora, no se termina y no se imprime.
+gui.quit.body.other	{count} trabajos de impresión siguen en curso o en espera. Si sales ahora, no se terminan y no se imprimen.
+gui.quit.wait	Seguir esperando
+gui.quit.cancel_jobs	Cancelar los trabajos y salir
+gui.quit.anyway	Salir de todos modos
+gui.quit.update_title	Hay una actualización en curso
+gui.quit.update_now	Salir ahora
+gui.update.section	ACTUALIZACIONES
+gui.update.mode.off	Desactivadas
+gui.update.mode.notify	Avisar cuando haya una
+gui.update.mode.install	Descargar e instalar por sí mismas
+gui.update.mode.title	Actualizaciones (al iniciar, luego una vez al día):
+gui.update.mode.off.tip	Por defecto: ninguna petición a GitHub salvo que la pidas tú
+gui.update.mode.notify.tip	Una petición al día a GitHub: un aviso cuando haya una nueva
+gui.update.mode.install.tip	Se descarga, se comprueban firma y suma, se ejecuta una vez y se coloca; funciona desde el próximo inicio: nada se reinicia
+gui.update.check	Buscar actualizaciones…
+gui.update.title	Actualizaciones
+gui.update.this_is	Esto es axross-printer {version}.
+gui.update.not_here	Aquí no se actualiza: {why}.
+gui.update.releases	Las versiones en GitHub
+gui.update.no_key	Esta versión aún no tiene clave de firma de lanzamientos: no puede buscar actualizaciones. Las nuevas versiones están en GitHub.
+gui.update.latest	La última versión es la {version}: no hay nada que actualizar.
+gui.update.failed	La actualización ha fallado: {reason}
+gui.update.as_it_was	El programa sigue como estaba.
+gui.update.check_now	Comprobar ahora
+gui.update.asking	Preguntando a GitHub por la última versión…
+gui.update.is_out	Ha salido axross-printer {version}.
+gui.update.explain	«Descargar e instalar» lo descarga, comprueba su firma y suma y lo coloca en lugar de este programa; surte efecto en el próximo inicio.
+gui.update.download	Descargar e instalar
+gui.update.release_page	La versión en GitHub
+gui.update.downloading	Descargando axross-printer {version}…
+gui.update.progress	{done} de {total} MB
+gui.update.cancel	Cancelar
+gui.update.in_place	axross-printer {version} está colocado; funciona desde el próximo inicio.
+gui.update.old_kept	Si no arrancase, el programa antiguo se conserva como {previous} durante su primer minuto: devuélvelo al lugar de {path}.
+gui.update.restart	Reiniciar ahora
+gui.update.starting	Iniciando axross-printer {version}…
+gui.update.saved	axross-printer {version} está comprobado, pero no se puede escribir en la carpeta de este programa. El nuevo programa es {path}: ponlo en lugar de este.
+gui.update.rolled_back	{why}; se ha devuelto el programa antiguo: esto es axross-printer {version}
+gui.update.not_rolled_back	{why}; no se pudo devolver el programa antiguo ({reason}): es {path}
+gui.update.notice.refused	axross-printer {version} ya no arrancó aquí: no se vuelve a colocar por sí mismo (Ajustes › Buscar actualizaciones…)
+gui.update.notice.not_by_itself	Ha salido axross-printer {version}; no se puede colocar por sí mismo: {why} (Ajustes › Buscar actualizaciones…)
+gui.update.notice.out	Ha salido axross-printer {version}: Ajustes › Buscar actualizaciones…
+gui.update.notice.installed	axross-printer {version} está instalado: funciona desde el próximo inicio (Ajustes › Buscar actualizaciones… lo reinicia ahora)
+gui.update.notice.failed	La actualización no se instaló: {reason}
+gui.update.notice.kept	axross-printer {version} está comprobado y guardado como {path}: no se puede escribir en la carpeta de este programa; colócalo a mano
+gui.update.quit.downloading	Se está descargando y colocando una actualización. Si sales ahora se detiene: el programa se queda como está y la actualización se puede descargar de nuevo.
+gui.update.quit.restarting	La nueva versión está arrancando. Si sales ahora se deja de vigilar su inicio: si falla, el programa antiguo no se devuelve solo.
+cli.help.update	UPDATE  Nunca por sí solo: solo este comando pregunta a GitHub (api.github.com, github.com), por https, y solo se acepta una versión cuyo\n  SHA256SUMS lleve una firma válida de la clave de versiones integrada (luego su SHA-256 y una ejecución del programa nuevo).\n  update --check           solo dice si hay una versión más nueva (código 0: al día o hay una nueva, 1: no se pudo preguntar)\n  update                   la descarga, la comprueba y la coloca en lugar de este programa (el antiguo queda como <nombre>.previous)\n  AXROSS_PRINTER_NO_UPDATE_CHECK=1 aquí no tiene efecto: el comando es la petición. Un paquete de distribución nunca se actualiza solo.
+cli.update.this	axross-printer {version}
+cli.update.not_here	Aquí no se actualiza: {why}.
+cli.update.no_key	Esta versión aún no tiene clave de firma de lanzamientos: no puede buscar actualizaciones. Las nuevas versiones: {url}
+cli.update.latest	La última versión es la {version}: no hay nada que actualizar.
+cli.update.is_out	Ha salido axross-printer {version} (esto es {current}): {page}
+cli.update.failed	La actualización ha fallado: {reason}
+cli.update.as_it_was	El programa sigue como estaba.
+cli.update.downloading	Descargando {name} {version}...
+cli.update.in_place	{name} {version} está colocado; funciona desde el próximo inicio. El programa antiguo se conserva como {previous}: bórralo cuando el nuevo funcione.
+cli.update.saved	{name} {version} está comprobado, pero no se puede escribir en la carpeta de este programa. El nuevo programa es {path}: ponlo en lugar de este.
+cli.err.update_usage	uso: axross-printer update [--check]

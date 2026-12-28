@@ -932,3 +932,66 @@ gui.view.history_note	names and printers only, never the content
 gui.view.clear	Clear
 gui.view.no_jobs_yet	No jobs yet.
 gui.view.history_row	{pages} p, {result}
+gui.view.quit	Quit
+gui.view.quit_tip	Close the program ({keys}) - asked first while print jobs are running or waiting
+gui.quit.title	Print jobs are not finished
+gui.quit.body.one	{count} print job is still running or waiting. If you quit now, it is not finished and not printed.
+gui.quit.body.other	{count} print jobs are still running or waiting. If you quit now, they are not finished and not printed.
+gui.quit.wait	Keep waiting
+gui.quit.cancel_jobs	Cancel the jobs and quit
+gui.quit.anyway	Quit anyway
+gui.quit.update_title	An update is under way
+gui.quit.update_now	Quit now
+gui.update.section	UPDATES
+gui.update.mode.off	Off
+gui.update.mode.notify	Say when one is out
+gui.update.mode.install	Download and install by themselves
+gui.update.mode.title	Updates (at the start, then once a day):
+gui.update.mode.off.tip	The default: no request to GitHub unless you ask
+gui.update.mode.notify.tip	One request to GitHub a day: a word when one is out
+gui.update.mode.install.tip	Fetched, its signature and checksum checked, run once and put in place; it runs from the next start - nothing is restarted
+gui.update.check	Check for updates…
+gui.update.title	Updates
+gui.update.this_is	This is axross-printer {version}.
+gui.update.not_here	Not updated here: {why}.
+gui.update.releases	The releases on GitHub
+gui.update.no_key	This build has no release-signing key yet: it cannot check updates. Get new releases from GitHub.
+gui.update.latest	The latest release is {version}: nothing to update.
+gui.update.failed	The update failed: {reason}
+gui.update.as_it_was	The program is as it was.
+gui.update.check_now	Check now
+gui.update.asking	Asking GitHub for the latest release…
+gui.update.is_out	axross-printer {version} is out.
+gui.update.explain	Download and install fetches it, checks its signature and checksum and puts it in place of this program; it takes effect when the program starts again.
+gui.update.download	Download and install
+gui.update.release_page	The release on GitHub
+gui.update.downloading	Downloading axross-printer {version}…
+gui.update.progress	{done} of {total} MB
+gui.update.cancel	Cancel
+gui.update.in_place	axross-printer {version} is in place; it runs from the next start on.
+gui.update.old_kept	Should it not start, the old program is kept as {previous} for its first minute: put it back in place of {path}.
+gui.update.restart	Restart now
+gui.update.starting	Starting axross-printer {version}…
+gui.update.saved	axross-printer {version} is checked, but this program's folder cannot be written. The new program is {path}: put it in place of this one.
+gui.update.rolled_back	{why}; the old program was put back - this is axross-printer {version}
+gui.update.not_rolled_back	{why}; the old program could not be put back ({reason}): it is {path}
+gui.update.notice.refused	axross-printer {version} did not start here before: it is not put in place by itself again (Settings › Check for updates…)
+gui.update.notice.not_by_itself	axross-printer {version} is out; it cannot be put in place by itself: {why} (Settings › Check for updates…)
+gui.update.notice.out	axross-printer {version} is out: Settings › Check for updates…
+gui.update.notice.installed	axross-printer {version} is installed: it runs from the next start (Settings › Check for updates… restarts it now)
+gui.update.notice.failed	The update was not installed: {reason}
+gui.update.notice.kept	axross-printer {version} is checked and kept as {path}: this program's folder cannot be written - put it in place by hand
+gui.update.quit.downloading	An update is being downloaded and put in place. Quitting now stops it: the program stays as it is, and the update can be downloaded again.
+gui.update.quit.restarting	The new version is starting. Quitting now stops watching its start: should it fail, the old program is not put back by itself.
+cli.help.update	UPDATE  Never by itself: only this command asks GitHub (api.github.com, github.com), over https, and only a release whose\n  SHA256SUMS carries a valid signature of the pinned release key is taken (then its SHA-256 and a run of the new program).\n  update --check           only say whether a newer release is out (exit 0: up to date or newer found, 1: could not ask)\n  update                   fetch, check and put it in place of this program (the old one stays as <name>.previous)\n  AXROSS_PRINTER_NO_UPDATE_CHECK=1 has no effect here: the command is the request. A packaged build (distribution) never updates itself.
+cli.update.this	axross-printer {version}
+cli.update.not_here	Not updated here: {why}.
+cli.update.no_key	This build has no release-signing key yet: it cannot check updates. Get new releases from {url}
+cli.update.latest	The latest release is {version}: nothing to update.
+cli.update.is_out	axross-printer {version} is out (this is {current}): {page}
+cli.update.failed	The update failed: {reason}
+cli.update.as_it_was	The program is as it was.
+cli.update.downloading	Downloading {name} {version}...
+cli.update.in_place	{name} {version} is in place; it runs from the next start on. The old program is kept as {previous}: delete it when the new one works.
+cli.update.saved	{name} {version} is checked, but this program's folder cannot be written. The new program is {path}: put it in place of this one.
+cli.err.update_usage	usage: axross-printer update [--check]
