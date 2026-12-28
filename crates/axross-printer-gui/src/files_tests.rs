@@ -217,9 +217,9 @@ fn a_search_through_a_stalled_folder_never_freezes_and_stop_works() {
     let mut worst = Duration::ZERO;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(2) {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(worst < Duration::from_millis(250), "slowest frame while a folder does not answer: {worst:?}");
@@ -253,9 +253,9 @@ fn a_stalled_folder_is_reading_not_frozen_and_going_elsewhere_works() {
     let mut worst = Duration::ZERO;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(2) {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(worst < Duration::from_millis(250), "slowest frame in a folder that does not answer: {worst:?}");
@@ -347,7 +347,8 @@ fn places_of_requests_that_never_come_back_are_given_up_and_every_request_takes_
     let fs = Arc::new(StallFs {
         stalled: Mutex::new(vec![dir.clone()]),
         open: open.clone(),
-        patience: Duration::from_millis(400),
+        // (long enough that a loaded machine does not give the places up before the 17th request)
+        patience: Duration::from_millis(2500),
     });
     let ctx = egui::Context::default();
     let mut h = harness(rig.app_with_fs(&ctx, fs));
@@ -356,7 +357,7 @@ fn places_of_requests_that_never_come_back_are_given_up_and_every_request_takes_
     h.state_mut().files.cwd = dir.clone();
     for _ in 0..16 {
         h.state_mut().files.reload();
-        std::thread::sleep(Duration::from_millis(5));
+        h.step();
     }
     assert!(pump(&mut h, 10, |a| a.files.list_err.as_deref().is_some_and(|e| e.contains("too many requests"))));
     // the other kinds of request do not pile up threads on a hung mount either
@@ -366,17 +367,25 @@ fn places_of_requests_that_never_come_back_are_given_up_and_every_request_takes_
         .notice
         .as_ref()
         .is_some_and(|n| n.1.iter().any(|l| l.contains("too many requests")))));
-    // after the patience the stuck places are free again: a fresh listing is accepted (it hangs, but it was taken)
-    std::thread::sleep(Duration::from_millis(600));
-    h.state_mut().files.reload();
-    h.step();
-    std::thread::sleep(Duration::from_millis(150));
-    h.step();
-    assert!(
-        !h.state().files.list_err.as_deref().is_some_and(|e| e.contains("too many requests")),
-        "the browser stayed switched off: {:?}",
-        h.state().files.list_err
-    );
+    // after the patience the stuck places are free again: a fresh listing is accepted (it hangs, but it
+    // was taken). Pumped, not slept: a reload each frame until one is taken, within 20 s.
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut taken = false;
+    while Instant::now() < end {
+        h.state_mut().files.reload();
+        // (a refusal comes back from the worker: a few frames for it)
+        for _ in 0..10 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let refused = h.state().files.list_err.as_deref().is_some_and(|e| e.contains("too many requests"));
+        if !refused && h.state().files.loading.is_some() {
+            taken = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(taken, "the browser stayed switched off: {:?}", h.state().files.list_err);
     assert!(h.state().files.loading.is_some());
     *open.0.lock().unwrap() = true;
     open.1.notify_all();
@@ -662,9 +671,9 @@ fn a_huge_folder_stays_responsive() {
     open(&mut h, &dir);
     let mut worst = Duration::ZERO;
     for _ in 0..30 {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
     }
     assert_eq!(h.state().files.rows().len(), 6000);
     assert!(

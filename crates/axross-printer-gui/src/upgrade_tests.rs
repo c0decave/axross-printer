@@ -213,9 +213,9 @@ fn a_stalling_port_never_freezes_the_window_and_never_delays_a_job() {
     let mut worst = Duration::ZERO;
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(3) {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(worst < Duration::from_millis(250), "slowest frame {worst:?}");

@@ -6,6 +6,12 @@ axross-printer prints directly to network and USB printers.
 
 Languages: German, English, Polish, Spanish
 
+### Review 4
+- **Scanner**: an `eexec` section is decrypted and checked to its end, however long (in chunks, bounded memory). A budget of 1 GiB of eexec data per scan stops a file made of hundreds of long sections; what is beyond it is reported as a dynamic finding (refused in strict mode, a warning otherwise), never passed.
+- **Windows**: the first-start rollback moves the running program aside, then puts the old one in its place; the aside file is removed at a later start.
+- **Quit by a signal**: SIGTERM, SIGINT, the macOS Dock's Quit and "quit anyway" log the unfinished print jobs by name (warn), and the next start says which jobs were interrupted (also in the history).
+- **Release**: the AlmaLinux build image is pinned by digest, a leftover pin marker fails the release, and the release key guard checks the key and `release.toml` in every spelling of the placeholder.
+
 ### Four languages
 - **Window, command line and `--help`** speak German, English, Polish and Spanish. The language is the system language when it is one of the four, otherwise German; `--lang xx`, the setting (`language` in `settings.toml`, the Language list in the Settings window) and `AXROSS_LANG` override it. The window switches at once when the setting changes. Log files stay English.
 - **One catalog set** for every crate: `crates/axross-printer-core/i18n/{de,en,pl,es}.tsv` (the shared i18n kit's runtime and checker, synced from axross-shared; the core crate is the one all other crates already depend on, so the engine, the protocol crates, the CLI and the window use the same `t!` and the same files). Texts of the engine (plans, warnings, scanner findings, errors of the protocols) are made in the language in use; what a printer or the system reports (IPP values, PJL, system error texts, file names) is shown as it is, and printer status reasons get a description next to the raw keyword.

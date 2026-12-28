@@ -256,9 +256,9 @@ fn a_hanging_printer_never_freezes_the_window() {
     let mut worst = Duration::ZERO;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(worst < Duration::from_millis(250), "slowest frame {worst:?}");
@@ -271,9 +271,9 @@ fn a_hanging_printer_never_freezes_the_window() {
     let start = Instant::now();
     let mut worst = Duration::ZERO;
     while start.elapsed() < Duration::from_secs(3) {
-        let t = Instant::now();
+        let t = crate::testrig::Frame::start();
         h.step();
-        worst = worst.max(t.elapsed());
+        worst = worst.max(t.cost());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(worst < Duration::from_millis(250), "slowest frame with the print dialog {worst:?}");
