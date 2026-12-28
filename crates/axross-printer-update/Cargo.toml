@@ -1,0 +1,38 @@
+[package]
+name = "axross-printer-update"
+description = "axross-printer: the check for new releases and the signed self-update (Ed25519-signed SHA256SUMS, https to GitHub only)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+exclude = ["/tests"]
+
+[features]
+# Our own releases build the defaults. A distribution builds with
+# --no-default-features --features system-certs: no update check at all
+# (the package manager updates the program) and the system's certificate
+# store.
+default = ["updater", "webpki-roots"]
+# The check for new releases on GitHub and the signed self-update. Without it
+# the program never asks GitHub.
+updater = []
+# https trusts Mozilla's roots built into the program (the webpki-roots crate).
+webpki-roots = ["ureq/rustls"]
+# https trusts the system's certificate store (SSL_CERT_FILE, SSL_CERT_DIR,
+# the CA bundle of the distribution - src/tls.rs); wins over webpki-roots.
+system-certs = ["dep:rustls"]
+# A fake GitHub for the tests of this crate's callers (never in a program).
+testing = []
+
+[dependencies]
+libc.workspace = true
+# (the Ed25519 signature and SHA-256 - already in the lock through the IPP crate's TLS)
+ring = "0.17.14"
+serde_json.workspace = true
+# (rustls, its roots chosen by the features webpki-roots / system-certs)
+ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-provider"] }
+# (the feature system-certs only, already in the lock through the IPP crate: its
+# crypto provider, ring, named - without webpki-roots ureq picks none; src/tls.rs)
+rustls = { version = "0.23.46", default-features = false, features = ["ring"], optional = true }
