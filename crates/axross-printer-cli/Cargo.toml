@@ -14,6 +14,15 @@ categories = ["command-line-utilities", "hardware-support"]
 name = "axross-printer"
 path = "src/main.rs"
 
+[features]
+# Our own releases build the defaults. A distribution builds with --no-default-features --features
+# system-certs: no update at all (the package manager updates the program) and the system's
+# certificate store.
+default = ["updater", "webpki-roots"]
+updater = ["axross-printer-update/updater"]
+webpki-roots = ["axross-printer-update/webpki-roots"]
+system-certs = ["axross-printer-update/system-certs"]
+
 [dependencies]
 axross-printer-core.workspace = true
 axross-printer-engine.workspace = true
@@ -22,8 +31,10 @@ axross-printer-raw.workspace = true
 axross-printer-discover.workspace = true
 axross-printer-usb.workspace = true
 axross-printer-diag.workspace = true
+axross-printer-update.workspace = true
 serde_json.workspace = true
 log.workspace = true
 
 [dev-dependencies]
 axross-printer-testkit.workspace = true
+axross-printer-update = { workspace = true, features = ["testing"] }

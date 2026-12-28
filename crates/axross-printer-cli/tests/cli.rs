@@ -826,3 +826,58 @@ fn the_certificate_error_is_in_the_language_and_names_the_command_to_run() {
     assert!(e.contains("noch nicht vertraut") && e.contains("--trust-fingerprint SHA256:"), "{e}");
     assert!(e.contains("Fingerabdruck") || e.contains("Aussteller"), "{e}");
 }
+
+/// The updater's side of the binary: `--self-test` answers as the updater expects it of a new program,
+/// `update` takes only `--check`, and `update --check` never hangs and never reaches GitHub from a test
+/// (a dead proxy stands between; while the release key is the placeholder it asks nothing at all).
+#[test]
+fn update_command_and_self_test() {
+    let t = T::new("update");
+    let o = t.run(&["--self-test"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(out(&o).trim(), format!("axross-printer {} ok", env!("CARGO_PKG_VERSION")));
+    let o = t.run(&["update", "--nope"]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    let o = t.run(&["update", "--check", "extra"]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    let started = Instant::now();
+    let o = Command::new(env!("CARGO_BIN_EXE_axross-printer"))
+        .args(["update", "--check"])
+        .env("AXROSS_LANG", "en")
+        .env("AXROSS_PRINTER_CONFIG_DIR", t.dir.join("cfg"))
+        .env("AXROSS_PRINTER_STATE_DIR", t.dir.join("state"))
+        .env("XDG_CACHE_HOME", t.dir.join("cache"))
+        .env("HOME", &t.dir)
+        .env("USERPROFILE", &t.dir)
+        .env("https_proxy", "http://127.0.0.1:1")
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .env("all_proxy", "http://127.0.0.1:1")
+        .env("ALL_PROXY", "http://127.0.0.1:1")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(30), "the check hung");
+    assert_eq!(code(&o), 1, "{} / {}", out(&o), err(&o));
+    assert!(out(&o).starts_with(&format!("axross-printer {}", env!("CARGO_PKG_VERSION"))), "{}", out(&o));
+    // it said why: no key yet, or no way to GitHub (never a panic, never a hang)
+    let said = format!("{} {}", out(&o), err(&o));
+    assert!(said.contains("release-signing key") || said.contains("update failed"), "{said}");
+    // in German
+    let o = Command::new(env!("CARGO_BIN_EXE_axross-printer"))
+        .args(["update", "--check", "--lang", "de"])
+        .env("AXROSS_PRINTER_CONFIG_DIR", t.dir.join("cfg"))
+        .env("AXROSS_PRINTER_STATE_DIR", t.dir.join("state"))
+        .env("https_proxy", "http://127.0.0.1:1")
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .env("HOME", &t.dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = format!("{} {}", out(&o), err(&o));
+    assert!(said.contains("Signaturschlüssel") || said.contains("Update ist fehlgeschlagen"), "{said}");
+    // the help lists it
+    let o = t.run(&["--help"]);
+    assert!(out(&o).contains("update [--check]"), "{}", out(&o));
+}

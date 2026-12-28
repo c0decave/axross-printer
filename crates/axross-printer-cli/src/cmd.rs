@@ -172,6 +172,18 @@ pub fn run(argv: &[String]) -> Result<i32> {
             println!("axross-printer {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
+        // (what the updater runs on a new program before it replaces this one: it starts here)
+        "--self-test" => {
+            println!(
+                "{}",
+                axross_printer_update::self_test_answer(
+                    axross_printer_update::Product::Cli,
+                    axross_printer_update::Version::current()
+                )
+            );
+            Ok(0)
+        }
+        "update" => crate::update::run(rest),
         "printers" => printers(rest),
         "discover" => discover(rest),
         "add" => add(rest),

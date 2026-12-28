@@ -142,6 +142,7 @@ dependencies = [
  "axross-printer-ipp",
  "axross-printer-raw",
  "axross-printer-testkit",
+ "axross-printer-update",
  "axross-printer-usb",
  "log",
  "serde_json",
@@ -208,13 +209,16 @@ dependencies = [
  "axross-printer-raster",
  "axross-printer-render",
  "axross-printer-testkit",
+ "axross-printer-update",
  "axross-printer-usb",
  "eframe",
  "egui",
  "egui_kittest",
  "libc",
  "log",
+ "objc2 0.5.3",
  "png",
+ "winit",
 ]
 
 [[package]]

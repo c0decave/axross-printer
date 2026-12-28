@@ -7,6 +7,7 @@ extern crate axross_printer_core;
 mod args;
 mod cmd;
 mod out;
+mod update;
 
 use axross_printer_core::{Error, i18n};
 
@@ -20,6 +21,8 @@ pub fn help() -> String {
         ind(t!("cli.help.usage")),
         String::new(),
         t!("cli.help.upgrade"),
+        String::new(),
+        t!("cli.help.update"),
         String::new(),
         t!("cli.help.printer_is"),
         String::new(),
