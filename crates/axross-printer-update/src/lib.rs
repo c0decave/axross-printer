@@ -103,7 +103,10 @@ const USER_AGENT: &str = concat!("axross-printer/", env!("CARGO_PKG_VERSION"));
 /// or non-canonical ([`weak_key`]) - verifies nothing ([`verify_signature`]
 /// skips it): until then updates are off, the program only pointing to the
 /// releases page, and `scripts/sign_release.py` refuses to sign.
-pub const UPDATE_PUBLIC_KEY: [u8; 32] = [0; 32];
+pub const UPDATE_PUBLIC_KEY: [u8; 32] = [
+    0xb0, 0x7c, 0x2c, 0x8e, 0x5a, 0xb4, 0x68, 0x9c, 0xa0, 0xa7, 0xb0, 0x6f, 0xca, 0x94, 0x87, 0x42, 0xd0, 0x2b, 0x51,
+    0x8d, 0x92, 0x82, 0x5c, 0x9c, 0xc2, 0xf3, 0x49, 0xaa, 0xaf, 0x1a, 0x4e, 0x80,
+];
 
 /// The public halves (raw 32 bytes) of the keys a `SHA256SUMS` may be
 /// signed with; one verifying is enough. More than one only while a key is

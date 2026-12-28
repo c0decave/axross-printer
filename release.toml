@@ -8,7 +8,7 @@ format = "rust"
 names = ["UPDATE_PUBLIC_KEY", "TRUSTED_KEYS"]
 # The public half of the release key, base64 (`sign_release.py pubkey --key KEY`): the key the copies in
 # use trust. While UPDATE_PUBLIC_KEY is still the all-zero placeholder the signer refuses (RELEASING.md).
-field_keys = ["REPLACE-with-the-base64-public-key-from-the-pins"]
+field_keys = ["sHwsjlq0aJygp7BvypSHQtArUY2SglycwvNJqq8aToA="]
 
 # [sums]: no version line - the installed updaters refuse every '#' line.
 
