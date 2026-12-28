@@ -121,7 +121,7 @@ fn run_queue_wait() -> Duration {
         let ns = std::fs::read_to_string("/proc/thread-self/schedstat")
             .ok()
             .and_then(|t| t.split_whitespace().nth(1).and_then(|w| w.parse::<u64>().ok()));
-        return Duration::from_nanos(ns.unwrap_or(0));
+        Duration::from_nanos(ns.unwrap_or(0))
     }
     #[cfg(not(target_os = "linux"))]
     Duration::ZERO

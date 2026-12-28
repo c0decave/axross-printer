@@ -1361,13 +1361,9 @@ fn eexec_decrypt(c: &[u8]) -> Vec<u8> {
     v
 }
 
-/// The plain text of an embedded font program: the named device operations
+/// The plain text of an embedded font program, piece by piece: the named device operations
 /// anywhere, and the words that make code, as separate words.
-#[cfg(test)]
-fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
-    check_font_chunk(p, 0, true, at, out);
-}
-
+///
 /// One piece of that plain text, from `from` (`p[from - 1]` is the byte before it, for the word
 /// borders). Unless `last`, a word that may go on in the next piece, and a `%` too close to the
 /// end to see a device name, are left for the next piece. Returns how far it got.

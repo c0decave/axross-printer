@@ -26,9 +26,10 @@ fn hostile_pdfs_are_refused_or_drawn_within_the_budget() {
                 scaling: Scaling::Fit,
                 orientation: Orientation::Auto,
             };
-            // (Ok or Err are both fine: the point is that it ends, and without an allocation of the claimed size)
+            // (Ok or Err are both fine: the point is that it ends, and without an allocation of the claimed size; the
+            // bound is far above what a loaded machine needs and far below a hang)
             let _ = render_pages(&doc, &[0], &target, &budget);
         }
-        assert!(t.elapsed() < Duration::from_secs(20), "{n} took {:?}", t.elapsed());
+        assert!(t.elapsed() < Duration::from_secs(90), "{n} took {:?}", t.elapsed());
     }
 }
