@@ -1,0 +1,45 @@
+# release.toml of axross-printer (scripts/sign_release.py, axross-shared)
+project = "axross-printer"
+repo = "c0decave/axross-printer"
+
+[keys]
+pins = "crates/axross-printer-update/src/lib.rs"
+format = "rust"
+names = ["UPDATE_PUBLIC_KEY", "TRUSTED_KEYS"]
+# The public half of the release key, base64 (`sign_release.py pubkey --key KEY`): the key the copies in
+# use trust. While UPDATE_PUBLIC_KEY is still the all-zero placeholder the signer refuses (RELEASING.md).
+field_keys = ["REPLACE-with-the-base64-public-key-from-the-pins"]
+
+# [sums]: no version line - the installed updaters refuse every '#' line.
+
+[assets]
+# platform-anchored: "axross-printer-0.1.0-*" would also take a 0.1.0-rc.1 file
+patterns = [
+    "axross-printer-{version}-linux-*",
+    "axross-printer-{version}-macos-*",
+    "axross-printer-{version}-windows-*",
+    "axross-printer-gui-{version}-linux-*",
+    "axross-printer-gui-{version}-macos-*",
+    "axross-printer-gui-{version}-windows-*",
+    "axross-printer-gui-{version}-x86_64.AppImage",
+]
+# the files the updaters fetch (crates/axross-printer-update asset_name): they also bind SHA256SUMS,
+# which has no version line, to the tag
+required = [
+    "axross-printer-{version}-linux-x86_64",
+    "axross-printer-{version}-macos-universal",
+    "axross-printer-{version}-windows-x64.exe",
+    "axross-printer-gui-{version}-linux-x86_64",
+    "axross-printer-gui-{version}-macos-universal",
+    "axross-printer-gui-{version}-windows-x64.exe",
+    "axross-printer-gui-{version}-x86_64.AppImage",
+]
+
+[release]
+prerelease = false
+
+# Build provenance: every file (and, with sums = true, SHA256SUMS) must carry a GitHub attestation by
+# this workflow for refs/tags/<tag>, made on GitHub's runners (release.yml:
+# actions/attest-build-provenance). Fails closed.
+[release.attest]
+workflow = ".github/workflows/release.yml"

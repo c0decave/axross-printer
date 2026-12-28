@@ -1,0 +1,5 @@
+{
+  "product": "axross-printer",
+  "made_by": "scripts/kit/third_party_licenses.py",
+  "egui_fonts": true
+}

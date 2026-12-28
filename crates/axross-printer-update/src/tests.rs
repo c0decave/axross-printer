@@ -604,3 +604,49 @@ fn the_first_start_of_a_program_put_in_place_is_watched() {
     assert!(!first_start_of(&target).exists());
 }
 
+
+/// What the updaters fetch is what release.toml requires of a release (the signer refuses a release
+/// without those files) and what release.yml builds - both ways: no file is fetched that the signer
+/// does not demand, none is demanded that no updater fetches.
+#[test]
+fn the_files_the_updaters_fetch_are_the_files_release_toml_requires() {
+    let toml = include_str!("../../../release.toml");
+    let required: Vec<String> = toml
+        .split("required = [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').strip_prefix('"').and_then(|l| l.strip_suffix('"')))
+        .map(|l| l.replace("{version}", "1.2.3"))
+        .collect();
+    let v = Version(1, 2, 3);
+    let mut fetched = Vec::new();
+    for product in [Product::Cli, Product::Gui] {
+        for (kind, os) in [
+            (Kind::Binary, "linux"),
+            (Kind::Binary, "macos"),
+            (Kind::Binary, "windows"),
+            (Kind::MacApp, "macos"),
+            (Kind::AppImage, "linux"),
+        ] {
+            let install = Install {
+                product,
+                kind,
+                target: PathBuf::from("/x/y"),
+                os: if os == "linux" { "linux" } else if os == "macos" { "macos" } else { "windows" },
+                arch: "x86_64",
+                seen: None,
+            };
+            if let Some(name) = asset_name(&install, v) {
+                if !fetched.contains(&name) {
+                    fetched.push(name);
+                }
+            }
+        }
+    }
+    fetched.sort();
+    let mut required = required;
+    required.sort();
+    assert_eq!(fetched, required);
+}

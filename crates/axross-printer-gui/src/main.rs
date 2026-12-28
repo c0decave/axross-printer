@@ -8,6 +8,9 @@
 //! axross-printer-gui --foreground    stay in the terminal (-F), also --debug
 //! ```
 #![deny(unsafe_code)]
+// (a GUI program on Windows: no console window opened beside it; started in a terminal it attaches to
+// that one for --help and what it says)
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[macro_use]
 extern crate axross_printer_core;
@@ -128,7 +131,21 @@ fn help() -> String {
     format!("{}\n", t!("gui.help"))
 }
 
+/// A GUI program on Windows has no console; started from one it writes to that one (--help, --version,
+/// a start that fails).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn attach_to_the_terminal() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: no arguments but a constant; fails harmlessly without a parent console
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    attach_to_the_terminal();
     let marker = detach::take_marker();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;

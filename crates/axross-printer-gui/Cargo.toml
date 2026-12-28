@@ -38,6 +38,11 @@ egui = "0.37.0"
 libc.workspace = true
 log.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# (already in the lock through the USB crate: AttachConsole, for --help and what the program says when
+# a terminal started it - the window program has no console of its own)
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # (both already in the lock through eframe: the window's event loop without winit's default app menu,
 # whose Quit took Cmd+Q past the quit question, and the check that no menu item has it - src/macos_menu.rs)

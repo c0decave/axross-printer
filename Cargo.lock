@@ -218,6 +218,7 @@ dependencies = [
  "log",
  "objc2 0.5.3",
  "png",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

@@ -29,6 +29,12 @@ jobs:
           python3 -I scripts/kit/check_pins.py
           python3 -I scripts/kit/check_gate_pin.py
           python3 -I scripts/kit/no_telemetry.py Cargo.lock security/telemetry-denylist.txt
+      - name: The window's own code never blocks the window (the update, quit and signal modules touch no file, socket, process or wait on the GUI thread)
+        run: |
+          python3 -I scripts/kit/check_gui_thread.py --self-test
+          d=$(mktemp -d); mkdir "$d/src"
+          cp crates/axross-printer-gui/src/updater.rs crates/axross-printer-gui/src/quit.rs crates/axross-printer-gui/src/signals.rs "$d/src/"
+          python3 -I scripts/kit/check_gui_thread.py --root "$d" --src src
       - name: Catalogs are complete in de, en, pl and es (same placeholders, plural forms, every key used)
         run: python3 -I scripts/kit/check_catalogs.py --dir crates/axross-printer-core/i18n --src crates --allow crates/axross-printer-core/i18n/allow.txt --strict
       - name: axross's gate, its scanners' lock and their reviewed baseline
@@ -128,6 +134,15 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then SKIP="--skip the_folders_follow_home_and_the_xdg_variables"; fi
           cargo test --workspace --locked --no-fail-fast -- $SKIP 2>&1 | tee target/test-output.log \
             || { "$PYTHON" -I scripts/ci/annotate.py tests target/test-output.log; exit 1; }
+      # (a distribution's build: no update check at all, the system's certificate store)
+      - name: A distribution's build (no updater, system certificates) builds and its tests pass
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p axross-printer-cli -p axross-printer-gui --no-default-features --features system-certs
+          cargo test --locked -p axross-printer-update --no-default-features --features system-certs
+      - name: The third-party licences as checked in are Cargo.lock's
+        if: runner.os == 'Linux'
+        run: python3 -I scripts/kit/third_party_licenses.py --root crates/axross-printer-gui --licenses-dir scripts/licenses --config scripts/third_party_licenses.json --target x86_64-unknown-linux-gnu --check THIRD_PARTY_LICENSES.md
       - name: README screenshots (software-rendered) are current; fresh ones as an artifact
         if: runner.os == 'Linux'
         shell: bash

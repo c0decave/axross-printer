@@ -14,3 +14,4 @@ crates/axross-printer-desktop/src/desktop_entry.rs -text
 crates/axross-printer-core/src/i18n.rs -text
 /crates/axross-printer-core/i18n/*.tsv -text
 /crates/axross-printer-core/src/testdata/*.tsv -text
+/crates/axross-printer-gui/packaging/windows/winres.rs -text
