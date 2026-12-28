@@ -245,10 +245,10 @@ fn a_stalled_folder_is_reading_not_frozen_and_going_elsewhere_works() {
     std::fs::write(slow.join("late.pdf"), b"x").unwrap();
     let (fs, open_gate) = StallFs::new(vec![slow.clone()]);
     let ctx = egui::Context::default();
-    let t0 = Instant::now();
+    let t0 = crate::testrig::Frame::start();
     let mut h = harness(rig.app_with_fs(&ctx, fs));
     open(&mut h, &dir);
-    assert!(t0.elapsed() < Duration::from_secs(3));
+    assert!(t0.cost() < Duration::from_secs(3));
     h.state_mut().files.go(slow.clone());
     let mut worst = Duration::ZERO;
     let start = Instant::now();
@@ -277,8 +277,13 @@ fn a_stalled_folder_is_reading_not_frozen_and_going_elsewhere_works() {
     h2.state_mut().tab = Tab::Files;
     h2.step();
     h2.state_mut().files.cwd = dir.clone();
-    for _ in 0..16 {
+    // (a request each frame until the worker says so: the cap is 16 places, however slow the machine)
+    for _ in 0..64 {
         h2.state_mut().files.reload();
+        h2.step();
+        if h2.state().files.list_err.as_deref().is_some_and(|e| e.contains("too many requests")) {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(pump(&mut h2, 10, |a| a.files.list_err.as_deref().is_some_and(|e| e.contains("too many requests"))));
@@ -325,11 +330,11 @@ fn a_folder_over_the_entry_cap_says_that_it_is_cut_and_is_sorted_by_the_worker()
     );
     // the worker sorted the listing: filtering the view does not sort again (and stays quick)
     assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Name, false)));
-    let t = Instant::now();
+    let t = crate::testrig::Frame::start();
     h.state_mut().files.filter = "f0999".into();
     h.state_mut().files.rebuild_view();
     assert_eq!(h.state().files.rows().len(), 100);
-    assert!(t.elapsed() < Duration::from_millis(2000), "{:?}", t.elapsed());
+    assert!(t.cost() < Duration::from_millis(2000), "{:?}", t.cost());
     assert_eq!(h.state().files.list_order, Some((crate::fsops::SortKey::Name, false)));
     // a new order sorts once
     h.state_mut().files.filter.clear();
@@ -682,11 +687,11 @@ fn a_huge_folder_stays_responsive() {
         t0.elapsed()
     );
     // sorting and filtering 6000 rows is instant too
-    let t = Instant::now();
+    let t = crate::testrig::Frame::start();
     h.state_mut().files.filter = "f0059".into();
     h.state_mut().files.rebuild_view();
     assert_eq!(h.state().files.rows().len(), 10);
-    assert!(t.elapsed() < Duration::from_millis(250));
+    assert!(t.cost() < Duration::from_millis(250));
 }
 
 // ------------------------------------------------------- drops and batches

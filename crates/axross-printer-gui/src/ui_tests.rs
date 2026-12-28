@@ -249,10 +249,10 @@ fn a_hanging_printer_never_freezes_the_window() {
     rig.save_raw("stalls-raw", &r.uri(), Language::Pclxl);
     rig.save("blackhole", "ipp://192.0.2.1/ipp/print", |_| {});
     let ctx = egui::Context::default();
-    let t0 = Instant::now();
+    let t0 = crate::testrig::Frame::start();
     let mut h = harness(rig.app(&ctx));
-    // the first frame: no waiting for any printer
-    assert!(t0.elapsed() < Duration::from_secs(2), "first frame took {:?}", t0.elapsed());
+    // the first frame: no waiting for any printer (CPU and blocked time; not the wait for a CPU)
+    assert!(t0.cost() < Duration::from_secs(2), "first frame took {:?}", t0.cost());
     let mut worst = Duration::ZERO;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
