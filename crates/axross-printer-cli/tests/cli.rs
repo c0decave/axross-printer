@@ -904,7 +904,16 @@ fn the_man_pages_name_every_option() {
         assert!(page.contains(w.as_str()), "{w} is not in packaging/linux/axross-printer.1");
     }
     let gui = man("axross-printer-gui.1");
-    for w in ["--foreground", "--debug", "--lang", "--install-desktop-entry", "--remove-desktop-entry", "--version", "--self-test", "--after-update"] {
+    for w in [
+        "--foreground",
+        "--debug",
+        "--lang",
+        "--install-desktop-entry",
+        "--remove-desktop-entry",
+        "--version",
+        "--self-test",
+        "--after-update",
+    ] {
         assert!(gui.contains(w), "{w} is not in packaging/linux/axross-printer-gui.1");
     }
     assert!(page.starts_with(".\\\" SPDX") || page.contains("TH AXROSS-PRINTER 1"));

@@ -525,20 +525,6 @@ fn an_all_zero_key_verifies_nothing() {
     assert!(verify_signature(b"sums", sig.as_ref(), &[public(&key)]).is_ok());
 }
 
-/// Standard base64 of `bytes` (the key's form in the docs).
-fn b64(bytes: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for c in bytes.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        out.push(T[(n >> 18) as usize & 63] as char);
-        out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
-    }
-    out
-}
-
 #[test]
 fn a_packaged_program_is_never_updated() {
     let dir = Scratch::new("update-packaged");
@@ -571,12 +557,8 @@ fn the_first_start_of_a_program_put_in_place_is_watched() {
     let dir = Scratch::new("update-first-start");
     let target = dir.join("axross-printer");
     let previous = previous_of(&target);
-    let installed = Installed {
-        path: target.clone(),
-        previous: previous.clone(),
-        sha256: [0; 32],
-        version: Version(99, 0, 0),
-    };
+    let installed =
+        Installed { path: target.clone(), previous: previous.clone(), sha256: [0; 32], version: Version(99, 0, 0) };
     // it starts, draws its window: nothing more
     fs::write(&target, b"the new axross-printer").unwrap();
     fs::write(&previous, b"the old axross-printer").unwrap();
@@ -589,10 +571,7 @@ fn the_first_start_of_a_program_put_in_place_is_watched() {
     // is back (and run), that version refused
     mark_first_start(&installed);
     assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::Watched);
-    assert_eq!(
-        first_start(&target, Version(99, 0, 0)),
-        FirstStart::RolledBack(target.clone())
-    );
+    assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::RolledBack(target.clone()));
     assert_eq!(fs::read(&target).unwrap(), b"the old axross-printer");
     assert!(refused(&target).contains(&Version(99, 0, 0)));
     assert!(!first_start_of(&target).exists());
@@ -603,7 +582,6 @@ fn the_first_start_of_a_program_put_in_place_is_watched() {
     assert_eq!(first_start(&target, Version(98, 0, 0)), FirstStart::None);
     assert!(!first_start_of(&target).exists());
 }
-
 
 /// What the updaters fetch is what release.toml requires of a release (the signer refuses a release
 /// without those files) and what release.yml builds - both ways: no file is fetched that the signer
@@ -634,14 +612,20 @@ fn the_files_the_updaters_fetch_are_the_files_release_toml_requires() {
                 product,
                 kind,
                 target: PathBuf::from("/x/y"),
-                os: if os == "linux" { "linux" } else if os == "macos" { "macos" } else { "windows" },
+                os: if os == "linux" {
+                    "linux"
+                } else if os == "macos" {
+                    "macos"
+                } else {
+                    "windows"
+                },
                 arch: "x86_64",
                 seen: None,
             };
-            if let Some(name) = asset_name(&install, v) {
-                if !fetched.contains(&name) {
-                    fetched.push(name);
-                }
+            if let Some(name) = asset_name(&install, v)
+                && !fetched.contains(&name)
+            {
+                fetched.push(name);
             }
         }
     }

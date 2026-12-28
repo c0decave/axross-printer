@@ -27,7 +27,6 @@ system-certs = ["dep:rustls"]
 testing = []
 
 [dependencies]
-libc.workspace = true
 # (the Ed25519 signature and SHA-256 - already in the lock through the IPP crate's TLS)
 ring = "0.17.14"
 serde_json.workspace = true
@@ -36,3 +35,7 @@ ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-pro
 # (the feature system-certs only, already in the lock through the IPP crate: its
 # crypto provider, ring, named - without webpki-roots ureq picks none; src/tls.rs)
 rustls = { version = "0.23.46", default-features = false, features = ["ring"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# (the self-test's process group, geteuid for the private folders)
+libc.workspace = true

@@ -3,6 +3,8 @@
 //! with the GNU toolchain on Windows (whose linker takes no `.res`: the window still sets its icon
 //! when it opens).
 
+// (a byte-identical copy of axross-shared, kit.lock: not reformatted)
+#[rustfmt::skip]
 #[path = "packaging/windows/winres.rs"]
 mod res;
 
