@@ -9,7 +9,7 @@
 #   NAME         the archive's name without .tar.gz (and its folder's)
 #   OUTDIR       where NAME.tar.gz goes
 #   THIRD_PARTY  THIRD_PARTY_LICENSES.md made for the binaries' target
-#   linux        with the desktop entry, the icons and the metainfo
+#   linux        with the desktop entry, the icon, the metainfo and the man pages
 set -euo pipefail
 
 CLI="${1:?usage: pack_release.sh CLI GUI NAME OUTDIR THIRD_PARTY [linux]}"
@@ -38,6 +38,8 @@ if [ "$KIND" = linux ]; then
     install -m 0644 -- "$PKG/$ID.desktop" "$DIR/$ID.desktop"
     install -m 0644 -- "$PKG/$ID.metainfo.xml" "$DIR/$ID.metainfo.xml"
     install -m 0644 -- "$PKG/icons/hicolor/scalable/apps/$ID.svg" "$DIR/$ID.svg"
+    install -m 0644 -- "$HERE/packaging/linux/axross-printer.1" "$DIR/axross-printer.1"
+    install -m 0644 -- "$HERE/packaging/linux/axross-printer-gui.1" "$DIR/axross-printer-gui.1"
 fi
 tar -C "$STAGE" -czf "$OUTDIR/$NAME.tar.gz" "$NAME"
 echo ">>> $OUTDIR/$NAME.tar.gz"

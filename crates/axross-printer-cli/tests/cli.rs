@@ -881,3 +881,31 @@ fn update_command_and_self_test() {
     let o = t.run(&["--help"]);
     assert!(out(&o).contains("update [--check]"), "{}", out(&o));
 }
+
+/// The man pages name every option of `--help` (and the window's of its own help), so that a new option is
+/// not forgotten there.
+#[test]
+fn the_man_pages_name_every_option() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let man = |f: &str| {
+        std::fs::read_to_string(root.join("packaging/linux").join(f)).unwrap().replace('\\', "").replace("-\\", "-")
+    };
+    let t = T::new("man");
+    let help = out(&t.run(&["--help"]));
+    let page = man("axross-printer.1");
+    let mut words = std::collections::BTreeSet::new();
+    for w in help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+        if w.starts_with("--") && w.len() > 2 && w != "--lang" {
+            words.insert(w.to_string());
+        }
+    }
+    assert!(words.len() > 30, "{words:?}");
+    for w in &words {
+        assert!(page.contains(w.as_str()), "{w} is not in packaging/linux/axross-printer.1");
+    }
+    let gui = man("axross-printer-gui.1");
+    for w in ["--foreground", "--debug", "--lang", "--install-desktop-entry", "--remove-desktop-entry", "--version", "--self-test", "--after-update"] {
+        assert!(gui.contains(w), "{w} is not in packaging/linux/axross-printer-gui.1");
+    }
+    assert!(page.starts_with(".\\\" SPDX") || page.contains("TH AXROSS-PRINTER 1"));
+}

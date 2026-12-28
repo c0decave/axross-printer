@@ -24,7 +24,9 @@
 
 - `cargo build --release` daje `target/release/axross-printer` i `axross-printer-gui`.
 - `axross-printer-gui --install-desktop-entry` dodaje wpis w menu aplikacji (ikona, identyfikator `io.github.c0decave.axross-printer`, nazwy i opis w czterech językach); `--remove-desktop-entry` usuwa dokładnie to, co zapisał.
-- Archiwa wydań i pakiety dystrybucji: po pierwszym wydaniu.
+- Pliki wydań (po pierwszym wydaniu): same programy dla Linuksa, macOS i Windows, archiwa z oboma, AppImage i DMG okna; zob. [RELEASING.md](RELEASING.md). Pakiety dystrybucji budują się z `--no-default-features --features system-certs` (bez sprawdzania aktualizacji; aktualizuje menedżer pakietów).
+- **Zakończ**: przycisk „Zakończ”, Ctrl+Q (Cmd+Q na macOS) i przycisk zamknięcia okna robią to samo; dopóki zlecenia druku trwają lub czekają, okno najpierw pyta: czekaj dalej, anuluj zlecenia i zakończ albo zakończ mimo to. Czekające zlecenie nigdy nie ginie bez tego pytania.
+- **Aktualizacje**: domyślnie wyłączone - GitHub o nic nie jest pytany. Ustawienia › Aktualizacje: „Powiedz, gdy jest nowa wersja” (jedno zapytanie dziennie) lub „Pobieraj i instaluj samodzielnie” (nigdy restart); „Sprawdź aktualizacje…” pyta raz. `axross-printer update [--check]` robi to samo w wierszu poleceń, tylko gdy to uruchomisz. Wydanie jest przyjmowane tylko wtedy, gdy jego `SHA256SUMS` ma ważny podpis klucza wydań wbudowanego w program, a SHA-256 pliku i uruchomienie nowego programu (`--self-test`) się zgadzają; stary program zostaje jako `<nazwa>.previous`. `AXROSS_PRINTER_NO_UPDATE_CHECK=1` wyłącza sprawdzanie w tle.
 
 ## Drukarki
 
