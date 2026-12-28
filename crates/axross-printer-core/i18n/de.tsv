@@ -974,10 +974,10 @@ gui.update.starting	axross-printer {version} startet…
 gui.update.saved	axross-printer {version} ist geprüft, aber in den Ordner dieses Programms kann nicht geschrieben werden. Das neue Programm ist {path}: leg es an die Stelle dieses Programms.
 gui.update.rolled_back	{why}; das alte Programm wurde zurückgelegt - das ist axross-printer {version}
 gui.update.not_rolled_back	{why}; das alte Programm konnte nicht zurückgelegt werden ({reason}): es ist {path}
-gui.update.notice.refused	axross-printer {version} ist hier schon einmal nicht gestartet: es wird nicht noch einmal von selbst eingespielt (Einstellungen › Nach Updates suchen…)
-gui.update.notice.not_by_itself	axross-printer {version} ist erschienen; es kann nicht von selbst eingespielt werden: {why} (Einstellungen › Nach Updates suchen…)
-gui.update.notice.out	axross-printer {version} ist erschienen: Einstellungen › Nach Updates suchen…
-gui.update.notice.installed	axross-printer {version} ist eingespielt: es läuft ab dem nächsten Start (Einstellungen › Nach Updates suchen… startet es jetzt neu)
+gui.update.notice.refused	axross-printer {version} ist hier schon einmal nicht gestartet: es wird nicht noch einmal von selbst eingespielt (Info › Nach Updates suchen…)
+gui.update.notice.not_by_itself	axross-printer {version} ist erschienen; es kann nicht von selbst eingespielt werden: {why} (Info › Nach Updates suchen…)
+gui.update.notice.out	axross-printer {version} ist erschienen: Info › Nach Updates suchen…
+gui.update.notice.installed	axross-printer {version} ist eingespielt: es läuft ab dem nächsten Start (Info › Nach Updates suchen… startet es jetzt neu)
 gui.update.notice.failed	Das Update wurde nicht eingespielt: {reason}
 gui.update.notice.kept	axross-printer {version} ist geprüft und liegt als {path}: in den Ordner dieses Programms kann nicht geschrieben werden - leg es von Hand an seine Stelle
 gui.update.quit.downloading	Ein Update wird heruntergeladen und eingespielt. Beendest du jetzt, bricht es ab: das Programm bleibt, wie es ist, und das Update lässt sich erneut laden.

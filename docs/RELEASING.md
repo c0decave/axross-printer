@@ -4,7 +4,7 @@ Back to the [README](../README.md) (the full one: [README-full.md](README-full.m
 
 A release is built by CI and signed by the maintainer: the signing key never goes to CI, into a
 repository or into a package. The programs' update (`crates/axross-printer-update`; the command line's
-`axross-printer update`, the window's Settings › Check for updates…) takes no release without a valid
+`axross-printer update`, the window's About › Check for updates…) takes no release without a valid
 signature of its `SHA256SUMS` by the key pinned in the program (`UPDATE_PUBLIC_KEY`, in
 `TRUSTED_KEYS`).
 

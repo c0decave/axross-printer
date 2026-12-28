@@ -1018,10 +1018,10 @@ gui.update.starting	Uruchamiam axross-printer {version}…
 gui.update.saved	axross-printer {version} jest sprawdzony, ale do folderu tego programu nie da się zapisać. Nowy program to {path}: wstaw go w miejsce tego.
 gui.update.rolled_back	{why}; stary program został przywrócony - to jest axross-printer {version}
 gui.update.not_rolled_back	{why}; nie udało się przywrócić starego programu ({reason}): to {path}
-gui.update.notice.refused	axross-printer {version} już raz tu nie wystartował: nie zostanie ponownie wgrany samodzielnie (Ustawienia › Sprawdź aktualizacje…)
-gui.update.notice.not_by_itself	Ukazał się axross-printer {version}; nie można go wgrać samodzielnie: {why} (Ustawienia › Sprawdź aktualizacje…)
-gui.update.notice.out	Ukazał się axross-printer {version}: Ustawienia › Sprawdź aktualizacje…
-gui.update.notice.installed	axross-printer {version} jest zainstalowany: działa od następnego uruchomienia (Ustawienia › Sprawdź aktualizacje… uruchomi go teraz)
+gui.update.notice.refused	axross-printer {version} już raz tu nie wystartował: nie zostanie ponownie wgrany samodzielnie (Informacje › Sprawdź aktualizacje…)
+gui.update.notice.not_by_itself	Ukazał się axross-printer {version}; nie można go wgrać samodzielnie: {why} (Informacje › Sprawdź aktualizacje…)
+gui.update.notice.out	Ukazał się axross-printer {version}: Informacje › Sprawdź aktualizacje…
+gui.update.notice.installed	axross-printer {version} jest zainstalowany: działa od następnego uruchomienia (Informacje › Sprawdź aktualizacje… uruchomi go teraz)
 gui.update.notice.failed	Aktualizacja nie została zainstalowana: {reason}
 gui.update.notice.kept	axross-printer {version} jest sprawdzony i leży jako {path}: do folderu tego programu nie da się zapisać - wstaw go ręcznie
 gui.update.quit.downloading	Aktualizacja jest pobierana i wgrywana. Zakończenie teraz ją przerwie: program zostanie taki, jaki jest, a aktualizację można pobrać ponownie.

@@ -974,10 +974,10 @@ gui.update.starting	Starting axross-printer {version}…
 gui.update.saved	axross-printer {version} is checked, but this program's folder cannot be written. The new program is {path}: put it in place of this one.
 gui.update.rolled_back	{why}; the old program was put back - this is axross-printer {version}
 gui.update.not_rolled_back	{why}; the old program could not be put back ({reason}): it is {path}
-gui.update.notice.refused	axross-printer {version} did not start here before: it is not put in place by itself again (Settings › Check for updates…)
-gui.update.notice.not_by_itself	axross-printer {version} is out; it cannot be put in place by itself: {why} (Settings › Check for updates…)
-gui.update.notice.out	axross-printer {version} is out: Settings › Check for updates…
-gui.update.notice.installed	axross-printer {version} is installed: it runs from the next start (Settings › Check for updates… restarts it now)
+gui.update.notice.refused	axross-printer {version} did not start here before: it is not put in place by itself again (About › Check for updates…)
+gui.update.notice.not_by_itself	axross-printer {version} is out; it cannot be put in place by itself: {why} (About › Check for updates…)
+gui.update.notice.out	axross-printer {version} is out: About › Check for updates…
+gui.update.notice.installed	axross-printer {version} is installed: it runs from the next start (About › Check for updates… restarts it now)
 gui.update.notice.failed	The update was not installed: {reason}
 gui.update.notice.kept	axross-printer {version} is checked and kept as {path}: this program's folder cannot be written - put it in place by hand
 gui.update.quit.downloading	An update is being downloaded and put in place. Quitting now stops it: the program stays as it is, and the update can be downloaded again.

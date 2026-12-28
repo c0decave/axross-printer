@@ -974,10 +974,10 @@ gui.update.starting	Iniciando axross-printer {version}…
 gui.update.saved	axross-printer {version} está comprobado, pero no se puede escribir en la carpeta de este programa. El nuevo programa es {path}: ponlo en lugar de este.
 gui.update.rolled_back	{why}; se ha devuelto el programa antiguo: esto es axross-printer {version}
 gui.update.not_rolled_back	{why}; no se pudo devolver el programa antiguo ({reason}): es {path}
-gui.update.notice.refused	axross-printer {version} ya no arrancó aquí: no se vuelve a colocar por sí mismo (Ajustes › Buscar actualizaciones…)
-gui.update.notice.not_by_itself	Ha salido axross-printer {version}; no se puede colocar por sí mismo: {why} (Ajustes › Buscar actualizaciones…)
-gui.update.notice.out	Ha salido axross-printer {version}: Ajustes › Buscar actualizaciones…
-gui.update.notice.installed	axross-printer {version} está instalado: funciona desde el próximo inicio (Ajustes › Buscar actualizaciones… lo reinicia ahora)
+gui.update.notice.refused	axross-printer {version} ya no arrancó aquí: no se vuelve a colocar por sí mismo (Acerca de › Buscar actualizaciones…)
+gui.update.notice.not_by_itself	Ha salido axross-printer {version}; no se puede colocar por sí mismo: {why} (Acerca de › Buscar actualizaciones…)
+gui.update.notice.out	Ha salido axross-printer {version}: Acerca de › Buscar actualizaciones…
+gui.update.notice.installed	axross-printer {version} está instalado: funciona desde el próximo inicio (Acerca de › Buscar actualizaciones… lo reinicia ahora)
 gui.update.notice.failed	La actualización no se instaló: {reason}
 gui.update.notice.kept	axross-printer {version} está comprobado y guardado como {path}: no se puede escribir en la carpeta de este programa; colócalo a mano
 gui.update.quit.downloading	Se está descargando y colocando una actualización. Si sales ahora se detiene: el programa se queda como está y la actualización se puede descargar de nuevo.

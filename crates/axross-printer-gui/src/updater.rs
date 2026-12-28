@@ -1,4 +1,4 @@
-//! The Updates window (Settings › Check for updates…): the check, the
+//! The Updates window (About › Check for updates…): the check, the
 //! download with a plain bar, *Restart now* - the work on threads of its
 //! own (the `axross-printer-update` crate), the window calm: no spinner, no
 //! blinking, the bar fills and nothing else moves. Nothing here touches the
@@ -508,7 +508,7 @@ impl Updater {
         changed
     }
 
-    /// The entries of the Settings window: the mode and the button that opens the Updates window.
+    /// The entries of the About window: the mode and the button that opens the Updates window.
     /// True when the setting changed.
     pub fn settings_section(&mut self, ui: &mut Ui, mode: &mut UpdateMode) -> bool {
         if ui.button(t!("gui.update.check")).clicked() {

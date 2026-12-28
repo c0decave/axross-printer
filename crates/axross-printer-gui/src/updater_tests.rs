@@ -182,18 +182,18 @@ fn the_default_source_pins_the_release_keys_and_a_test_binary_is_a_source_build(
     assert!(u.target().to_string_lossy().contains("axross-printer-gui"), "{:?}", u.target());
 }
 
-/// The setting's three words in the Settings window are saved; Off is the default and asks nothing.
+/// The setting's three words in the About window are saved; Off is the default and asks nothing.
 #[test]
-fn the_setting_is_off_by_default_and_chosen_in_the_settings() {
+fn the_setting_is_off_by_default_and_chosen_in_the_about_window() {
     let rig = Rig::new("update-setting");
     let ctx = egui::Context::default();
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 5, |a: &App| !a.printers.is_empty() || a.history.is_empty()));
     assert_eq!(h.state().settings.update_mode, "off");
-    h.state_mut().show_settings = true;
-    h.step();
-    h.step();
     use egui_kittest::kittest::Queryable;
+    h.get_by_label("About").click();
+    h.step();
+    h.step();
     h.get_by_label("Say when one is out").click();
     h.step();
     h.step();
