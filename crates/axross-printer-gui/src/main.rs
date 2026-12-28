@@ -30,6 +30,7 @@ mod files_ui;
 mod fsops;
 #[cfg(test)]
 mod i18n_tests;
+mod interrupted;
 /// macOS: the window without winit's default app menu (its Quit took Cmd+Q past the question). Its unsafe:
 /// AppKit messages, reviewed there.
 #[allow(unsafe_code)]
@@ -77,6 +78,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _frame_mark = axross_printer_diag::heartbeat();
         self.draw(ui);
+    }
+
+    /// Every way out ends here: what is not finished is logged and kept for the next start.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.drop_unfinished();
     }
 }
 

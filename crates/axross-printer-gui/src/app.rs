@@ -269,6 +269,7 @@ impl App {
         app.send(Req::LoadSettings);
         app.send(Req::ListPrinters);
         app.send(Req::History);
+        app.send(Req::TakeInterrupted);
         app
     }
 
@@ -775,6 +776,7 @@ impl App {
                 }
             }
             Res::History(h) => self.history = h,
+            Res::Interrupted(jobs) => self.say_interrupted(&jobs),
             Res::Settings(Ok(s)) => self.settings = s,
             Res::Advice { printer, result } => match result {
                 Ok(adv) => {

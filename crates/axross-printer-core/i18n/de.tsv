@@ -938,6 +938,8 @@ gui.view.quit_tip	Das Programm schließen ({keys}) - du wirst zuerst gefragt, so
 gui.quit.title	Druckaufträge sind nicht fertig
 gui.quit.body.one	{count} Druckauftrag läuft noch oder wartet. Wenn du jetzt beendest, wird er nicht fertig und nicht gedruckt.
 gui.quit.body.other	{count} Druckaufträge laufen noch oder warten. Wenn du jetzt beendest, werden sie nicht fertig und nicht gedruckt.
+gui.interrupted.one	{count} Druckauftrag war beim letzten Beenden des Programms nicht fertig: {names}. Er wurde nicht gedruckt; sende ihn erneut, wenn du ihn noch brauchst.
+gui.interrupted.other	{count} Druckaufträge waren beim letzten Beenden des Programms nicht fertig: {names}. Sie wurden nicht gedruckt; sende sie erneut, wenn du sie noch brauchst.
 gui.quit.wait	Weiter warten
 gui.quit.cancel_jobs	Aufträge abbrechen und beenden
 gui.quit.anyway	Trotzdem beenden

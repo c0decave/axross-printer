@@ -1,6 +1,8 @@
 //! SIGTERM and SIGINT (a logout, `kill`, Ctrl+C in the terminal it runs in) close the window as its
 //! close button does, without the question about print jobs: the run ends in the log as a clean exit
-//! (main marks it), not as a process cut off. Asked a second time, the program ends at once.
+//! (main marks it), not as a process cut off. Jobs that are not finished are logged by name (warn), and
+//! kept for the next start, which says so (interrupted.rs). Asked a second time, the program ends at
+//! once, and then nothing can be noted.
 
 #[cfg(unix)]
 static ASKED_TO_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

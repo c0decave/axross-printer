@@ -123,6 +123,8 @@ pub enum Req {
     SaveSettings(axross_printer_core::Settings),
     History,
     ClearHistory,
+    /// Jobs the last run did not finish: noted in the history, and said once.
+    TakeInterrupted,
 }
 
 pub enum Res {
@@ -174,6 +176,7 @@ pub enum Res {
         entries: Result<Vec<DirEntry>, String>,
     },
     History(Vec<Entry>),
+    Interrupted(Vec<axross_printer_core::store::InterruptedJob>),
     Settings(Result<axross_printer_core::Settings, Error>),
     /// What the check for a better protocol found.
     Advice {
@@ -507,6 +510,27 @@ fn handle(
             send(Res::Settings(r));
         }
         Req::History => send(Res::History(axross_printer_engine::history::load(store))),
+        Req::TakeInterrupted => {
+            let jobs = store.take_interrupted();
+            for j in &jobs {
+                axross_printer_engine::history::record(
+                    store,
+                    &Entry {
+                        time: axross_printer_engine::history::now(),
+                        printer: j.printer.clone(),
+                        name: j.name.clone(),
+                        pages: 0,
+                        bytes: 0,
+                        job_id: None,
+                        result: "interrupted".into(),
+                    },
+                );
+            }
+            if !jobs.is_empty() {
+                send(Res::History(axross_printer_engine::history::load(store)));
+                send(Res::Interrupted(jobs));
+            }
+        }
         Req::ClearHistory => {
             axross_printer_engine::history::clear(store);
             send(Res::History(Vec::new()));

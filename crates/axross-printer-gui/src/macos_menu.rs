@@ -7,7 +7,8 @@
 //! program's name in the menu bar - with its About, Services, Hide (⌘H),
 //! Hide Others (⌥⌘H), Show All and Quit; there was no Edit or Window menu.
 //! The Dock's Quit and the system's logout still end the program without
-//! the question - the state is kept on the way out all the same.)
+//! the question - the jobs not finished are logged and kept for the next start all the same:
+//! interrupted.rs.)
 //!
 //! `AXROSS_PRINTER_CHECK_MENU=1 axross-printer-gui` starts the event loop as the window
 //! has it, looks for a menu item with ⌘Q and says how many there are (exit

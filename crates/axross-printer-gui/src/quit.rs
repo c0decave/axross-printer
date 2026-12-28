@@ -96,7 +96,7 @@ impl App {
     }
 
     /// Cancel every job that is not finished; the jobs end through the worker's answers.
-    fn cancel_all_jobs(&mut self) {
+    pub(crate) fn cancel_all_jobs(&mut self) {
         self.queue_cancel_all();
         if let Some(job) = self.print.as_ref().and_then(|p| p.job) {
             self.send(Req::CancelJob(job));

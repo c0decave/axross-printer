@@ -274,6 +274,34 @@ impl UiSettings {
     }
 }
 
+/// A print job that was not finished when the program ended (a signal, the Dock's Quit, "quit
+/// anyway"): its name and printer only, never a path or content. Kept in `interrupted.toml` until
+/// the next start has said so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterruptedJob {
+    pub name: String,
+    pub printer: String,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct InterruptedFile {
+    #[serde(default, rename = "job")]
+    jobs: Vec<InterruptedJob>,
+}
+
+impl InterruptedJob {
+    /// At most this many are kept, with names cut to this many characters.
+    pub const MAX_JOBS: usize = 500;
+    const MAX_NAME: usize = 200;
+
+    fn tidy(self) -> InterruptedJob {
+        InterruptedJob {
+            name: crate::text::sanitize(&self.name, Self::MAX_NAME),
+            printer: crate::text::sanitize(&self.printer, Self::MAX_NAME),
+        }
+    }
+}
+
 /// The settings as they were saved the last time: what stays in force if `settings.toml` is damaged.
 const LAST_GOOD: &str = "settings.last-good.toml";
 
@@ -469,6 +497,41 @@ impl Store {
         })
     }
 
+    /// Note jobs that were not finished (added to those already noted; the file's own cap holds).
+    pub fn add_interrupted(&self, jobs: &[InterruptedJob]) -> Result<()> {
+        if jobs.is_empty() {
+            return Ok(());
+        }
+        self.locked(|| {
+            let mut f = self
+                .read("interrupted.toml")
+                .ok()
+                .and_then(|t| toml::from_str::<InterruptedFile>(&t).ok())
+                .unwrap_or_default();
+            f.jobs.extend(jobs.iter().cloned().map(InterruptedJob::tidy));
+            let skip = f.jobs.len().saturating_sub(InterruptedJob::MAX_JOBS);
+            f.jobs.drain(..skip);
+            let t = toml::to_string(&f).map_err(|e| Error::Local(format!("interrupted.toml: {e}")))?;
+            self.write("interrupted.toml", &t)
+        })
+    }
+
+    /// The jobs the last run did not finish; the note is removed (said once). A damaged file counts
+    /// as none and is removed too.
+    pub fn take_interrupted(&self) -> Vec<InterruptedJob> {
+        self.locked(|| {
+            let jobs = self
+                .read("interrupted.toml")
+                .ok()
+                .and_then(|t| toml::from_str::<InterruptedFile>(&t).ok())
+                .map(|f| f.jobs.into_iter().map(InterruptedJob::tidy).take(InterruptedJob::MAX_JOBS).collect())
+                .unwrap_or_default();
+            let _ = std::fs::remove_file(self.dir.join("interrupted.toml"));
+            Ok(jobs)
+        })
+        .unwrap_or_default()
+    }
+
     /// The browser's settings (defaults when there is no file yet).
     pub fn load_ui(&self) -> Result<UiSettings> {
         let t = self.read("ui.toml")?;
@@ -637,6 +700,29 @@ pub fn config_dir() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_jobs_are_kept_until_they_are_taken_once() {
+        let dir = tmp("interrupted");
+        let s = Store::at(&dir);
+        assert!(s.take_interrupted().is_empty());
+        let job = |n: &str| InterruptedJob { name: n.into(), printer: "office".into() };
+        s.add_interrupted(&[job("a.pdf"), job("b\u{202e}.pdf")]).unwrap();
+        s.add_interrupted(&[job("c.pdf")]).unwrap();
+        let got = s.take_interrupted();
+        assert_eq!(got.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), ["a.pdf", "b.pdf", "c.pdf"]);
+        assert!(s.take_interrupted().is_empty(), "said once");
+        // a damaged file is no jobs, and is gone
+        std::fs::write(dir.join("interrupted.toml"), "job = [[[").unwrap();
+        assert!(s.take_interrupted().is_empty());
+        assert!(!dir.join("interrupted.toml").exists());
+        // the cap
+        let many: Vec<_> = (0..InterruptedJob::MAX_JOBS + 20).map(|i| job(&format!("{i}"))).collect();
+        s.add_interrupted(&many).unwrap();
+        let got = s.take_interrupted();
+        assert_eq!(got.len(), InterruptedJob::MAX_JOBS);
+        assert_eq!(got.last().unwrap().name, format!("{}", InterruptedJob::MAX_JOBS + 19));
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("axp-core-{tag}-{}", std::process::id()));

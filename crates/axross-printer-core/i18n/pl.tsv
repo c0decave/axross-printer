@@ -982,6 +982,10 @@ gui.quit.body.one	{count} zlecenie druku nadal trwa lub czeka. Jeśli zakończys
 gui.quit.body.few	{count} zlecenia druku nadal trwają lub czekają. Jeśli zakończysz teraz, nie zostaną dokończone ani wydrukowane.
 gui.quit.body.many	{count} zleceń druku nadal trwa lub czeka. Jeśli zakończysz teraz, nie zostaną dokończone ani wydrukowane.
 gui.quit.body.other	{count} zlecenia druku nadal trwa lub czeka. Jeśli zakończysz teraz, nie zostaną dokończone ani wydrukowane.
+gui.interrupted.one	{count} zlecenie druku nie było dokończone przy ostatnim zamknięciu programu: {names}. Nie zostało wydrukowane; wyślij je ponownie, jeśli jeszcze go potrzebujesz.
+gui.interrupted.few	{count} zlecenia druku nie były dokończone przy ostatnim zamknięciu programu: {names}. Nie zostały wydrukowane; wyślij je ponownie, jeśli jeszcze ich potrzebujesz.
+gui.interrupted.many	{count} zleceń druku nie było dokończonych przy ostatnim zamknięciu programu: {names}. Nie zostały wydrukowane; wyślij je ponownie, jeśli jeszcze ich potrzebujesz.
+gui.interrupted.other	{count} zlecenia druku nie było dokończone przy ostatnim zamknięciu programu: {names}. Nie zostały wydrukowane; wyślij je ponownie, jeśli jeszcze ich potrzebujesz.
 gui.quit.wait	Czekaj dalej
 gui.quit.cancel_jobs	Anuluj zlecenia i zakończ
 gui.quit.anyway	Zakończ mimo to

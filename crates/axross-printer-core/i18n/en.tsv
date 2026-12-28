@@ -938,6 +938,8 @@ gui.view.quit_tip	Close the program ({keys}) - asked first while print jobs are 
 gui.quit.title	Print jobs are not finished
 gui.quit.body.one	{count} print job is still running or waiting. If you quit now, it is not finished and not printed.
 gui.quit.body.other	{count} print jobs are still running or waiting. If you quit now, they are not finished and not printed.
+gui.interrupted.one	{count} print job was not finished when the program last ended: {names}. It was not printed; send it again if you still need it.
+gui.interrupted.other	{count} print jobs were not finished when the program last ended: {names}. They were not printed; send them again if you still need them.
 gui.quit.wait	Keep waiting
 gui.quit.cancel_jobs	Cancel the jobs and quit
 gui.quit.anyway	Quit anyway
