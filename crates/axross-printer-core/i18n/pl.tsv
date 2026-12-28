@@ -37,7 +37,7 @@ gui.add.choose_language	wybierz język opisu strony tej drukarki (program nigdy 
 gui.err.no_worker_job	nie udało się uruchomić wątku roboczego dla tego zadania (brak wątków?)
 gui.err.no_worker_preview	nie udało się uruchomić wątku roboczego dla podglądu
 gui.err.unknown_option	nieznana opcja {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nUruchomione z terminala, okno przechodzi w tło, a znak zachęty wraca\n(jego wyjście: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   pozostań w terminalu\n--debug            pozostań w terminalu i loguj do niego\n--lang xx          język tekstów: de, en, pl, es (także AXROSS_LANG; domyślnie język systemu, w przeciwnym razie de)\n--install-desktop-entry / --remove-desktop-entry   dodaj lub usuń wpis w menu aplikacji
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nUruchomione z terminala, okno przechodzi w tło, a znak zachęty wraca\n(jego wyjście: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   pozostań w terminalu\n--debug            pozostań w terminalu i loguj do niego\n--lang xx          język tekstów: de, en, pl, es (także AXROSS_LANG; domyślnie język systemu, w przeciwnym razie de)\n--install-desktop-entry / --remove-desktop-entry   dodaj lub usuń wpis w menu aplikacji\n--version           wypisz wersję\n--self-test         powiedz, że program tu działa (aktualizator uruchamia to na nowym programie, zanim zastąpi on ten)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 cyfry szesnastkowe)
 cli.err.replace_pin	--replace-pin wymaga --trust-fingerprint (nowego odcisku, porównanego przez ciebie)
 cli.err.strict_vs_off	--strict-scan i --no-scan-warnings wykluczają się
@@ -211,7 +211,7 @@ reason.pausing	przechodzi w pauzę
 reason.service	wymaga serwisu
 cli.help.intro	axross-printer: drukuj bezpośrednio na drukarce (IPP, raw 9100, LPD, USB), bez systemu drukowania
 cli.help.usage_title	SKŁADNIA
-cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       zapisz drukarkę USB (N: jej numer w `discover --usb`)\n        (add ... --as-is | --render: ta drukarka dostaje pliki bez zmian, gdy przyjmuje format | nigdy)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer gui [--foreground]
+cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       zapisz drukarkę USB (N: jej numer w `discover --usb`)\n        (add ... --as-is | --render: ta drukarka dostaje pliki bez zmian, gdy przyjmuje format | nigdy)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer update [--check]\n  axross-printer gui [--foreground]
 cli.help.upgrade	UPGRADE  Po udanym połączeniu program sprawdza w ciągu kilku sekund i najwyżej raz dziennie, czy TA SAMA drukarka\n  (potwierdzona przez UUID, numer seryjny lub MAC, nigdy samym adresem) obsługuje też lepszy protokół, i informuje o tym\n  w wierszu `info:` na stderr. Nigdy nie przełącza sam, chyba że settings.toml ma auto_upgrade_ipps = true.\n  upgrade -P NAME          sprawdź teraz i przełącz na propozycję (stary adres zostaje jako zapasowy)\n  upgrade ... --check      tylko powiedz, co znaleziono      --to ipps|ipp|raw   wybierz protokół\n  upgrade ... --revert     wróć do wcześniejszego adresu     --never   koniec propozycji i sprawdzania\n  upgrade ... --no-probe   nie wysyłaj żadnego ruchu w poszukiwaniu innych protokołów (--probe znów na to pozwala)\n  --no-upgrade-check       pomiń sprawdzanie w tym uruchomieniu   (add ... --no-probe zapisuje drukarkę w ten sposób)\n  Zwykły ipp:// jest tylko wspomniany („dostępny, bez szyfrowania”), chyba że drukarkę zapisano z --allow-plain-ipp.
 cli.help.printer_is	PRINTER to zapisana nazwa lub adres: ipps://host/ipp/print  socket://host[:9100]  lpd://host/kolejka  usb://Producent/Model
 cli.help.print_title	OPCJE DRUKOWANIA
@@ -985,7 +985,6 @@ gui.quit.wait	Czekaj dalej
 gui.quit.cancel_jobs	Anuluj zlecenia i zakończ
 gui.quit.anyway	Zakończ mimo to
 gui.quit.update_title	Trwa aktualizacja
-gui.quit.update_now	Zakończ teraz
 gui.update.section	AKTUALIZACJE
 gui.update.mode.off	Wyłączone
 gui.update.mode.notify	Powiedz, gdy jest nowa wersja
@@ -1039,3 +1038,7 @@ cli.update.downloading	Pobieram {name} {version}...
 cli.update.in_place	{name} {version} jest na miejscu; działa od następnego uruchomienia. Stary program leży jako {previous}: usuń go, gdy nowy działa.
 cli.update.saved	{name} {version} jest sprawdzony, ale do folderu tego programu nie da się zapisać. Nowy program to {path}: wstaw go w miejsce tego.
 cli.err.update_usage	użycie: axross-printer update [--check]
+gui.quit.cancelling	Anuluję zlecenia, potem zakończę…
+gui.update.notice.replaced	axross-printer został w międzyczasie zaktualizowany przez inną kopię: uruchom go ponownie, by użyć nowego
+gui.update.start_rolled_back	axross-printer-gui {version} nie narysował okna przy pierwszym starcie: stary program został przywrócony i działa zamiast niego
+cli.update.refused	{version} już raz tu nie wystartowała: to polecenie nie wgra jej ponownie. Usuń {path}, by spróbować jeszcze raz.

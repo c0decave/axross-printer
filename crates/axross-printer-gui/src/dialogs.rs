@@ -110,6 +110,11 @@ impl App {
         if self.show_settings {
             self.settings_dialog(ctx);
         }
+        let mut mode = self.update_mode();
+        if self.updater.window(ctx, &mut mode) {
+            self.set_update_mode(mode);
+        }
+        self.quit_dialog(ctx);
         self.toast_ui(ctx);
     }
 
@@ -149,6 +154,13 @@ impl App {
         }
     }
 
+    /// The new way of looking for updates, saved.
+    pub(crate) fn set_update_mode(&mut self, mode: axross_printer_update::UpdateMode) {
+        self.settings.update_mode = mode.key().to_string();
+        let s = self.settings.clone();
+        self.send(Req::SaveSettings(s));
+    }
+
     /// Settings: what the scanner does with documents that are sent as they are.
     fn settings_dialog(&mut self, ctx: &egui::Context) {
         let p = if self.dark { theme::DARK } else { theme::LIGHT };
@@ -163,61 +175,76 @@ impl App {
             // (wide: the longer German and Polish tips wrap into fewer lines)
             .fixed_size(vec2(780.0, 0.0))
             .show(ctx, |ui| {
-                if let Some(w) = &self.settings_warning {
-                    ui.label(RichText::new(w.as_str()).color(p.bad));
-                    ui.add_space(6.0);
-                }
-                ui.label(RichText::new(t!("gui.settings.section_asis")).small().color(p.muted).strong());
-                ui.add_space(4.0);
-                ui.add_enabled(
-                    !s.strict_scan,
-                    egui::Checkbox::new(&mut s.scan_warnings, t!("gui.settings.scan_warnings")),
+                // (a scroll area when the window is lower than the settings: nothing is cut off the screen)
+                egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 90.0).max(200.0)).show(
+                    ui,
+                    |ui| {
+                        if let Some(w) = &self.settings_warning {
+                            ui.label(RichText::new(w.as_str()).color(p.bad));
+                            ui.add_space(6.0);
+                        }
+                        ui.label(RichText::new(t!("gui.settings.section_asis")).small().color(p.muted).strong());
+                        ui.add_space(4.0);
+                        ui.add_enabled(
+                            !s.strict_scan,
+                            egui::Checkbox::new(&mut s.scan_warnings, t!("gui.settings.scan_warnings")),
+                        );
+                        ui.label(RichText::new(t!("gui.settings.scan_warnings_tip")).small().color(p.muted));
+                        ui.add_space(8.0);
+                        ui.checkbox(&mut s.strict_scan, t!("gui.settings.strict"));
+                        ui.label(RichText::new(t!("gui.settings.strict_tip")).small().color(p.muted));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(t!("gui.settings.heuristic")).small().color(p.muted));
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(t!("gui.settings.section_conversion")).small().color(p.muted).strong());
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut s.as_is, t!("gui.settings.as_is"));
+                        ui.label(RichText::new(t!("gui.settings.as_is_tip")).small().color(p.muted));
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(t!("gui.settings.parallel"));
+                            ui.add(
+                                egui::DragValue::new(&mut s.parallel_jobs)
+                                    .range(1..=axross_printer_core::Settings::MAX_PARALLEL),
+                            );
+                        });
+                        ui.label(RichText::new(t!("gui.settings.parallel_tip")).small().color(p.muted));
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(t!("gui.settings.section_protocols")).small().color(p.muted).strong());
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut s.auto_upgrade_ipps, t!("gui.settings.auto_ipps"));
+                        ui.label(RichText::new(t!("gui.settings.auto_ipps_tip")).small().color(p.muted));
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(t!("gui.settings.section_language")).small().color(p.muted).strong());
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(t!("gui.settings.language"));
+                            let cur = s.language.as_deref().and_then(axross_printer_core::i18n::Lang::from_tag);
+                            let shown = cur
+                                .map(|l| l.native_name().to_string())
+                                .unwrap_or_else(|| t!("gui.settings.language_auto"));
+                            egui::ComboBox::from_id_salt("settings-language").selected_text(shown).show_ui(ui, |ui| {
+                                if ui.selectable_label(cur.is_none(), t!("gui.settings.language_auto")).clicked() {
+                                    s.language = None;
+                                }
+                                for l in axross_printer_core::i18n::Lang::ALL {
+                                    if ui.selectable_label(cur == Some(l), l.native_name()).clicked() {
+                                        s.language = Some(l.code().to_string());
+                                    }
+                                }
+                            });
+                        });
+                        ui.label(RichText::new(t!("gui.settings.language_tip")).small().color(p.muted));
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(t!("gui.update.section")).small().color(p.muted).strong());
+                        ui.add_space(4.0);
+                        let mut mode = axross_printer_update::UpdateMode::from_key(&s.update_mode)
+                            .unwrap_or(axross_printer_update::UpdateMode::Off);
+                        if self.updater.settings_section(ui, &mut mode) {
+                            s.update_mode = mode.key().to_string();
+                        }
+                    },
                 );
-                ui.label(RichText::new(t!("gui.settings.scan_warnings_tip")).small().color(p.muted));
-                ui.add_space(8.0);
-                ui.checkbox(&mut s.strict_scan, t!("gui.settings.strict"));
-                ui.label(RichText::new(t!("gui.settings.strict_tip")).small().color(p.muted));
-                ui.add_space(4.0);
-                ui.label(RichText::new(t!("gui.settings.heuristic")).small().color(p.muted));
-                ui.add_space(10.0);
-                ui.label(RichText::new(t!("gui.settings.section_conversion")).small().color(p.muted).strong());
-                ui.add_space(4.0);
-                ui.checkbox(&mut s.as_is, t!("gui.settings.as_is"));
-                ui.label(RichText::new(t!("gui.settings.as_is_tip")).small().color(p.muted));
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label(t!("gui.settings.parallel"));
-                    ui.add(
-                        egui::DragValue::new(&mut s.parallel_jobs)
-                            .range(1..=axross_printer_core::Settings::MAX_PARALLEL),
-                    );
-                });
-                ui.label(RichText::new(t!("gui.settings.parallel_tip")).small().color(p.muted));
-                ui.add_space(10.0);
-                ui.label(RichText::new(t!("gui.settings.section_protocols")).small().color(p.muted).strong());
-                ui.add_space(4.0);
-                ui.checkbox(&mut s.auto_upgrade_ipps, t!("gui.settings.auto_ipps"));
-                ui.label(RichText::new(t!("gui.settings.auto_ipps_tip")).small().color(p.muted));
-                ui.add_space(10.0);
-                ui.label(RichText::new(t!("gui.settings.section_language")).small().color(p.muted).strong());
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(t!("gui.settings.language"));
-                    let cur = s.language.as_deref().and_then(axross_printer_core::i18n::Lang::from_tag);
-                    let shown =
-                        cur.map(|l| l.native_name().to_string()).unwrap_or_else(|| t!("gui.settings.language_auto"));
-                    egui::ComboBox::from_id_salt("settings-language").selected_text(shown).show_ui(ui, |ui| {
-                        if ui.selectable_label(cur.is_none(), t!("gui.settings.language_auto")).clicked() {
-                            s.language = None;
-                        }
-                        for l in axross_printer_core::i18n::Lang::ALL {
-                            if ui.selectable_label(cur == Some(l), l.native_name()).clicked() {
-                                s.language = Some(l.code().to_string());
-                            }
-                        }
-                    });
-                });
-                ui.label(RichText::new(t!("gui.settings.language_tip")).small().color(p.muted));
             });
         if s != self.settings {
             if s.language != self.settings.language {

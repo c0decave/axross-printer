@@ -27,16 +27,29 @@ mod files_ui;
 mod fsops;
 #[cfg(test)]
 mod i18n_tests;
+/// macOS: the window without winit's default app menu (its Quit took Cmd+Q past the question). Its unsafe:
+/// AppKit messages, reviewed there.
+#[allow(unsafe_code)]
+mod macos_menu;
 mod queue;
+mod quit;
+#[cfg(test)]
+mod quit_tests;
 #[cfg(test)]
 mod shot;
 #[cfg(test)]
 mod shots;
+/// SIGTERM and SIGINT close the window. Its unsafe: the handler, reviewed there.
+#[allow(unsafe_code)]
+mod signals;
 #[cfg(test)]
 mod testrig;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
+mod updater;
+#[cfg(test)]
+mod updater_tests;
 #[cfg(test)]
 mod upgrade_tests;
 mod views;
@@ -68,6 +81,9 @@ impl App {
     /// One frame of the whole window.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // (Ctrl+Q, and the window's close button while jobs are not finished: the question first)
+        self.quit_keys(&ctx);
+        self.hold_close(&ctx);
         self.poll(&ctx);
         self.printer_rects.clear();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
@@ -134,7 +150,18 @@ fn main() -> eframe::Result<()> {
         match a.as_str() {
             "--lang" => skip_value = true,
             o if o.starts_with("--lang=") => {}
-            "--foreground" | "-F" => {}
+            "--foreground" | "-F" | "--after-update" => {}
+            "--self-test" => {
+                // (what the updater runs on a new program before it replaces this one: it starts here)
+                println!(
+                    "{}",
+                    axross_printer_update::self_test_answer(
+                        axross_printer_update::Product::Gui,
+                        axross_printer_update::Version::current()
+                    )
+                );
+                return Ok(());
+            }
             "--debug" => debug = true,
             "--version" => {
                 println!("axross-printer-gui {}", env!("CARGO_PKG_VERSION"));
@@ -165,6 +192,45 @@ fn main() -> eframe::Result<()> {
     }
     #[cfg(debug_assertions)]
     fake_window(&marker);
+    // (macOS: the window's event loop looked at - no menu item takes Cmd+Q; tests/macos_menu.rs)
+    #[cfg(target_os = "macos")]
+    if std::env::var_os(macos_menu::CHECK_ENV).is_some() {
+        match macos_menu::items_with_cmd_q() {
+            Ok(n) => {
+                println!("menu items with cmd-Q: {n}");
+                std::process::exit(if n == 0 { 0 } else { 1 });
+            }
+            Err(e) => {
+                println!("the menu could not be looked at: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+    // (the first start of a program the updater put in place: watched - where the one before never
+    // drew its window, the old one is put back and run instead)
+    {
+        use axross_printer_update::{FirstStart, Install, Product, Version, first_start};
+        let install = Install::current(Product::Gui);
+        if install.can_update()
+            && let FirstStart::RolledBack(old) = first_start(&install.target, Version::current())
+        {
+            eprintln!(
+                "axross-printer-gui: {}",
+                t!("gui.update.start_rolled_back", version = Version::current().to_string())
+            );
+            let mut command = std::process::Command::new(&old);
+            command.args(std::env::args_os().skip(1));
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                let e = command.exec();
+                eprintln!("axross-printer-gui: {}: {e}", old.display());
+                std::process::exit(1);
+            }
+            #[cfg(not(unix))]
+            std::process::exit(command.status().ok().and_then(|s| s.code()).unwrap_or(1));
+        }
+    }
     let mut cfg = axross_printer_diag::Config::new("axross-printer", env!("CARGO_PKG_VERSION"));
     cfg.debug = debug;
     // one variable that moves the log folder on every OS (the tests set it)
@@ -203,12 +269,13 @@ fn main() -> eframe::Result<()> {
     if let Some(i) = icon {
         vp = vp.with_icon(std::sync::Arc::new(i));
     }
-    let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
+    let options = macos_menu::window_options(vp);
     let result = eframe::run_native(
         "axross-printer",
         options,
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
+            signals::close_on_signals(&ctx);
             axross_printer_diag::set_waker({
                 let ctx = ctx.clone();
                 move || ctx.request_repaint()

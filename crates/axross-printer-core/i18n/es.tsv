@@ -37,7 +37,7 @@ gui.add.choose_language	elige el lenguaje de página de esta impresora (el progr
 gui.err.no_worker_job	no se pudo iniciar un proceso de trabajo para este trabajo (¿sin hilos?)
 gui.err.no_worker_preview	no se pudo iniciar un proceso de trabajo para la vista previa
 gui.err.unknown_option	opción desconocida {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nIniciada desde un terminal, la ventana pasa a segundo plano y vuelve el indicador de comandos\n(su salida: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   quedarse en el terminal\n--debug            quedarse en el terminal y registrar en él\n--lang xx          idioma de los textos: de, en, pl, es (también AXROSS_LANG; por defecto el idioma del sistema, si no de)\n--install-desktop-entry / --remove-desktop-entry   añadir o quitar la entrada del menú de aplicaciones
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nIniciada desde un terminal, la ventana pasa a segundo plano y vuelve el indicador de comandos\n(su salida: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   quedarse en el terminal\n--debug            quedarse en el terminal y registrar en él\n--lang xx          idioma de los textos: de, en, pl, es (también AXROSS_LANG; por defecto el idioma del sistema, si no de)\n--install-desktop-entry / --remove-desktop-entry   añadir o quitar la entrada del menú de aplicaciones\n--version           muestra la versión\n--self-test         indica que el programa funciona aquí (el actualizador lo ejecuta en un programa nuevo antes de que sustituya a este)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 dígitos hexadecimales)
 cli.err.replace_pin	--replace-pin necesita --trust-fingerprint (la nueva huella, comparada por ti)
 cli.err.strict_vs_off	--strict-scan y --no-scan-warnings se contradicen
@@ -205,7 +205,7 @@ reason.pausing	pasando a pausa
 reason.service	necesita mantenimiento
 cli.help.intro	axross-printer: imprime directamente en la impresora (IPP, raw 9100, LPD, USB), sin sistema de impresión
 cli.help.usage_title	USO
-cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       guardar una impresora USB (N: su número en `discover --usb`)\n        (add ... --as-is | --render: esta impresora recibe los archivos tal cual siempre que acepte el formato | nunca)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer gui [--foreground]
+cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       guardar una impresora USB (N: su número en `discover --usb`)\n        (add ... --as-is | --render: esta impresora recibe los archivos tal cual siempre que acepte el formato | nunca)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer update [--check]\n  axross-printer gui [--foreground]
 cli.help.upgrade	UPGRADE  Tras una conexión correcta, el programa comprueba, en pocos segundos y como mucho una vez al día, si la MISMA\n  impresora (demostrado por UUID, número de serie o MAC, nunca solo por la dirección) también habla un protocolo mejor, y lo\n  dice en una línea `info:` por stderr. Nunca cambia por sí solo salvo que settings.toml tenga auto_upgrade_ipps = true.\n  upgrade -P NAME          comprobar ahora y cambiar a lo sugerido (la dirección anterior se conserva como respaldo)\n  upgrade ... --check      solo decir lo que se encontró      --to ipps|ipp|raw   elegir el protocolo\n  upgrade ... --revert     volver a la dirección anterior     --never   sin más sugerencias ni comprobaciones\n  upgrade ... --no-probe   no enviar ningún tráfico para buscar otros protocolos (--probe lo permite de nuevo)\n  --no-upgrade-check       omitir la comprobación en esta ejecución   (add ... --no-probe guarda así la impresora)\n  El ipp:// sin cifrar solo se menciona («disponible, sin cifrar») salvo que la impresora se guardara con --allow-plain-ipp.
 cli.help.printer_is	PRINTER es un nombre guardado o una dirección: ipps://host/ipp/print  socket://host[:9100]  lpd://host/cola  usb://Fabricante/Modelo
 cli.help.print_title	OPCIONES DE IMPRESIÓN
@@ -941,7 +941,6 @@ gui.quit.wait	Seguir esperando
 gui.quit.cancel_jobs	Cancelar los trabajos y salir
 gui.quit.anyway	Salir de todos modos
 gui.quit.update_title	Hay una actualización en curso
-gui.quit.update_now	Salir ahora
 gui.update.section	ACTUALIZACIONES
 gui.update.mode.off	Desactivadas
 gui.update.mode.notify	Avisar cuando haya una
@@ -995,3 +994,7 @@ cli.update.downloading	Descargando {name} {version}...
 cli.update.in_place	{name} {version} está colocado; funciona desde el próximo inicio. El programa antiguo se conserva como {previous}: bórralo cuando el nuevo funcione.
 cli.update.saved	{name} {version} está comprobado, pero no se puede escribir en la carpeta de este programa. El nuevo programa es {path}: ponlo en lugar de este.
 cli.err.update_usage	uso: axross-printer update [--check]
+gui.quit.cancelling	Cancelando los trabajos; después se sale…
+gui.update.notice.replaced	axross-printer fue actualizado entretanto por otra copia: reinícialo para usar el nuevo
+gui.update.start_rolled_back	axross-printer-gui {version} no dibujó su ventana en el primer inicio: se devolvió el programa antiguo y se ejecuta en su lugar
+cli.update.refused	{version} ya no arrancó aquí: este comando no la vuelve a colocar. Borra {path} para intentarlo de nuevo.

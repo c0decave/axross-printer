@@ -1437,19 +1437,6 @@ pub fn first_start(target: &Path, current: Version) -> FirstStart {
     }
 }
 
-/// The window is made once more by the program itself, without the
-/// dedicated GPU it could not draw on (main): that start is still this
-/// first start - "starting" is "installed" again, for it to watch.
-/// (Else it would find "starting" of its own version, take it for a start
-/// that never drew, and roll a working update back: the integrated GPU
-/// would have drawn it.)
-pub fn first_start_again(target: &Path, current: Version) {
-    let marker = first_start_of(target);
-    if fs::read_to_string(&marker).is_ok_and(|t| t == format!("{current}\nstarting\n")) {
-        let _ = fs::write(&marker, format!("{current}\ninstalled\n"));
-    }
-}
-
 /// The first frame drawn: the first start went well.
 pub fn first_start_done(target: &Path) {
     let marker = first_start_of(target);

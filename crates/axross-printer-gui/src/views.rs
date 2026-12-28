@@ -128,10 +128,16 @@ pub fn contrast_for(p: &Palette, c: Color32) -> Color32 {
 impl App {
     pub fn top_bar(&mut self, ui: &mut egui::Ui) {
         let p = *theme::of(ui);
+        let mut quit = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new("axross-printer").strong().color(p.ink));
             ui.label(RichText::new(t!("gui.view.tagline")).small().color(p.muted));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // (Quit: the window's close, as its button - the question first while jobs are not finished)
+                let keys = ui.ctx().format_shortcut(&crate::quit::QUIT);
+                if ui.button(t!("gui.view.quit")).on_hover_text(t!("gui.view.quit_tip", keys = keys)).clicked() {
+                    quit = true;
+                }
                 let mode = if self.dark { t!("gui.view.theme_paper") } else { t!("gui.view.theme_graphite") };
                 if ui.button(mode).clicked() {
                     self.dark = !self.dark;
@@ -151,6 +157,9 @@ impl App {
                 }
             });
         });
+        if quit {
+            self.request_quit(&ui.ctx().clone());
+        }
     }
 
     pub fn printer_list(&mut self, ui: &mut egui::Ui) {

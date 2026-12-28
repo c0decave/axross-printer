@@ -51,6 +51,9 @@ pub const SUFFIX: &str = "linux-x86_64";
 pub const TAG: &str = "v99.0.0";
 pub const PROGRAM: &[u8] = b"the new axross-printer\x7fELF...";
 
+/// The signing key of a fake release.
+pub type Key = Ed25519KeyPair;
+
 pub fn keypair() -> Ed25519KeyPair {
     let rng = ring::rand::SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();

@@ -206,6 +206,10 @@ pub struct App {
     pub dynamic_queue: std::collections::VecDeque<DynamicDialog>,
     /// Where the printers are on the screen this frame (for drops).
     pub printer_rects: Vec<(String, egui::Rect)>,
+    /// The check for new releases and the self-update (the setting `update_mode`).
+    pub updater: crate::updater::Updater,
+    /// The question before quitting while print jobs are not finished.
+    pub quit: crate::quit::QuitState,
 }
 
 fn media_name_ok(s: &str) -> bool {
@@ -259,6 +263,8 @@ impl App {
             batches: Vec::new(),
             dynamic_queue: std::collections::VecDeque::new(),
             printer_rects: Vec::new(),
+            updater: crate::updater::Updater::default(),
+            quit: crate::quit::QuitState::default(),
         };
         app.send(Req::LoadSettings);
         app.send(Req::ListPrinters);
@@ -273,6 +279,12 @@ impl App {
     pub fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
+    }
+
+    /// How new releases are looked for (the setting; a word that is none counts as off).
+    pub fn update_mode(&self) -> axross_printer_update::UpdateMode {
+        axross_printer_update::UpdateMode::from_key(&self.settings.update_mode)
+            .unwrap_or(axross_printer_update::UpdateMode::Off)
     }
 
     pub fn say(&mut self, ok: bool, text: impl Into<String>) {
@@ -452,6 +464,12 @@ impl App {
         }
         self.queue_tick();
         self.files_poll(ctx);
+        // the checks for new releases (on threads of their own; the setting Off asks nothing), what they found
+        let mode = self.update_mode();
+        self.updater.background(ctx, mode);
+        if let Some(notice) = self.updater.take_notice() {
+            self.say(true, notice);
+        }
         // debounce of the print dialog
         if let Some(p) = self.print.as_mut()
             && p.dirty_at.is_some_and(|t| now.duration_since(t) > Duration::from_millis(250))

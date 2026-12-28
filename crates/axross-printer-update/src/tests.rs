@@ -562,3 +562,45 @@ fn the_updater_feature_decides_unless_the_marker_is_there() {
         assert_ne!(Install::current(Product::Cli).kind, Kind::Packaged);
     }
 }
+
+/// A program put in place: its first start watched, wherever it comes. The first frame drawn ends the
+/// watch; a start of that version that finds the one before never drew its window puts the old program
+/// back, to run instead, and that version is never put in place by itself again.
+#[test]
+fn the_first_start_of_a_program_put_in_place_is_watched() {
+    let dir = Scratch::new("update-first-start");
+    let target = dir.join("axross-printer");
+    let previous = previous_of(&target);
+    let installed = Installed {
+        path: target.clone(),
+        previous: previous.clone(),
+        sha256: [0; 32],
+        version: Version(99, 0, 0),
+    };
+    // it starts, draws its window: nothing more
+    fs::write(&target, b"the new axross-printer").unwrap();
+    fs::write(&previous, b"the old axross-printer").unwrap();
+    mark_first_start(&installed);
+    assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::Watched);
+    first_start_done(&target);
+    assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::None);
+    assert_eq!(fs::read(&target).unwrap(), b"the new axross-printer");
+    // it starts and never draws its window: at its next start, the old one
+    // is back (and run), that version refused
+    mark_first_start(&installed);
+    assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::Watched);
+    assert_eq!(
+        first_start(&target, Version(99, 0, 0)),
+        FirstStart::RolledBack(target.clone())
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"the old axross-printer");
+    assert!(refused(&target).contains(&Version(99, 0, 0)));
+    assert!(!first_start_of(&target).exists());
+    // the old program's start: nothing to watch
+    assert_eq!(first_start(&target, Version(0, 15, 0)), FirstStart::None);
+    // a marker of another version (the program replaced by hand) is let go
+    mark_first_start(&installed);
+    assert_eq!(first_start(&target, Version(98, 0, 0)), FirstStart::None);
+    assert!(!first_start_of(&target).exists());
+}
+

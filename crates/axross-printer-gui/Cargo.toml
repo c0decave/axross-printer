@@ -14,6 +14,15 @@ categories = ["gui", "hardware-support"]
 name = "axross-printer-gui"
 path = "src/main.rs"
 
+[features]
+# Our own releases build the defaults. A distribution builds with --no-default-features --features
+# system-certs: no update check at all (the package manager updates the program) and the system's
+# certificate store.
+default = ["updater", "webpki-roots"]
+updater = ["axross-printer-update/updater"]
+webpki-roots = ["axross-printer-update/webpki-roots"]
+system-certs = ["axross-printer-update/system-certs"]
+
 [dependencies]
 axross-printer-core.workspace = true
 axross-printer-engine.workspace = true
@@ -23,13 +32,21 @@ axross-printer-raster.workspace = true
 axross-printer-render.workspace = true
 axross-printer-diag.workspace = true
 axross-printer-desktop.workspace = true
+axross-printer-update.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 egui = "0.37.0"
 libc.workspace = true
 log.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# (both already in the lock through eframe: the window's event loop without winit's default app menu,
+# whose Quit took Cmd+Q past the quit question, and the check that no menu item has it - src/macos_menu.rs)
+winit = { version = "0.30.13", default-features = false }
+objc2 = "0.5.3"
+
 [dev-dependencies]
 axross-printer-testkit.workspace = true
 axross-printer-ipp.workspace = true
 egui_kittest = "0.37.0"
+axross-printer-update = { workspace = true, features = ["testing"] }
 png = "0.18.1"

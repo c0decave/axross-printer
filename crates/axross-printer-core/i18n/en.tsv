@@ -37,7 +37,7 @@ gui.add.choose_language	choose the page language of this printer (the tool never
 gui.err.no_worker_job	could not start a worker for this job (out of threads?)
 gui.err.no_worker_preview	could not start a worker for the preview
 gui.err.unknown_option	unknown option {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nStarted from a terminal, the window goes to the background and the prompt comes back\n(its output: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   stay in the terminal\n--debug            stay in the terminal and log to it\n--lang xx          language of the texts: de, en, pl, es (also AXROSS_LANG; default: the system language, else de)\n--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx]\n\nStarted from a terminal, the window goes to the background and the prompt comes back\n(its output: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   stay in the terminal\n--debug            stay in the terminal and log to it\n--lang xx          language of the texts: de, en, pl, es (also AXROSS_LANG; default: the system language, else de)\n--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry\n--version           print the version\n--self-test         say that the program runs here (the updater runs it on a new program before it replaces this one)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 hex digits)
 cli.err.replace_pin	--replace-pin needs --trust-fingerprint (the new fingerprint, compared by you)
 cli.err.strict_vs_off	--strict-scan and --no-scan-warnings contradict each other
@@ -205,7 +205,7 @@ reason.pausing	moving to pause
 reason.service	needs service
 cli.help.intro	axross-printer: print directly to the printer (IPP, raw 9100, LPD, USB), no print system needed
 cli.help.usage_title	USAGE
-cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       save a USB printer (N: its number in `discover --usb`)\n        (add ... --as-is | --render: this printer gets files as they are whenever it takes the format | never)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer gui [--foreground]
+cli.help.usage	axross-printer discover [--timeout S] [--subnet CIDR] [--usb] [--json]\n  axross-printer add NAME ADDRESS [--language L] [--queue Q] [--dpi N] [--paper P] [--mono] [--duplex]\n                    [--pjl|--no-pjl] [--allow-plain-ipp] [--no-snmp] [--no-check]\n  axross-printer add NAME --usb [N]       save a USB printer (N: its number in `discover --usb`)\n        (add ... --as-is | --render: this printer gets files as they are whenever it takes the format | never)\n  axross-printer remove NAME\n  axross-printer printers [--json]\n  axross-printer info    -P PRINTER [--json]\n  axross-printer status  -P PRINTER [--json]\n  axross-printer print FILE... -P PRINTER [options]\n  axross-printer jobs    -P PRINTER [--all] [--json]\n  axross-printer cancel  -P PRINTER JOBID\n  axross-printer identify -P PRINTER\n  axross-printer trust   -P PRINTER [--remove]\n  axross-printer history [--clear]\n  axross-printer update [--check]\n  axross-printer gui [--foreground]
 cli.help.upgrade	UPGRADE  After a successful connection the tool looks, within a few seconds and at most once a day, whether the SAME\n  printer (proven by UUID, serial number or MAC, never by the address alone) also speaks a better protocol, and says so\n  in an `info:` line on stderr. It never switches by itself unless settings.toml has auto_upgrade_ipps = true.\n  upgrade -P NAME          check now and switch to the suggestion (the old address is kept as a fallback)\n  upgrade ... --check      only say what was found      --to ipps|ipp|raw   choose the protocol\n  upgrade ... --revert     back to the earlier address  --never   no more suggestions, no more probing\n  upgrade ... --no-probe   send no traffic at all to look for other protocols (--probe allows it again)\n  --no-upgrade-check       skip the check in this run   (add ... --no-probe saves the printer that way)\n  Plain ipp:// is only mentioned (“available, unencrypted”) unless the printer was saved with --allow-plain-ipp.
 cli.help.printer_is	PRINTER is a saved name or an address: ipps://host/ipp/print  socket://host[:9100]  lpd://host/queue  usb://Make/Model
 cli.help.print_title	PRINT OPTIONS
@@ -941,7 +941,6 @@ gui.quit.wait	Keep waiting
 gui.quit.cancel_jobs	Cancel the jobs and quit
 gui.quit.anyway	Quit anyway
 gui.quit.update_title	An update is under way
-gui.quit.update_now	Quit now
 gui.update.section	UPDATES
 gui.update.mode.off	Off
 gui.update.mode.notify	Say when one is out
@@ -995,3 +994,7 @@ cli.update.downloading	Downloading {name} {version}...
 cli.update.in_place	{name} {version} is in place; it runs from the next start on. The old program is kept as {previous}: delete it when the new one works.
 cli.update.saved	{name} {version} is checked, but this program's folder cannot be written. The new program is {path}: put it in place of this one.
 cli.err.update_usage	usage: axross-printer update [--check]
+gui.quit.cancelling	Cancelling the jobs, then quitting…
+gui.update.notice.replaced	axross-printer was updated by another copy meanwhile: restart it to use the new one
+gui.update.start_rolled_back	axross-printer-gui {version} did not draw its window at its first start: the old program was put back and runs instead
+cli.update.refused	{version} did not start here before: it is not put in place again by this command. Delete {path} to try it again.
