@@ -51,9 +51,15 @@ jobs:
           python3 -I scripts/kit/kit_sync.py check
           python3 -I scripts/kit/check_pins.py
           python3 -I scripts/kit/check_gate_pin.py
-          # (the key: a release is signed with the real key, never the all-zero placeholder)
-          if grep -q "pub const UPDATE_PUBLIC_KEY: \[u8; 32\] = \[0; 32\];" crates/axross-printer-update/src/lib.rs; then
-            echo "::error::the release key is still the all-zero placeholder (RELEASING.md, 'The key')"; exit 1
+          # (the key: a release is signed with the real key, never the all-zero or the REPLACE placeholder)
+          python3 -I scripts/ci/check_release_key.py --self-test
+          python3 -I scripts/ci/check_release_key.py
+      - name: Nothing is left to pin
+        run: |
+          # (a pin marker in a workflow or a CI script is a tool or an image that is not pinned yet;
+          # the pattern is written so that it does not match this very step)
+          if grep -rnE 'TODO[(]pin[)]' .github/workflows scripts/ci scripts/*.sh; then
+            echo "::error::a pin marker is left: pin the image or tool by its digest or hash first (RELEASING.md, 'Reproducibility')"; exit 1
           fi
 
   # The supply-chain gate and the tests on Linux, macOS and Windows (ci.yml):
@@ -66,12 +72,10 @@ jobs:
     # (glibc 2.34 as the floor: built in AlmaLinux 9 - RHEL 9's glibc - they run on AlmaLinux / RHEL 9,
     # Ubuntu 22.04, Debian 12 and later; a check after the build fails the release where it needs a newer one)
     runs-on: ubuntu-24.04
-    # TODO(pin): this image is not pinned by its digest yet. Before the release, get the digest of the
-    # multi-arch index with either of
-    #   docker buildx imagetools inspect almalinux:9 --format '{{json .Manifest.Digest}}'
-    #   skopeo inspect --raw docker://docker.io/library/almalinux:9 | sha256sum
-    # and write it here as   container: almalinux:9@sha256:<digest>
-    container: almalinux:9
+    # (pinned by the digest of its multi-arch index, read from the registry on 2026-12-28 and checked
+    # against the hash of the manifest it answered with; RELEASING.md, 'Reproducibility', says how to
+    # move it. The dnf packages below are not pinned by this: the floor check after the build bounds them)
+    container: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.check.outputs.version }}

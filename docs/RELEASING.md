@@ -8,12 +8,19 @@ repository or into a package. The programs' update (`crates/axross-printer-updat
 signature of its `SHA256SUMS` by the key pinned in the program (`UPDATE_PUBLIC_KEY`, in
 `TRUSTED_KEYS`).
 
-## The key (once, before the first release)
+## The key
 
-`UPDATE_PUBLIC_KEY` in `crates/axross-printer-update/src/lib.rs` is **still the all-zero placeholder**.
-A weak key (all-zero, of small order, non-canonical) verifies nothing: until a real key is pinned, the
-programs ask GitHub for nothing and only point to the releases page, `scripts/sign_release.py` refuses
-to sign, and `release.yml` stops at its first job ("the release key is still the all-zero placeholder").
+The real release key is pinned: `UPDATE_PUBLIC_KEY` in `crates/axross-printer-update/src/lib.rs` (also
+listed in `TRUSTED_KEYS`) and its base64 in `release.toml` (`[keys] field_keys`) are the same public key,
+pinned in 2026-12. The private half is held offline by the maintainer; it is never in a repository, in CI
+or in a package. Back it up offline too: without it no release can be signed for the copies installed.
+
+A weak key (all-zero, of small order, non-canonical) verifies nothing. `release.yml` stops at its first job
+when the pinned key is all zero in any spelling, when `release.toml` holds a placeholder (`REPLACE...`) or
+the zero key, or when the two differ (`scripts/ci/check_release_key.py`, with its own self-test), and
+`scripts/sign_release.py` refuses to sign for a weak or test key.
+
+### Making or rotating a key
 
 1. On the maintainer's machine (Python 3.11+ with `cryptography`), outside every checkout, in a folder
    of mode 0700:
@@ -24,13 +31,15 @@ to sign, and `release.yml` stops at its first job ("the release key is still the
    ```
 
    `keygen` refuses a path inside a git work tree and a folder others may read; it writes the private
-   key (PEM, PKCS#8, mode 0600) and prints the public half as base64 and as Rust bytes. Back the private
-   key up offline: without it no release can be signed for the copies installed.
-2. Paste the Rust bytes into `UPDATE_PUBLIC_KEY` (`TRUSTED_KEYS` already lists it) and the base64 into
-   `release.toml` (`[keys] field_keys`). Commit both with the first release.
-3. Rotating later: pin the new key beside the old one in `TRUSTED_KEYS`, release with the old one; from
-   the release after that, sign with the new key; drop the old one once the releases still pinning only
-   it are no longer in use.
+   key (PEM, PKCS#8, mode 0600) and prints the public half as base64 and as Rust bytes.
+2. Rotating: pin the new key's Rust bytes **beside** the old one in `TRUSTED_KEYS` (and its base64 next to
+   the old one in `release.toml`'s `field_keys`) and release, still signed with the old key, so that the
+   copies in use learn the new key. From the release after that, sign with the new key. Drop the old key
+   once the releases that pin only it are no longer in use. `UPDATE_PUBLIC_KEY` names the key the
+   current release is signed with; change it together with the signing key.
+3. A key that may have leaked is rotated the same way, but the releases signed with it stay trusted by
+   the copies that pin it: say so in the release notes and tell users to update by hand
+   (`curl`/package manager) to the first release with the new key.
 
 A test (`tests/weak_keys.rs` of the update crate) checks that no weak key and no release-spec test key is
 pinned and that every vector of axross-shared's release-spec is classed as the spec says; the signer
@@ -56,7 +65,8 @@ refuses pins holding a weak key or a test key too.
      `python3 -I scripts/kit/third_party_licenses.py --root crates/axross-printer-gui --licenses-dir scripts/licenses --config scripts/third_party_licenses.json --target x86_64-unknown-linux-gnu --output THIRD_PARTY_LICENSES.md`;
    - CI green on `main`.
 2. Tag `vX.Y.Z` on that commit and push the tag: `.github/workflows/release.yml` checks that the tag,
-   `Cargo.toml` and the CHANGELOG name one version and that the release key is no placeholder, runs the
+   `Cargo.toml` and the CHANGELOG name one version, that the release key is no placeholder and that no pin
+   marker is left in the workflows, runs the
    tests and the gate again (ci.yml), builds Linux (both programs in AlmaLinux 9 - glibc 2.34 as the
    floor, checked - and an AppImage of the window), macOS (universal binaries and a DMG with the .app)
    and Windows (x64; the window's PE subsystem is GUI, the command line's console), writes `SHA256SUMS`
@@ -92,3 +102,24 @@ program, and the system's certificate store is used.
 | `axross-printer-X-macos-universal` (+ `-gui-`), `….tar.gz`, `….dmg` | arm64 and x86_64 in one file; the DMG holds axross-printer.app |
 | `axross-printer-X-windows-x64.exe` (+ `-gui-`), `….zip` | x64 |
 | `SHA256SUMS`, `SHA256SUMS.sig` | every file's SHA-256, and the raw 64-byte Ed25519 signature of its exact bytes |
+
+## Reproducibility: what is and is not pinned
+
+What is pinned: the third-party actions (by commit), the Rust toolchain (`rust-toolchain.toml`), `rustup-init`
+and the AppImage tools (by SHA-256), every crate (`Cargo.lock`, gated), and the Linux build image
+(`almalinux:9` by the digest of its multi-arch index; `release.yml` stops while a `TODO(pin)` marker
+is left in a workflow or CI script). The glibc floor (2.34) is checked after the build.
+
+To move the image pin: read the digest of the index from the registry (for example
+`docker buildx imagetools inspect almalinux:9 --format '{{json .Manifest.Digest}}'`, or the registry's
+manifest API with the index media type, and the SHA-256 of the body it answers with), change
+`container:` in `release.yml` and write the date in the comment beside it.
+
+What is not: the `dnf install` packages in the build image (gcc, ld and the headers) are the image's
+repositories' newest, so two builds some weeks apart can differ; tar, zip and DMG files carry no
+normalised timestamps, owners or order, and the build uses no `--remap-path-prefix`. So a rebuild is not
+bit-for-bit the same file. The trust anchor is the signed `SHA256SUMS` plus the GitHub build provenance of
+every file, not a rebuild; the YARA scanners step of `ci.yml` is part of the gate every release passes.
+
+The macOS programs and the app are not signed by Apple and not notarised: Gatekeeper asks the user to
+allow them once (docs/README-full.md says so); the update's own signature check does not depend on it.
