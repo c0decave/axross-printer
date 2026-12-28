@@ -18,7 +18,7 @@
 
 #[cfg(not(any(feature = "webpki-roots", feature = "system-certs")))]
 compile_error!(
-    "axross-files-matrix needs the feature webpki-roots (the default) or system-certs: \
+    "axross-printer needs the feature webpki-roots (the default) or system-certs: \
      the certificates its https connections trust"
 );
 
@@ -69,7 +69,7 @@ pub fn trusted(
             use std::io::Write as _;
             let _ = writeln!(
                 std::io::stderr().lock(),
-                "axross-files-matrix: no system CA certificates found (SSL_CERT_FILE, SSL_CERT_DIR, {}): \
+                "axross-printer: no system CA certificates found (SSL_CERT_FILE, SSL_CERT_DIR, {}): \
                  https connections will fail",
                 BUNDLES.join(", ")
             );

@@ -1,7 +1,7 @@
 //! macOS: the window without winit's default app menu. That menu's "Quit
 //! axross-printer-gui" holds ⌘Q as its key equivalent: AppKit took the key before
 //! the window saw it and ended the program at once - past the question
-//! asked while an update is written (review of quit-menu, M2). Without the
+//! asked while an update is written. Without the
 //! menu ⌘Q comes to the window as a key, and the window's Quit takes it as
 //! Ctrl+Q elsewhere. (Lost with the menu: the app menu itself - the
 //! program's name in the menu bar - with its About, Services, Hide (⌘H),
@@ -31,7 +31,7 @@ pub fn event_loop_hook() -> Option<eframe::EventLoopBuilderHook> {
 /// The window's options as the program starts it: `viewport`, and on
 /// macOS the event loop without the default app menu - one place for the
 /// program and for the check below, so that a window started without the
-/// hook fails tests/macos_menu.rs (review of quit-menu, N4).
+/// hook fails tests/macos_menu.rs.
 pub fn window_options(viewport: egui::ViewportBuilder) -> eframe::NativeOptions {
     eframe::NativeOptions { viewport, event_loop_builder: event_loop_hook(), ..Default::default() }
 }
