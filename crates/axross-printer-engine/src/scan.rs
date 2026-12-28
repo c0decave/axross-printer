@@ -666,10 +666,24 @@ struct PsScan<'a> {
     in_font: bool,
     eexec_pending: bool,
     eexec_count: usize,
+    /// how many more bytes of `eexec` data may be decrypted in this scan (all sections together)
+    eexec_budget: usize,
     bin_tok: bool,
 }
 
+/// The most `eexec` data one scan decrypts, all sections together. A section runs to the end of
+/// the data (twice the read cap of the whole job), so only a file stuffed with many sections
+/// can reach it; what is beyond is reported, never passed.
+const EEXEC_BUDGET: usize = 1 << 30;
+
+/// How much cipher text is decrypted and checked at a time.
+const EEXEC_CHUNK: usize = 1 << 20;
+
 fn scan_ps(d: &[u8], base: usize, strict: bool, out: &mut Out) {
+    scan_ps_budget(d, base, strict, EEXEC_BUDGET, out);
+}
+
+fn scan_ps_budget(d: &[u8], base: usize, strict: bool, eexec_budget: usize, out: &mut Out) {
     let dsc = !strict && trim_start(d).starts_with(b"%!PS-Adobe-");
     let mut s = PsScan {
         d,
@@ -696,6 +710,7 @@ fn scan_ps(d: &[u8], base: usize, strict: bool, out: &mut Out) {
         in_font: false,
         eexec_pending: false,
         eexec_count: 0,
+        eexec_budget,
         bin_tok: false,
     };
     s.run(out);
@@ -841,25 +856,61 @@ impl<'a> PsScan<'a> {
         // A printer decrypts everything after `eexec` and runs it until the font's own
         // `currentfile closefile`; nothing else ends it: not a run of zeros (the 512 zeros
         // and `cleartomark` after the font are plain text AFTER that), not a resource
-        // marker. So the whole rest of the data is decrypted (the cap is the scan's own
-        // size cap), and without a `closefile` it runs to the end of the file.
-        let end = d.len().min(s + (64 << 20));
-        let hex = d[s..end].len() >= 4 && d[s..s + 4].iter().all(u8::is_ascii_hexdigit);
-        let plain = eexec_decrypt(&d[s..end]);
+        // marker. So the whole rest of the data is decrypted, however long it is, in chunks
+        // (the memory stays bounded), and without a `closefile` it runs to the end of the file.
         // The tokeniser carries on after the first `closefile`; but a `closefile` that is not
         // the real end (in a string, a comment, a name) must not hide what follows, so the
         // plain text is checked to the very end, and the rest is read as clear text as well.
-        let e = match find(&plain, b"closefile", 0) {
-            Some(p) => {
-                let cut = p + b"closefile".len();
+        let avail = d.len() - s;
+        let take = avail.min(self.eexec_budget);
+        self.eexec_budget -= take;
+        let truncated = take < avail;
+        if truncated {
+            // never a silent pass: what is beyond the budget stays unchecked, and says so
+            out.dynamic(self.base + s + take, t!("scan.eexec_long"));
+        }
+        let region = &d[s..s + take];
+        let hex = region.len() >= 4 && region[..4].iter().all(u8::is_ascii_hexdigit);
+        let mut dec = EexecDecoder::new(hex);
+        let mut buf: Vec<u8> = Vec::new();
+        let mut drained = 0usize; // plain bytes that left `buf` (the lead-in is not counted)
+        let mut from = 0usize; // where the checking goes on in `buf`
+        let mut sfrom = 0usize; // where the search for `closefile` goes on in `buf`
+        let mut close: Option<usize> = None; // plain offset just after the first `closefile`
+        let mut chunks = region.chunks(EEXEC_CHUNK);
+        loop {
+            let chunk = chunks.next();
+            if let Some(c) = chunk
+                && !dec.done
+            {
+                dec.feed(c, &mut buf);
+            }
+            let last = chunk.is_none() || dec.done;
+            if close.is_none()
+                && let Some(p) = find(&buf, b"closefile", sfrom)
+            {
+                close = Some(drained + p + b"closefile".len());
+            }
+            sfrom = buf.len().saturating_sub(b"closefile".len() - 1);
+            let used = check_font_chunk(&buf, from, last, self.base + s, out);
+            if last {
+                break;
+            }
+            let keep = used.saturating_sub(1); // one byte of context stays
+            buf.drain(..keep);
+            drained += keep;
+            from = used - keep;
+            sfrom = sfrom.saturating_sub(keep);
+        }
+        let e = match close {
+            Some(cut) => {
                 // where that is in the ciphertext (the first four plain bytes are the lead-in)
-                let cipher_end = if hex { hex_offset(&d[s..end], (cut + 4) * 2) } else { cut + 4 };
+                let cipher_end = if hex { hex_offset(&d[s..], (cut + 4) * 2) } else { cut + 4 };
                 (s + cipher_end).min(d.len())
             }
             None => d.len(),
         };
         self.skipped.push((s, e));
-        check_font_plain(&plain, self.base + s, out);
         e
     }
 
@@ -1248,49 +1299,91 @@ fn hex_offset(c: &[u8], nibbles: usize) -> usize {
     c.len()
 }
 
-/// Decrypt the encrypted part of a Type 1 font (Adobe Type 1 Font Format,
-/// chapter 7: key 55665). Hex form when the first four bytes are hex digits.
-fn eexec_decrypt(c: &[u8]) -> Vec<u8> {
-    let bytes: Vec<u8> = if c.len() >= 4 && c[..4].iter().all(u8::is_ascii_hexdigit) {
-        let mut v = Vec::with_capacity(c.len() / 2);
-        let mut hi: Option<u8> = None;
+/// The decryption of the encrypted part of a Type 1 font (Adobe Type 1 Font Format, chapter 7:
+/// key 55665), fed piece by piece. Hex form when the first four bytes are hex digits; it ends
+/// at the first byte that is neither a hex digit nor white space.
+struct EexecDecoder {
+    r: u16,
+    /// lead-in bytes still to drop
+    lead: usize,
+    hex: bool,
+    hi: Option<u8>,
+    done: bool,
+}
+
+impl EexecDecoder {
+    fn new(hex: bool) -> Self {
+        EexecDecoder { r: 55665, lead: 4, hex, hi: None, done: false }
+    }
+
+    fn byte(&mut self, cb: u8, out: &mut Vec<u8>) {
+        let p = cb ^ (self.r >> 8) as u8;
+        self.r = (cb as u16).wrapping_add(self.r).wrapping_mul(52845).wrapping_add(22719);
+        if self.lead > 0 {
+            self.lead -= 1;
+        } else {
+            out.push(p);
+        }
+    }
+
+    fn feed(&mut self, c: &[u8], out: &mut Vec<u8>) {
+        if !self.hex {
+            for &b in c {
+                self.byte(b, out);
+            }
+            return;
+        }
         for &b in c {
             let n = match b {
                 b'0'..=b'9' => b - b'0',
                 b'a'..=b'f' => b - b'a' + 10,
                 b'A'..=b'F' => b - b'A' + 10,
                 x if is_ps_ws(x) => continue,
-                _ => break,
+                _ => {
+                    self.done = true;
+                    return;
+                }
             };
-            match hi.take() {
-                Some(h) => v.push(h << 4 | n),
-                None => hi = Some(n),
+            match self.hi.take() {
+                Some(h) => self.byte(h << 4 | n, out),
+                None => self.hi = Some(n),
             }
         }
-        v
-    } else {
-        c.to_vec()
-    };
-    let mut r: u16 = 55665;
-    let mut plain = Vec::with_capacity(bytes.len());
-    for &cb in &bytes {
-        plain.push(cb ^ (r >> 8) as u8);
-        r = (cb as u16).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
     }
-    plain.drain(..4.min(plain.len()));
-    plain
+}
+
+/// All of the plain text of a Type 1 font's encrypted part at once (tests).
+#[cfg(test)]
+fn eexec_decrypt(c: &[u8]) -> Vec<u8> {
+    let mut dec = EexecDecoder::new(c.len() >= 4 && c[..4].iter().all(u8::is_ascii_hexdigit));
+    let mut v = Vec::new();
+    dec.feed(c, &mut v);
+    v
 }
 
 /// The plain text of an embedded font program: the named device operations
 /// anywhere, and the words that make code, as separate words.
+#[cfg(test)]
 fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
+    check_font_chunk(p, 0, true, at, out);
+}
+
+/// One piece of that plain text, from `from` (`p[from - 1]` is the byte before it, for the word
+/// borders). Unless `last`, a word that may go on in the next piece, and a `%` too close to the
+/// end to see a device name, are left for the next piece. Returns how far it got.
+fn check_font_chunk(p: &[u8], from: usize, last: bool, at: usize, out: &mut Out) -> usize {
+    // no word that matters is longer, and no device name either
+    const LONGEST: usize = 4096;
     let sep = |b: u8| is_ps_ws(b) || is_delim(b);
-    let mut i = 0;
+    let mut i = from;
     while i < p.len() && !out.full() {
         if is_word(p[i]) {
             let s = i;
             while i < p.len() && is_word(p[i]) {
                 i += 1;
+            }
+            if i == p.len() && !last && i - s <= LONGEST {
+                return s;
             }
             let w = &p[s..i];
             let bounded = (s == 0 || sep(p[s - 1])) && (i == p.len() || sep(p[i]));
@@ -1303,13 +1396,17 @@ fn check_font_plain(p: &[u8], at: usize, out: &mut Out) {
             }
             continue;
         }
-        if p[i] == b'%'
-            && let Some(dev) = device_at(&p[i..])
-        {
-            out.add(at, t!("scan.font_device", dev = dev.to_string()));
+        if p[i] == b'%' {
+            if !last && p.len() - i < LONGEST {
+                return i;
+            }
+            if let Some(dev) = device_at(&p[i..]) {
+                out.add(at, t!("scan.font_device", dev = dev.to_string()));
+            }
         }
         i += 1;
     }
+    if out.full() { p.len() } else { i }
 }
 
 /// `Ok(end)` when the bytes from `from` are encoded data up to and including
@@ -1807,6 +1904,105 @@ mod tests {
         let mut tail = ok.clone();
         tail.extend_from_slice(b"systemdict /setsystemparams get exec\n");
         assert!(bad(&tail));
+    }
+
+    const FONT_HEAD: &[u8] = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\n";
+    const EEXEC_PAYLOAD: &[u8] = b"\n/f systemdict def f /setsystemparams get exec (%disk0%x)(w) file\n";
+
+    fn font_job(plain: &[u8], as_hex: bool) -> Vec<u8> {
+        let cipher = eexec_encrypt(plain, |_| false);
+        let mut d = FONT_HEAD.to_vec();
+        if as_hex {
+            d.extend_from_slice(hex(&cipher).as_bytes());
+        } else {
+            d.extend_from_slice(&cipher);
+        }
+        d.extend_from_slice(b"\n%%EndResource\n");
+        d
+    }
+
+    #[test]
+    fn a_payload_after_64_mib_in_an_eexec_section_is_found() {
+        // review 4, R2: 2 findings at the start, 0 after 64 MiB of blanks (the old window)
+        assert!(scan(&font_job(EEXEC_PAYLOAD, false)).len() >= 2);
+        let mut plain = vec![b' '; (64 << 20) + 1000];
+        plain.extend_from_slice(EEXEC_PAYLOAD);
+        let f = scan(&font_job(&plain, false));
+        assert!(f.iter().any(|x| x.class == Class::Hard), "{f:?}");
+        // and a bare `eexec` outside a font resource
+        let mut d = b"%!PS\ncurrentfile eexec\n".to_vec();
+        d.extend(eexec_encrypt(&plain, |_| false));
+        assert!(!scan(&d).is_empty());
+    }
+
+    #[test]
+    fn a_hex_payload_after_a_long_run_is_found_and_closefile_still_ends_the_section() {
+        let mut plain = vec![b' '; 3 << 20];
+        plain.extend_from_slice(EEXEC_PAYLOAD);
+        assert!(bad(&font_job(&plain, true)));
+        // a real closefile far out ends the section; the clear text after it is read as ever
+        let mut plain = vec![b' '; 3 << 20];
+        plain.extend_from_slice(b"\nmark currentfile closefile\n");
+        let mut ok = font_job(&plain, true);
+        assert!(scan(&ok).is_empty(), "{:?}", scan(&ok));
+        ok.extend_from_slice(b"systemdict /setsystemparams get exec\n");
+        assert!(bad(&ok));
+    }
+
+    #[test]
+    fn the_decryption_in_chunks_sees_what_straddles_a_chunk_border() {
+        // the words and the device name sit on every offset around the border of the pieces
+        for (as_hex, border) in [(false, EEXEC_CHUNK - 4), (true, EEXEC_CHUNK / 2 - 4)] {
+            for back in 0..40usize {
+                let mut plain = vec![b' '; border - back];
+                plain.extend_from_slice(EEXEC_PAYLOAD);
+                let f = scan(&font_job(&plain, as_hex));
+                assert!(f.iter().any(|x| x.class == Class::Hard), "hex {as_hex} back {back}: {f:?}");
+                // one word, one device name, each cut by the border in turn
+                let mut plain = vec![b' '; border - back];
+                plain.extend_from_slice(b" setsystemparams ");
+                assert!(bad(&font_job(&plain, as_hex)), "word, hex {as_hex} back {back}");
+                let mut plain = vec![b' '; border - back];
+                plain.extend_from_slice(b"(%disk0%x)");
+                assert!(bad(&font_job(&plain, as_hex)), "device, hex {as_hex} back {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn hex_eexec_with_crlf_tabs_and_breaks_is_decrypted() {
+        // review 4's variants: white space before the data and inside it
+        let h = hex(&eexec_encrypt(EEXEC_PAYLOAD, |_| false));
+        let mut d = b"%!PS-Adobe-3.0\n%%BeginResource: font X\ncurrentfile eexec\r\n\t".to_vec();
+        d.extend_from_slice(h.as_bytes());
+        assert!(bad(&d), "crlf and tab");
+        let spaced: Vec<String> = h.as_bytes().chunks(8).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
+        let mut d = FONT_HEAD.to_vec();
+        d.extend_from_slice(spaced.join(" \n").as_bytes());
+        assert!(bad(&d), "breaks");
+    }
+
+    #[test]
+    fn a_decryption_budget_that_runs_out_is_a_dynamic_finding_never_a_pass() {
+        let mut plain = vec![b' '; 5000];
+        plain.extend_from_slice(EEXEC_PAYLOAD);
+        let d = font_job(&plain, false);
+        let run = |budget| {
+            let mut out = Out { v: Vec::new() };
+            scan_ps_budget(&d, 0, false, budget, &mut out);
+            out.v
+        };
+        let f = run(1000);
+        assert!(f.iter().any(|x| x.class == Class::Dynamic && x.what == t!("scan.eexec_long")), "{f:?}");
+        assert!(run(1 << 20).iter().all(|x| x.what != t!("scan.eexec_long")));
+        // many sections that together use up the budget: the later ones are reported
+        let mut many = Vec::new();
+        for _ in 0..20 {
+            many.extend_from_slice(&font_job(&vec![b' '; 4000], false));
+        }
+        let mut out = Out { v: Vec::new() };
+        scan_ps_budget(&many, 0, false, 10_000, &mut out);
+        assert!(out.v.iter().any(|x| x.what == t!("scan.eexec_long")));
     }
 
     #[test]

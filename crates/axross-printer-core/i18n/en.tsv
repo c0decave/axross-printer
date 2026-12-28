@@ -781,6 +781,7 @@ scan.a85_open	unterminated ASCII85 string
 scan.hex_open	unterminated hex string
 scan.ps_bin_token	PostScript binary token (bytes 0x80 to 0x9f): any operator name can be hidden in two bytes
 scan.fonts_many	more than 64 embedded font programs
+scan.eexec_long	an embedded font program is too long to be checked to its end
 scan.hidden_word	PostScript word {word} hidden in an encoded data block
 scan.hidden_device	PostScript device name %{dev} hidden in an encoded data block
 scan.currentfile	currentfile is read directly (the scanner cannot follow where the data ends)

@@ -781,6 +781,7 @@ scan.a85_open	nicht abgeschlossene ASCII85-Zeichenkette
 scan.hex_open	nicht abgeschlossene Hex-Zeichenkette
 scan.ps_bin_token	binäres PostScript-Token (Bytes 0x80 bis 0x9f): Jeder Operatorname lässt sich in zwei Bytes verstecken
 scan.fonts_many	mehr als 64 eingebettete Schriftprogramme
+scan.eexec_long	ein eingebettetes Schriftprogramm ist zu lang, um bis zum Ende geprüft zu werden
 scan.hidden_word	PostScript-Wort {word} in einem kodierten Datenblock versteckt
 scan.hidden_device	PostScript-Gerätename %{dev} in einem kodierten Datenblock versteckt
 scan.currentfile	currentfile wird direkt gelesen (der Scanner kann nicht verfolgen, wo die Daten enden)

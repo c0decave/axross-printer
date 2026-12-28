@@ -821,6 +821,7 @@ scan.a85_open	niezakończony łańcuch ASCII85
 scan.hex_open	niezakończony łańcuch szesnastkowy
 scan.ps_bin_token	binarny token PostScript (bajty od 0x80 do 0x9f): dowolną nazwę operatora można ukryć w dwóch bajtach
 scan.fonts_many	ponad 64 wbudowane programy czcionek
+scan.eexec_long	wbudowany program czcionki jest za długi, by sprawdzić go do końca
 scan.hidden_word	słowo PostScript {word} ukryte w zakodowanym bloku danych
 scan.hidden_device	nazwa urządzenia PostScript %{dev} ukryta w zakodowanym bloku danych
 scan.currentfile	currentfile jest czytany bezpośrednio (skaner nie może ustalić, gdzie kończą się dane)
