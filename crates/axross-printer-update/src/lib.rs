@@ -95,14 +95,13 @@ const CHUNK: usize = 64 * 1024;
 pub const NO_CHECK_ENV: &str = "AXROSS_PRINTER_NO_UPDATE_CHECK";
 const USER_AGENT: &str = concat!("axross-printer/", env!("CARGO_PKG_VERSION"));
 
-/// The release-signing public key (Ed25519, raw 32 bytes). **Still the
-/// all-zero placeholder**: the maintainer makes the key on their own machine
-/// (`scripts/sign_release.py keygen`, RELEASING.md), pastes its public half
-/// here and into `release.toml`'s `field_keys`, and signs each release's
-/// `SHA256SUMS` with its private half. A weak key - all-zero, of small order
-/// or non-canonical ([`weak_key`]) - verifies nothing ([`verify_signature`]
-/// skips it): until then updates are off, the program only pointing to the
-/// releases page, and `scripts/sign_release.py` refuses to sign.
+/// The release-signing public key (Ed25519, raw 32 bytes), pinned in 2026-12; its base64 is in
+/// `release.toml` (`field_keys`). Every release's `SHA256SUMS` is signed with the private half,
+/// which is held offline by the maintainer: it is never in a repository, in CI or in a package.
+/// A weak key - all-zero, of small order or non-canonical ([`weak_key`]) - verifies nothing
+/// ([`verify_signature`] skips it), and `release.yml` and `scripts/sign_release.py` refuse a
+/// release while a placeholder is pinned. To rotate the key, pin the new one in [`TRUSTED_KEYS`]
+/// beside this one a release before releases are signed with it (RELEASING.md, 'The key').
 pub const UPDATE_PUBLIC_KEY: [u8; 32] = [
     0xb0, 0x7c, 0x2c, 0x8e, 0x5a, 0xb4, 0x68, 0x9c, 0xa0, 0xa7, 0xb0, 0x6f, 0xca, 0x94, 0x87, 0x42, 0xd0, 0x2b, 0x51,
     0x8d, 0x92, 0x82, 0x5c, 0x9c, 0xc2, 0xf3, 0x49, 0xaa, 0xaf, 0x1a, 0x4e, 0x80,
@@ -1243,6 +1242,7 @@ pub const KEEP_PREVIOUS_SECS: u64 = 60;
 /// crash): `.axross-printer-update-*` in `folder` an hour old (up
 /// to 512 MiB each, kept for good).
 pub fn cleanup_downloads(folder: &Path) {
+    cleanup_asides(folder);
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -1434,9 +1434,72 @@ pub fn first_start(target: &Path, current: Version) -> FirstStart {
         return FirstStart::None;
     }
     refuse(target, current);
-    match rename_over(&previous, target) {
-        Ok(()) => FirstStart::RolledBack(target.to_path_buf()),
-        Err(_) => FirstStart::None,
+    match put_previous_back(&RealFs, target, &previous, cfg!(windows)) {
+        true => FirstStart::RolledBack(target.to_path_buf()),
+        false => FirstStart::None,
+    }
+}
+
+/// The few file operations of the first-start rollback, so that the steps can be tested
+/// against a file system that behaves like Windows.
+pub(crate) trait RollbackFs {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()>;
+}
+
+pub(crate) struct RealFs;
+
+impl RollbackFs for RealFs {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        rename_over(from, to)
+    }
+}
+
+/// The name a running program is moved to while its predecessor takes its place (Windows).
+fn aside_of(target: &Path) -> PathBuf {
+    beside(target, &format!("{ASIDE}{}", std::process::id()))
+}
+
+/// `<name>` + this + the process id: the running program, moved out of the way.
+const ASIDE: &str = ".broken-";
+
+/// `.previous` put in place of *target*, which is the program that runs this very code. Windows
+/// refuses to replace a running program but allows it to be renamed, so there the running one
+/// is moved aside first (`MoveFileEx` semantics) and `.previous` takes its name; the aside file
+/// goes at a later start ([`cleanup_asides`]). When the second step fails the program is moved
+/// back, so that a program is in place whatever happens.
+pub(crate) fn put_previous_back(fs: &dyn RollbackFs, target: &Path, previous: &Path, running_is_locked: bool) -> bool {
+    if !running_is_locked {
+        return fs.rename(previous, target).is_ok();
+    }
+    let aside = aside_of(target);
+    if fs.rename(target, &aside).is_err() {
+        return false;
+    }
+    if fs.rename(previous, target).is_ok() {
+        return true;
+    }
+    let _ = fs.rename(&aside, target);
+    false
+}
+
+/// The program that was moved aside by a rollback (`<name>.broken-<pid>` beside *folder*'s
+/// programs), once it no longer runs: removed when it can be, kept for the next start when not.
+pub fn cleanup_asides(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((stem, pid)) = name.rsplit_once(ASIDE) else {
+            continue;
+        };
+        if stem.starts_with("axross-printer")
+            && !pid.is_empty()
+            && pid.bytes().all(|b| b.is_ascii_digit())
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 

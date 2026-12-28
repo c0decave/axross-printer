@@ -501,18 +501,14 @@ fn the_checks_come_at_the_start_and_then_once_a_day() {
     assert_eq!(UpdateMode::from_key("sometimes"), None);
 }
 
-/// Until the maintainer pins the release key, the placeholder verifies
-/// nothing and the updater is off (RELEASING.md): the pinned key is
-/// either that placeholder or a usable one - never a weak or a test key.
+/// The release key is pinned (RELEASING.md): a usable, strong key - never the all-zero
+/// placeholder, a weak key or a test key.
 #[test]
-fn the_release_key_is_the_placeholder_or_a_strong_one() {
+fn the_release_key_is_pinned_and_strong() {
     assert!(TRUSTED_KEYS.contains(&UPDATE_PUBLIC_KEY));
-    if UPDATE_PUBLIC_KEY == [0; 32] {
-        assert!(!usable_key(TRUSTED_KEYS), "the placeholder is no key");
-    } else {
-        assert!(usable_key(TRUSTED_KEYS));
-        assert!(!weak_key(&UPDATE_PUBLIC_KEY));
-    }
+    assert_ne!(UPDATE_PUBLIC_KEY, [0; 32], "the placeholder is no release key");
+    assert!(usable_key(TRUSTED_KEYS));
+    assert!(!weak_key(&UPDATE_PUBLIC_KEY));
 }
 
 #[test]
@@ -633,4 +629,124 @@ fn the_files_the_updaters_fetch_are_the_files_release_toml_requires() {
     let mut required = required;
     required.sort();
     assert_eq!(fetched, required);
+}
+
+/// A file system that behaves like Windows: a file that runs cannot be replaced by a rename (or
+/// removed), but it can be renamed away. Files are names with a content.
+struct WinFs {
+    files: Mutex<HashMap<PathBuf, String>>,
+    running: PathBuf,
+    /// the rename that is to fail (by its target's name), for the "second step fails" case
+    fail_to: Option<PathBuf>,
+    log: Mutex<Vec<String>>,
+}
+
+impl WinFs {
+    fn new(running: &Path, files: &[(&Path, &str)]) -> WinFs {
+        WinFs {
+            files: Mutex::new(files.iter().map(|(p, c)| (p.to_path_buf(), c.to_string())).collect()),
+            running: running.to_path_buf(),
+            fail_to: None,
+            log: Mutex::new(Vec::new()),
+        }
+    }
+    fn content(&self, p: &Path) -> Option<String> {
+        self.files.lock().unwrap().get(p).cloned()
+    }
+}
+
+impl RollbackFs for WinFs {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        self.log.lock().unwrap().push(format!("{} -> {}", from.display(), to.display()));
+        let mut files = self.files.lock().unwrap();
+        // the running image is a file that is open: it cannot be the target of a replacing rename
+        if to == self.running && files.contains_key(to) && files.contains_key(&self.running) {
+            return Err(Error::new(ErrorKind::PermissionDenied, "access denied"));
+        }
+        if self.fail_to.as_deref() == Some(to) {
+            return Err(Error::new(ErrorKind::PermissionDenied, "access denied"));
+        }
+        let c = files.remove(from).ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        files.insert(to.to_path_buf(), c);
+        Ok(())
+    }
+}
+
+#[test]
+fn windows_the_first_start_rollback_moves_the_running_program_aside_first() {
+    let dir = Path::new("/p");
+    let target = dir.join("axross-printer-gui.exe");
+    let previous = previous_of(&target);
+    let fs = WinFs::new(&target, &[(&target, "new"), (&previous, "old")]);
+    // renaming over the running program is what Windows refuses: the old way cannot work
+    assert!(fs.rename(&previous, &target).is_err());
+    assert!(put_previous_back(&fs, &target, &previous, true));
+    assert_eq!(fs.content(&target).as_deref(), Some("old"));
+    assert_eq!(fs.content(&previous), None);
+    assert_eq!(fs.content(&aside_of(&target)).as_deref(), Some("new"), "the broken program is kept aside");
+}
+
+#[test]
+fn windows_the_rollback_puts_the_running_program_back_when_the_second_step_fails() {
+    let dir = Path::new("/p");
+    let target = dir.join("axross-printer-gui.exe");
+    let previous = previous_of(&target);
+    let mut fs = WinFs::new(&target, &[(&target, "new"), (&previous, "old")]);
+    fs.running = PathBuf::from("/nowhere"); // (so that only the injected failure is in play)
+    fs.fail_to = Some(target.clone());
+    // the first step (target -> aside) is fine; the move onto the target is refused ...
+    // ... but the aside program must be moved back too, which is refused as well here: so the
+    // rollback reports failure and the program is still on disk under one of its names
+    assert!(!put_previous_back(&fs, &target, &previous, true));
+    let files = fs.files.lock().unwrap();
+    assert!(files.values().any(|c| c == "new") && files.values().any(|c| c == "old"), "{files:?}");
+    drop(files);
+    // and when only the middle step fails, the restore succeeds
+    let mut fs = WinFs::new(&target, &[(&target, "new")]);
+    fs.running = PathBuf::from("/nowhere");
+    assert!(!put_previous_back(&fs, &target, &previous, true), "no .previous: nothing to put back");
+    assert_eq!(fs.content(&target).as_deref(), Some("new"), "the program is back in its place");
+}
+
+#[test]
+fn unix_the_rollback_is_one_plain_rename() {
+    let dir = Path::new("/p");
+    let target = dir.join("axross-printer-gui");
+    let previous = previous_of(&target);
+    let mut fs = WinFs::new(&target, &[(&target, "new"), (&previous, "old")]);
+    fs.running = PathBuf::from("/nowhere");
+    assert!(put_previous_back(&fs, &target, &previous, false));
+    assert_eq!(fs.content(&target).as_deref(), Some("old"));
+    assert_eq!(fs.log.lock().unwrap().len(), 1, "no aside file on Unix");
+}
+
+#[test]
+fn the_aside_files_of_a_rollback_are_removed_at_a_later_start() {
+    let dir = Scratch::new("update-asides");
+    let keep =
+        ["axross-printer-gui.exe", "axross-printer-gui.exe.previous", "other.broken-12", "axross-printer.broken-x"];
+    let gone = ["axross-printer-gui.exe.broken-4242", "axross-printer.broken-7"];
+    for n in keep.iter().chain(gone.iter()) {
+        fs::write(dir.path().join(n), b"x").unwrap();
+    }
+    cleanup_downloads(dir.path());
+    let left = leftovers(dir.path());
+    for n in keep {
+        assert!(left.contains(&n.to_string()), "{n} stays: {left:?}");
+    }
+    for n in gone {
+        assert!(!left.contains(&n.to_string()), "{n} goes: {left:?}");
+    }
+}
+
+#[test]
+fn the_real_first_start_rolls_back_on_this_platform() {
+    let dir = Scratch::new("update-first-start-real");
+    let target = dir.path().join("axross-printer-gui");
+    fs::write(&target, b"new").unwrap();
+    fs::write(previous_of(&target), b"old").unwrap();
+    fs::write(first_start_of(&target), "99.0.0\nstarting\n").unwrap();
+    assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::RolledBack(target.clone()));
+    assert_eq!(fs::read(&target).unwrap(), b"old");
 }
