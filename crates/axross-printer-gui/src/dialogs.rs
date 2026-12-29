@@ -258,25 +258,47 @@ impl App {
     }
 
     fn toast_ui(&mut self, ctx: &egui::Context) {
-        let Some((ok, text, _)) = self.toast.clone() else { return };
+        let toast = self.toast.as_ref().map(|(ok, text, _)| (*ok, text.clone()));
+        let lasting = self.lasting.clone();
+        if toast.is_none() && lasting.is_none() {
+            return;
+        }
         let p = if self.dark { theme::DARK } else { theme::LIGHT };
+        let text_width = (ctx.content_rect().width() - 120.0).clamp(160.0, 640.0);
+        // (one notice with its close button; true when that was clicked)
+        let notice = |ui: &mut egui::Ui, ok: bool, text: &str| {
+            egui::Frame::new()
+                .fill(if ok { p.ok_soft } else { p.bad_soft })
+                .stroke(Stroke::new(1.0, if ok { p.ok } else { p.bad }))
+                .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
+                .inner_margin(Margin::symmetric(14, 8))
+                .show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        // (a long text wraps: its close button stays inside the window)
+                        ui.vertical(|ui| {
+                            ui.set_max_width(text_width);
+                            ui.add(egui::Label::new(RichText::new(text).color(p.ink)).wrap());
+                        });
+                        ui.small_button("x").clicked()
+                    })
+                    .inner
+                })
+                .inner
+        };
         egui::Area::new(egui::Id::unique("toast"))
             .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -16.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(if ok { p.ok_soft } else { p.bad_soft })
-                    .stroke(Stroke::new(1.0, if ok { p.ok } else { p.bad }))
-                    .corner_radius(CornerRadius::same(theme::RADIUS_CONTROL))
-                    .inner_margin(Margin::symmetric(14, 8))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&text).color(p.ink));
-                            if ui.small_button("x").clicked() {
-                                self.toast = None;
-                            }
-                        });
-                    });
+                if let Some(text) = &lasting
+                    && notice(ui, false, text)
+                {
+                    self.lasting = None;
+                }
+                if let Some((ok, text)) = &toast
+                    && notice(ui, *ok, text)
+                {
+                    self.toast = None;
+                }
             });
     }
 

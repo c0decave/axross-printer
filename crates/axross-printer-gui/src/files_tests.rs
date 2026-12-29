@@ -488,6 +488,8 @@ fn file_operations_new_folder_rename_copy_cut_paste_conflicts_and_delete() {
     chord(&mut h, Modifiers::COMMAND, Key::V);
     assert!(pump(&mut h, 10, |a| a.files.op.is_none() && dir.join("New folder/b.png").exists()));
     assert!(!dir.join("b.png").exists(), "cut and paste moves");
+    // (the list is read again after the paste; a selection made before that would be dropped)
+    assert!(pump(&mut h, 10, |a| a.files.loading.is_none() && a.files.rows().iter().any(|e| e.name == "b.png")));
     // delete: asks first; "Keep them" keeps, the Delete key then "Delete permanently" deletes
     h.state_mut().files.select_only(&dir.join("New folder/b.png"));
     settle(&mut h);

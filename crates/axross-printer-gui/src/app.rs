@@ -188,6 +188,9 @@ pub struct App {
     /// that was dropped).
     pub trust_queue: std::collections::VecDeque<TrustDialog>,
     pub toast: Option<(bool, String, Instant)>,
+    /// A notice that stays until it is closed (a toast is gone after seconds, or when the next
+    /// one comes): the print jobs the last run did not finish.
+    pub lasting: Option<String>,
     pub history: Vec<Entry>,
     pub show_history: bool,
     pub confirm_remove: Option<String>,
@@ -247,6 +250,7 @@ impl App {
             about: false,
             trust_queue: std::collections::VecDeque::new(),
             toast: None,
+            lasting: None,
             history: Vec::new(),
             show_history: false,
             confirm_remove: None,

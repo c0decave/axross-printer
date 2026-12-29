@@ -96,7 +96,8 @@ impl App {
         if !waiting.is_empty() {
             said.push(t!("gui.interrupted", count = waiting.len(), names = names_of(&waiting)));
         }
-        self.say(false, said.join(" "));
+        // (not a toast: on a slow start, or under another message, nobody would see it)
+        self.lasting = Some(said.join(" "));
         self.show_history = true;
     }
 }
@@ -200,16 +201,16 @@ mod tests {
         let ctx = egui::Context::default();
         let mut h = harness(rig.app(&ctx));
         assert!(
-            pump(&mut h, 20, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("2 print jobs had not been started"))),
+            pump(&mut h, 20, |a| a.lasting.as_ref().is_some_and(|t| t.contains("2 print jobs had not been started"))),
             "no notice"
         );
-        let toast = h.state().toast.clone().unwrap().1;
+        let toast = h.state().lasting.clone().unwrap();
         assert!(toast.contains("invoice-unique-7.pdf") && toast.contains("photo.png"), "{toast}");
         assert!(pump(&mut h, 20, |a| a.history.iter().filter(|e| e.result == "interrupted").count() == 2));
         assert!(!rig.dir.join("cfg/interrupted.toml").exists(), "said once");
         let mut h2 = harness(rig.app(&egui::Context::default()));
         h2.run_steps(5);
-        assert!(h2.state().toast.is_none() || !h2.state().toast.as_ref().unwrap().1.contains("program last ended"));
+        assert_eq!(h2.state().lasting, None);
     }
 
     #[test]
@@ -244,8 +245,8 @@ mod tests {
             // the next start, in this language
             axross_printer_core::i18n::set_lang(lang);
             let mut h = harness(rig.app(&egui::Context::default()));
-            assert!(pump(&mut h, 20, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("sending-1.pdf"))), "{lang:?}");
-            let toast = h.state().toast.clone().unwrap().1;
+            assert!(pump(&mut h, 20, |a| a.lasting.as_ref().is_some_and(|t| t.contains("sending-1.pdf"))), "{lang:?}");
+            let toast = h.state().lasting.clone().unwrap();
             let started = t!("gui.interrupted_started", count = 2, names = "sending-1.pdf, scanning-2.pdf");
             let not = t!("gui.interrupted", count = 2, names = "waiting-3.pdf, asking-4.pdf");
             assert_eq!(toast, format!("{started} {not}"), "{lang:?}");
@@ -255,6 +256,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(300));
             h.run_steps(5);
             assert!(h.state().queue.is_empty() && h.state().print.is_none(), "{lang:?}");
+            // another message does not take its place; it stays until it is closed
+            h.state_mut().say(true, "another message");
+            h.run_steps(3);
+            assert_eq!(h.state().lasting.as_deref(), Some(toast.as_str()), "{lang:?}");
+            use egui_kittest::kittest::Queryable;
+            h.get_by_label(&toast);
+            h.get_by_label("another message");
+            h.state_mut().toast = None;
+            h.run_steps(2);
+            h.get_by_label("x").click();
+            h.run_steps(2);
+            assert_eq!(h.state().lasting, None, "{lang:?}: closed");
             assert!(printer.jobs().is_empty(), "{lang:?}");
         }
     }

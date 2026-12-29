@@ -48,14 +48,18 @@ fn gui(home: &Path) -> Command {
 }
 
 fn alive(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+    if cfg!(target_os = "linux") {
+        return std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "));
+    }
+    // SAFETY: signal 0 only asks whether the process is there.
+    unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// The session a process is in (/proc's stat: after the name, state,
-/// parent, group, session).
+/// The session a process is in.
 fn session(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?.1.split_whitespace().nth(3)?.parse().ok()
+    // SAFETY: getsid only reads.
+    let sid = unsafe { libc::getsid(pid as i32) };
+    u32::try_from(sid).ok()
 }
 
 fn read_pid(path: &Path) -> Option<u32> {
@@ -211,6 +215,8 @@ fn help_never_goes_to_the_background() {
     assert!(!pidfile.exists(), "a window was started");
 }
 
+// (DISPLAY means nothing to a macOS window, which would start)
+#[cfg(target_os = "linux")]
 #[test]
 fn a_start_that_fails_says_why_in_the_terminal() {
     // (a display nobody serves: the child ends at once - its parent prints

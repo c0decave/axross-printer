@@ -1692,6 +1692,9 @@ mod tests {
     fn a_hard_link_under_the_other_case_is_not_the_same_directory_entry() {
         let d = tmp("r3-rename-hardlink");
         put(&d.join("a.txt"), "x");
+        if d.join("A.txt").exists() {
+            return; // (one name for both here, as on macOS: there is no such second entry)
+        }
         std::fs::hard_link(d.join("a.txt"), d.join("A.txt")).unwrap();
         // one inode, two entries: the case-only path through a temporary name must put everything back
         assert!(rename(&d.join("a.txt"), "A.txt").is_err());
