@@ -938,8 +938,10 @@ gui.view.quit_tip	Cerrar el programa ({keys}): se te pregunta antes si hay traba
 gui.quit.title	Hay trabajos de impresión sin terminar
 gui.quit.body.one	{count} trabajo de impresión sigue en curso o en espera. Si sales ahora, no se termina y no se imprime.
 gui.quit.body.other	{count} trabajos de impresión siguen en curso o en espera. Si sales ahora, no se terminan y no se imprimen.
-gui.interrupted.one	{count} trabajo de impresión no estaba terminado cuando el programa se cerró la última vez: {names}. No se imprimió; envíalo de nuevo si aún lo necesitas.
-gui.interrupted.other	{count} trabajos de impresión no estaban terminados cuando el programa se cerró la última vez: {names}. No se imprimieron; envíalos de nuevo si aún los necesitas.
+gui.interrupted.one	{count} trabajo de impresión no se había iniciado cuando el programa se cerró la última vez: {names}. No se imprimió; envíalo de nuevo si aún lo necesitas.
+gui.interrupted.other	{count} trabajos de impresión no se habían iniciado cuando el programa se cerró la última vez: {names}. No se imprimieron; envíalos de nuevo si aún los necesitas.
+gui.interrupted_started.one	{count} trabajo de impresión ya se había iniciado cuando el programa se cerró la última vez: {names}. Puede que se haya impreso en parte o por completo; revisa la impresora antes de enviarlo de nuevo.
+gui.interrupted_started.other	{count} trabajos de impresión ya se habían iniciado cuando el programa se cerró la última vez: {names}. Puede que se hayan impreso en parte o por completo; revisa la impresora antes de enviarlos de nuevo.
 gui.quit.wait	Seguir esperando
 gui.quit.cancel_jobs	Cancelar los trabajos y salir
 gui.quit.anyway	Salir de todos modos

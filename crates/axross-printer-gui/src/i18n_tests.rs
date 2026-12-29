@@ -329,7 +329,7 @@ fn layout_at(lang: Lang, w: f32, hh: f32, dialogs: bool) {
 }
 
 /// Runs the checks of one language in a child process, and fails with its output.
-fn in_child(lang: Lang, test: &str) {
+pub(crate) fn in_child(lang: Lang, test: &str) {
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
         .args([test, "--exact", "--nocapture", "--test-threads=1"])
@@ -344,7 +344,7 @@ fn in_child(lang: Lang, test: &str) {
     );
 }
 
-fn child_lang() -> Option<Lang> {
+pub(crate) fn child_lang() -> Option<Lang> {
     std::env::var(CHILD).ok().and_then(|c| Lang::from_tag(&c))
 }
 

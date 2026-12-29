@@ -281,6 +281,10 @@ impl UiSettings {
 pub struct InterruptedJob {
     pub name: String,
     pub printer: String,
+    /// It had been handed to the sender: some or all of it may be on paper. A note that does not
+    /// say counts as started (never claim "not printed" without knowing).
+    #[serde(default = "yes")]
+    pub started: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -298,6 +302,7 @@ impl InterruptedJob {
         InterruptedJob {
             name: crate::text::sanitize(&self.name, Self::MAX_NAME),
             printer: crate::text::sanitize(&self.printer, Self::MAX_NAME),
+            started: self.started,
         }
     }
 }
@@ -706,7 +711,7 @@ mod tests {
         let dir = tmp("interrupted");
         let s = Store::at(&dir);
         assert!(s.take_interrupted().is_empty());
-        let job = |n: &str| InterruptedJob { name: n.into(), printer: "office".into() };
+        let job = |n: &str| InterruptedJob { name: n.into(), printer: "office".into(), started: false };
         s.add_interrupted(&[job("a.pdf"), job("b\u{202e}.pdf")]).unwrap();
         s.add_interrupted(&[job("c.pdf")]).unwrap();
         let got = s.take_interrupted();

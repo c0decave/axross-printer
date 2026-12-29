@@ -6,6 +6,7 @@
 //! says which jobs were interrupted and the history lists them as "interrupted".
 
 use crate::app::App;
+use crate::queue::ItemState;
 use axross_printer_core::store::{InterruptedJob, Store};
 
 /// How many names the log line spells out.
@@ -37,6 +38,15 @@ pub(crate) fn note_dropped(jobs: &[InterruptedJob], store: &Store) {
     }
 }
 
+/// The first five names, and how many more there are.
+fn names_of(jobs: &[&InterruptedJob]) -> String {
+    let mut names = jobs.iter().take(5).map(|j| j.name.as_str()).collect::<Vec<_>>().join(", ");
+    if jobs.len() > 5 {
+        names.push_str(&format!(" +{}", jobs.len() - 5));
+    }
+    names
+}
+
 impl App {
     /// The jobs that are not finished: sending, waiting, asked about.
     pub(crate) fn unfinished_list(&self) -> Vec<InterruptedJob> {
@@ -44,14 +54,20 @@ impl App {
             .queue
             .iter()
             .filter(|i| !i.state.finished())
-            .map(|i| InterruptedJob { name: i.name.clone(), printer: i.printer.clone() })
+            // (scanning counts as started: the worker may be sending before the window hears of it;
+            // waiting and asked-about jobs have sent nothing)
+            .map(|i| InterruptedJob {
+                name: i.name.clone(),
+                printer: i.printer.clone(),
+                started: matches!(i.state, ItemState::Scanning | ItemState::Sending),
+            })
             .collect();
         if let Some(p) = self.print.as_ref().filter(|p| p.job.is_some()) {
             let name = std::path::Path::new(&p.path)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| p.path.clone());
-            v.push(InterruptedJob { name, printer: p.printer.clone() });
+            v.push(InterruptedJob { name, printer: p.printer.clone(), started: true });
         }
         v
     }
@@ -72,13 +88,15 @@ impl App {
         if jobs.is_empty() {
             return;
         }
-        let shown: Vec<&str> = jobs.iter().take(5).map(|j| j.name.as_str()).collect();
-        let more = jobs.len().saturating_sub(shown.len());
-        let mut names = shown.join(", ");
-        if more > 0 {
-            names.push_str(&format!(" +{more}"));
+        let (started, waiting): (Vec<_>, Vec<_>) = jobs.iter().partition(|j| j.started);
+        let mut said = Vec::new();
+        if !started.is_empty() {
+            said.push(t!("gui.interrupted_started", count = started.len(), names = names_of(&started)));
         }
-        self.say(false, t!("gui.interrupted", count = jobs.len(), names = names));
+        if !waiting.is_empty() {
+            said.push(t!("gui.interrupted", count = waiting.len(), names = names_of(&waiting)));
+        }
+        self.say(false, said.join(" "));
         self.show_history = true;
     }
 }
@@ -86,9 +104,11 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::queue::{ItemState, QItem};
+    use crate::i18n_tests::{child_lang, in_child};
+    use crate::queue::QItem;
     use crate::testrig::Rig;
     use crate::ui_tests::{harness, pump};
+    use axross_printer_core::i18n::Lang;
     use std::sync::Mutex;
 
     static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -110,7 +130,7 @@ mod tests {
     }
 
     fn job(name: &str) -> InterruptedJob {
-        InterruptedJob { name: name.into(), printer: "office".into() }
+        InterruptedJob { name: name.into(), printer: "office".into(), started: false }
     }
 
     fn open_job(h: &mut egui_kittest::Harness<'static, App>, name: &str) {
@@ -180,7 +200,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut h = harness(rig.app(&ctx));
         assert!(
-            pump(&mut h, 20, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("2 print jobs were not finished"))),
+            pump(&mut h, 20, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("2 print jobs had not been started"))),
             "no notice"
         );
         let toast = h.state().toast.clone().unwrap().1;
@@ -189,7 +209,54 @@ mod tests {
         assert!(!rig.dir.join("cfg/interrupted.toml").exists(), "said once");
         let mut h2 = harness(rig.app(&egui::Context::default()));
         h2.run_steps(5);
-        assert!(h2.state().toast.is_none() || !h2.state().toast.as_ref().unwrap().1.contains("not finished"));
+        assert!(h2.state().toast.is_none() || !h2.state().toast.as_ref().unwrap().1.contains("program last ended"));
+    }
+
+    #[test]
+    fn a_job_that_had_started_may_have_printed_one_that_had_not_was_not() {
+        for lang in Lang::ALL {
+            in_child(lang, "interrupted::tests::child_notice");
+        }
+    }
+
+    /// One language, in a process of its own (the language is a process-wide setting).
+    #[test]
+    fn child_notice() {
+        let Some(lang) = child_lang() else { return };
+        {
+            let rig = Rig::new(&format!("interrupted-{}", lang.code()));
+            let printer = axross_printer_testkit::fake9100::Fake9100::start();
+            rig.save_raw("office", &printer.uri(), axross_printer_core::Language::PostScript);
+            {
+                let ctx = egui::Context::default();
+                let mut h = harness(rig.app(&ctx));
+                h.run_steps(2);
+                open_job(&mut h, "sending-1.pdf");
+                open_job(&mut h, "scanning-2.pdf");
+                open_job(&mut h, "waiting-3.pdf");
+                open_job(&mut h, "asking-4.pdf");
+                let q = &mut h.state_mut().queue;
+                q[0].state = ItemState::Sending;
+                q[1].state = ItemState::Scanning;
+                q[2].state = ItemState::Waiting;
+                eframe::App::on_exit(h.state_mut(), None);
+            }
+            // the next start, in this language
+            axross_printer_core::i18n::set_lang(lang);
+            let mut h = harness(rig.app(&egui::Context::default()));
+            assert!(pump(&mut h, 20, |a| a.toast.as_ref().is_some_and(|t| t.1.contains("sending-1.pdf"))), "{lang:?}");
+            let toast = h.state().toast.clone().unwrap().1;
+            let started = t!("gui.interrupted_started", count = 2, names = "sending-1.pdf, scanning-2.pdf");
+            let not = t!("gui.interrupted", count = 2, names = "waiting-3.pdf, asking-4.pdf");
+            assert_eq!(toast, format!("{started} {not}"), "{lang:?}");
+            assert_ne!(started, t!("gui.interrupted", count = 2, names = "sending-1.pdf, scanning-2.pdf"));
+            // nothing is sent again by itself
+            h.run_steps(20);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            h.run_steps(5);
+            assert!(h.state().queue.is_empty() && h.state().print.is_none(), "{lang:?}");
+            assert!(printer.jobs().is_empty(), "{lang:?}");
+        }
     }
 
     #[test]
