@@ -1115,3 +1115,35 @@ fn as_is_when_possible_applies_only_to_formats_the_printer_takes() {
     saved.as_is = Some(true);
     assert!(axross_printer_engine::plan::as_is_preferred(&Default::default(), &saved));
 }
+
+/// 30 ordinary hex Type 1 fonts and 40 MiB of pages: nothing is found, in strict mode or by default.
+#[test]
+fn a_long_job_with_many_hex_fonts_is_not_flagged_in_any_mode() {
+    let e = env("hex-fonts");
+    let (f, spec) = ps_printer(&e);
+    // the Type 1 cipher (key 55665), four lead-in bytes
+    let mut r: u16 = 55665;
+    let mut cipher = String::new();
+    for &p in b"abcd/FontName /X def\nmark currentfile closefile\n" {
+        let c = p ^ (r >> 8) as u8;
+        r = (c as u16).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+        cipher.push_str(&format!("{c:02x}"));
+    }
+    let font = format!(
+        "%%BeginResource: font X\ncurrentfile eexec\n{cipher}\n{}\ncleartomark\n%%EndResource\n",
+        "0".repeat(512)
+    );
+    let mut d = format!("%!PS-Adobe-3.0\n{}", font.repeat(30)).into_bytes();
+    let line = b"0 0 moveto 100 100 lineto stroke 12 (Hello world) show\n";
+    for _ in 0..(40 << 20) / line.len() {
+        d.extend_from_slice(line);
+    }
+    d.extend_from_slice(b"showpage\n%%EOF\n");
+    let path = e.file("fonts.ps", &d);
+    for ctx in [&e.ctx, &e.strict()] {
+        let (r, evs) = events_of(&spec, &path, &as_is(), ctx);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(!evs.iter().any(|v| matches!(v, Event::ScanWarning(_))), "{evs:?}");
+    }
+    assert_eq!(f.wait_jobs(2).len(), 2);
+}

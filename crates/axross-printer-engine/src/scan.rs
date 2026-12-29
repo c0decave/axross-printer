@@ -160,6 +160,8 @@ const MAX_FINDINGS: usize = 50;
 
 struct Out {
     v: Vec<Finding>,
+    /// how many more bytes of `eexec` data may be decrypted, all sections of the job together
+    eexec_budget: usize,
 }
 
 impl Out {
@@ -182,8 +184,13 @@ impl Out {
 /// Look through a whole job. Empty result: nothing suspicious was found (that
 /// is NOT a promise that the job is harmless).
 pub fn scan(data: &[u8]) -> Vec<Finding> {
-    let mut out = Out { v: Vec::new() };
-    scan_pjl(data, &mut out);
+    let mut out = Out { v: Vec::new(), eexec_budget: EEXEC_BUDGET };
+    scan_into(data, &mut out);
+    out.v
+}
+
+fn scan_into(data: &[u8], out: &mut Out) {
+    scan_pjl(data, out);
     // segments between UELs; each has its own language
     let mut starts = vec![(0usize, 0usize)];
     let mut i = 0;
@@ -198,13 +205,12 @@ pub fn scan(data: &[u8]) -> Vec<Finding> {
     for (k, &(s, _)) in starts.iter().enumerate() {
         let e = starts.get(k + 1).map(|x| x.1).unwrap_or(data.len());
         if s < e {
-            scan_segment(&data[s..e], s, &mut out);
+            scan_segment(&data[s..e], s, out);
         }
         if out.full() {
             break;
         }
     }
-    out.v
 }
 
 // ---------------------------------------------------------------- PJL
@@ -666,24 +672,19 @@ struct PsScan<'a> {
     in_font: bool,
     eexec_pending: bool,
     eexec_count: usize,
-    /// how many more bytes of `eexec` data may be decrypted in this scan (all sections together)
-    eexec_budget: usize,
     bin_tok: bool,
 }
 
-/// The most `eexec` data one scan decrypts, all sections together. A section runs to the end of
-/// the data (twice the read cap of the whole job), so only a file stuffed with many sections
-/// can reach it; what is beyond is reported, never passed.
+/// The most `eexec` data one scan of a job decrypts, all sections together. Only what the decoder
+/// really reads is counted: a hex section ends at its first other byte, a binary one runs to the
+/// end of its data (twice the read cap of the whole job), so only a file stuffed with many
+/// sections can reach it; what is beyond is reported, never passed.
 const EEXEC_BUDGET: usize = 1 << 30;
 
 /// How much cipher text is decrypted and checked at a time.
 const EEXEC_CHUNK: usize = 1 << 20;
 
 fn scan_ps(d: &[u8], base: usize, strict: bool, out: &mut Out) {
-    scan_ps_budget(d, base, strict, EEXEC_BUDGET, out);
-}
-
-fn scan_ps_budget(d: &[u8], base: usize, strict: bool, eexec_budget: usize, out: &mut Out) {
     let dsc = !strict && trim_start(d).starts_with(b"%!PS-Adobe-");
     let mut s = PsScan {
         d,
@@ -710,7 +711,6 @@ fn scan_ps_budget(d: &[u8], base: usize, strict: bool, eexec_budget: usize, out:
         in_font: false,
         eexec_pending: false,
         eexec_count: 0,
-        eexec_budget,
         bin_tok: false,
     };
     s.run(out);
@@ -861,31 +861,27 @@ impl<'a> PsScan<'a> {
         // The tokeniser carries on after the first `closefile`; but a `closefile` that is not
         // the real end (in a string, a comment, a name) must not hide what follows, so the
         // plain text is checked to the very end, and the rest is read as clear text as well.
-        let avail = d.len() - s;
-        let take = avail.min(self.eexec_budget);
-        self.eexec_budget -= take;
-        let truncated = take < avail;
-        if truncated {
-            // never a silent pass: what is beyond the budget stays unchecked, and says so
-            out.dynamic(self.base + s + take, t!("scan.eexec_long"));
-        }
-        let region = &d[s..s + take];
-        let hex = region.len() >= 4 && region[..4].iter().all(u8::is_ascii_hexdigit);
+        let mut rest = &d[s..];
+        let hex = rest.len() >= 4 && rest[..4].iter().all(u8::is_ascii_hexdigit);
         let mut dec = EexecDecoder::new(hex);
         let mut buf: Vec<u8> = Vec::new();
         let mut drained = 0usize; // plain bytes that left `buf` (the lead-in is not counted)
         let mut from = 0usize; // where the checking goes on in `buf`
         let mut sfrom = 0usize; // where the search for `closefile` goes on in `buf`
         let mut close: Option<usize> = None; // plain offset just after the first `closefile`
-        let mut chunks = region.chunks(EEXEC_CHUNK);
         loop {
-            let chunk = chunks.next();
-            if let Some(c) = chunk
-                && !dec.done
-            {
-                dec.feed(c, &mut buf);
+            let take = rest.len().min(EEXEC_CHUNK).min(out.eexec_budget);
+            if !dec.done && take > 0 {
+                // only what the decoder reads is charged
+                out.eexec_budget -= dec.feed(&rest[..take], &mut buf);
+                rest = &rest[take..];
             }
-            let last = chunk.is_none() || dec.done;
+            let stopped = !dec.done && !rest.is_empty() && out.eexec_budget == 0;
+            let last = dec.done || rest.is_empty() || stopped;
+            if stopped {
+                // never a silent pass: what is beyond the budget stays unchecked, and says so
+                out.dynamic(self.base + d.len() - rest.len(), t!("scan.eexec_long"));
+            }
             if close.is_none()
                 && let Some(p) = find(&buf, b"closefile", sfrom)
             {
@@ -1326,14 +1322,16 @@ impl EexecDecoder {
         }
     }
 
-    fn feed(&mut self, c: &[u8], out: &mut Vec<u8>) {
+    /// Decrypts `c`; returns how many of its bytes were read (all, or up to the byte that ends
+    /// the section).
+    fn feed(&mut self, c: &[u8], out: &mut Vec<u8>) -> usize {
         if !self.hex {
             for &b in c {
                 self.byte(b, out);
             }
-            return;
+            return c.len();
         }
-        for &b in c {
+        for (i, &b) in c.iter().enumerate() {
             let n = match b {
                 b'0'..=b'9' => b - b'0',
                 b'a'..=b'f' => b - b'a' + 10,
@@ -1341,7 +1339,7 @@ impl EexecDecoder {
                 x if is_ps_ws(x) => continue,
                 _ => {
                     self.done = true;
-                    return;
+                    return i;
                 }
             };
             match self.hi.take() {
@@ -1349,6 +1347,7 @@ impl EexecDecoder {
                 None => self.hi = Some(n),
             }
         }
+        c.len()
     }
 }
 
@@ -1983,11 +1982,7 @@ mod tests {
         let mut plain = vec![b' '; 5000];
         plain.extend_from_slice(EEXEC_PAYLOAD);
         let d = font_job(&plain, false);
-        let run = |budget| {
-            let mut out = Out { v: Vec::new() };
-            scan_ps_budget(&d, 0, false, budget, &mut out);
-            out.v
-        };
+        let run = |budget| scan_with(&d, budget).0;
         let f = run(1000);
         assert!(f.iter().any(|x| x.class == Class::Dynamic && x.what == t!("scan.eexec_long")), "{f:?}");
         assert!(run(1 << 20).iter().all(|x| x.what != t!("scan.eexec_long")));
@@ -1996,9 +1991,84 @@ mod tests {
         for _ in 0..20 {
             many.extend_from_slice(&font_job(&vec![b' '; 4000], false));
         }
-        let mut out = Out { v: Vec::new() };
-        scan_ps_budget(&many, 0, false, 10_000, &mut out);
-        assert!(out.v.iter().any(|x| x.what == t!("scan.eexec_long")));
+        assert!(scan_with(&many, 10_000).0.iter().any(|x| x.what == t!("scan.eexec_long")));
+    }
+
+    /// A scan with a budget of its own: the findings and what is left of the budget.
+    fn scan_with(data: &[u8], budget: usize) -> (Vec<Finding>, usize) {
+        let mut out = Out { v: Vec::new(), eexec_budget: budget };
+        scan_into(data, &mut out);
+        (out.v, out.eexec_budget)
+    }
+
+    /// `fonts` ordinary hex fonts (`closefile`, the zeros, `cleartomark`), then `page` bytes of
+    /// page code.
+    fn hex_font_job(fonts: usize, page: usize) -> Vec<u8> {
+        let cipher = eexec_encrypt(b"/FontName /X def\nmark currentfile closefile\n", |_| false);
+        let font = format!(
+            "%%BeginResource: font X\ncurrentfile eexec\n{}\n{}\ncleartomark\n%%EndResource\n",
+            hex(&cipher),
+            "0".repeat(512)
+        );
+        let mut d = b"%!PS-Adobe-3.0\n".to_vec();
+        for _ in 0..fonts {
+            d.extend_from_slice(font.as_bytes());
+        }
+        let line = b"0 0 moveto 100 100 lineto stroke 12 (Hello world) show\n";
+        for _ in 0..page / line.len() {
+            d.extend_from_slice(line);
+        }
+        d.extend_from_slice(b"showpage\n%%EOF\n");
+        d
+    }
+
+    #[test]
+    fn many_hex_fonts_before_long_page_code_cost_only_the_fonts() {
+        // review 5, F1: 30 fonts x 40 MB was charged as 1.2 GB and refused
+        let d = hex_font_job(30, 40 << 20);
+        let (f, left) = scan_with(&d, EEXEC_BUDGET);
+        assert!(f.is_empty(), "{f:?}");
+        assert!(EEXEC_BUDGET - left < 30 * 2048, "{}", EEXEC_BUDGET - left);
+        // the two ways a job is judged both come from `scan`
+        assert!(scan(&d).is_empty());
+        // a budget that just covers the fonts is enough
+        assert!(scan_with(&d, 30 * 2048).0.is_empty());
+    }
+
+    #[test]
+    fn the_budget_bounds_the_work_of_many_and_repeated_sections() {
+        let long = |f: &[Finding]| f.iter().any(|x| x.what == t!("scan.eexec_long"));
+        // binary sections are decrypted to the end of their data, each one again
+        let mut one = b"%!PS-Adobe-3.0\n".to_vec();
+        for _ in 0..200 {
+            one.extend_from_slice(&font_job(b"mark currentfile closefile\n", false)[15..]);
+        }
+        one.extend(std::iter::repeat_n(b' ', 4 << 20));
+        // and the same again in many UEL segments: one budget for the whole job
+        let mut job = Vec::new();
+        for _ in 0..8 {
+            job.extend_from_slice(UEL);
+            job.extend_from_slice(&one);
+        }
+        let budget = 6 << 20;
+        let t0 = std::time::Instant::now();
+        let (f, left) = scan_with(&job, budget);
+        assert!(long(&f) && left == 0, "{left} {f:?}");
+        // 6 MiB to decrypt, not 8 segments x 64 sections x 4 MiB
+        assert!(t0.elapsed().as_secs() < 30, "{:?}", t0.elapsed());
+        // every segment on its own would fit: it is the sum that is bounded
+        assert!(!long(&scan_with(&font_job(&vec![b' '; 4 << 20], false), budget).0));
+        let mut two = Vec::new();
+        for _ in 0..2 {
+            two.extend_from_slice(UEL);
+            two.extend_from_slice(&font_job(&vec![b' '; 4 << 20], false));
+        }
+        assert!(long(&scan_with(&two, budget).0));
+        // white space inside a hex section is read, so it is charged
+        let mut spaced = font_job(b"x", true);
+        spaced.truncate(spaced.len() - b"\n%%EndResource\n".len());
+        spaced.extend(std::iter::repeat_n(b' ', 1 << 20));
+        assert!(long(&scan_with(&spaced, 1000).0));
     }
 
     #[test]
