@@ -15,18 +15,18 @@
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| IPP/IPPS, raw 9100, LPD, mDNS, SNMP | built and tested | built in CI, not run by hand | built in CI, not run by hand |
-| USB | `/dev/usb/lp*` or nusb | nusb (unverified) | `usbprint` (unverified, not compiled here) |
+| IPP/IPPS, raw 9100, LPD, mDNS, SNMP | built and tested | tests pass in CI, not run by hand | tests pass in CI, not run by hand |
+| USB | `/dev/usb/lp*` or nusb | nusb (builds in CI, no device tried: unverified) | `usbprint` (builds in CI, no device tried: unverified) |
 | GUI | X11 and Wayland | yes | yes |
 
 ## Install
 
 - `cargo build --release` gives `target/release/axross-printer` and `axross-printer-gui`.
 - `axross-printer-gui --install-desktop-entry` adds the application-menu entry (icon, app id `io.github.c0decave.axross-printer`); `--remove-desktop-entry` removes exactly what it wrote.
-- Release files (after the first release): the programs alone for Linux, macOS and Windows, archives with both, an AppImage and a DMG of the window; see [RELEASING.md](RELEASING.md). Distribution packages build with `--no-default-features --features system-certs` (no update check; the package manager updates).
+- Release files (from 0.1.0, on the GitHub releases page): the programs alone for Linux, macOS and Windows, archives with both, an AppImage and a DMG of the window; see [RELEASING.md](RELEASING.md). Distribution packages build with `--no-default-features --features system-certs` (no update check; the package manager updates).
 - The macOS programs and the app are not signed by Apple and not notarised: Gatekeeper asks you to allow them once (System Settings › Privacy & Security › Open Anyway). The signature the updates check is the maintainer's own and does not depend on it.
 - **Quit**: the Quit button, Ctrl+Q (Cmd+Q on macOS) and the window's close button all do the same; while print jobs are running or waiting the window asks first: keep waiting, cancel the jobs and quit, or quit anyway. A queued job is never lost without that question; a SIGTERM/SIGINT, the macOS Dock's Quit or "quit anyway" end the program without it, but then the unfinished jobs are named in the log (warn) and the next start says which ones were interrupted (and lists them in the history).
-- **Updates**: off by default - nothing is asked of GitHub. About › Updates: *Say when one is out* (one request a day) or *Download and install by themselves* (never a restart); *Check for updates…* asks once. `axross-printer update [--check]` does the same on the command line, only when you run it. A release is taken only when its `SHA256SUMS` carries a valid signature of the release key built into the program, and the file's SHA-256 and a run of the new program (`--self-test`) agree; the old program stays as `<name>.previous`. `AXROSS_PRINTER_NO_UPDATE_CHECK=1` keeps the checks in the background off.
+- **Updates**: off by default - nothing is asked of GitHub. About › Updates: *Say when one is out* (one request a day) or *Download and install by themselves* (never a restart); *Check for updates…* asks once. `axross-printer update [--check]` does the same on the command line, only when you run it. A release is taken only when its `SHA256SUMS` carries a valid signature of the release key built into the program, and the file's SHA-256 and a run of the new program (`--self-test`) agree; the old program is kept as `<name>.previous` (the window removes it once the new one has run for a minute). `AXROSS_PRINTER_NO_UPDATE_CHECK=1` keeps the checks in the background off.
 
 ## Printers
 
@@ -108,10 +108,11 @@ The GUI's **Files** tab is a small file manager that knows what a printer can ta
 
 ## What is verified
 
+- The automated tests pass on Linux, Windows and macOS in CI (a few are for one system only and are skipped elsewhere). On Linux, CI also prints to `ippeveprinter`, CUPS's software printer. None of this is a real printer.
 - Verified here: the IPP, HTTP, TLS pinning, 9100, PJL, LPD, SNMP, mDNS merge, planner, scanner, renderers, GUI flows and the no-freeze budgets, all against fakes on loopback (the testkit crate is not shipped).
 - **PWG Raster and URF are byte-identical to files CUPS wrote** (header layout, row coding; see `crates/axross-printer-raster/tests`). The PWG constants come from `cups/raster-stream.c`.
 - PCLm output renders back through hayro; PCL XL tags come from the public-domain PCLParaphernalia tables. **PCLm, PCL XL, PCL 5 and PostScript are experimental**: they are checked against our own readers and against an independent decoder written from the specifications (`scripts/xcheck/xcheck.py`, standard library Python: pixels, PCLm file layout, PCL 5 grammar, PCL XL stream grammar, Python's own ASCII85), never against Ghostscript or a printer (no `make`/autoconf in the build sandbox to build ghostpdl; its AGPL licence would only be a test-tool matter).
-- **Not verified**: any real printer (network IPP/AirPrint, raw 9100/PJL, USB), the Windows `usbprint` code, nusb on macOS, mDNS on Windows and macOS, SNMP OIDs against RFC 3805 (the RFC host was not reachable), PCL XL JPEG/RLE (not implemented: raw rows), PCL 5 colour (not implemented: black and white).
+- **Not verified**: **any real printer** (network IPP/AirPrint, raw 9100/PJL, LPD, USB; none was used); the Windows `usbprint` code and nusb on macOS with a device (CI only builds them and runs the tests that need no hardware); mDNS on a real network on Windows and macOS; the window and the command line used by hand on Windows and macOS; SNMP OIDs against RFC 3805 (the RFC host was not reachable); PCL XL JPEG/RLE (not implemented: raw rows); PCL 5 colour (not implemented: black and white).
 - Known limits: no quirks table, no WSD discovery, no IPP-USB, no SMB, no printer-side job list for raw/LPD/USB, GDI/SPL/ZjStream host-based printers cannot be driven.
 
 ## Development

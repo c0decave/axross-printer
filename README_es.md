@@ -4,7 +4,7 @@
 
 Imprime **directamente en la impresora**: IPP/IPPS (AirPrint, IPP Everywhere), puerto raw 9100 con PJL, LPD y USB. Sin CUPS, sin el spooler de Windows. Linux, macOS y Windows, como línea de comandos y como ventana egui que comparten un único motor.
 
-**Estado: antes de 0.1.0, aún sin probar en impresoras reales.** Construido y probado con impresoras falsas en loopback y con archivos de referencia escritos por CUPS; **aún no se ha ejecutado en impresoras reales, y el código de Windows y macOS todavía no se ha ejecutado en absoluto** (véase [qué está verificado](docs/README-full_es.md#qué-está-verificado)).
+**Estado: 0.1.0, la primera versión. Aún sin probar en impresoras reales.** Las pruebas automáticas pasan en la CI en Linux, Windows y macOS, con impresoras falsas en loopback y archivos de referencia escritos por CUPS; **no se ha usado ninguna impresora real** (red, raw 9100, USB), y en Windows y macOS no se han probado los programas a mano (véase [qué está verificado](docs/README-full_es.md#qué-está-verificado)).
 
 ![La lista de impresoras, el estado, los consumibles y la cola (en español)](docs/screenshots/main-dark-es.png)
 

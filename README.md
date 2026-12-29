@@ -4,7 +4,7 @@
 
 Print **directly to the printer**: IPP/IPPS (AirPrint, IPP Everywhere), raw port 9100 with PJL, LPD and USB. No CUPS, no Windows spooler. Linux, macOS and Windows, as a CLI and an egui GUI that share one engine.
 
-**Status: before 0.1.0, not yet tested on real printers.** Built and tested against fake printers on loopback and against reference files written by CUPS; **not yet run on real printers, and the Windows and macOS code is not yet run at all** (see [what is verified](docs/README-full.md#what-is-verified)).
+**Status: 0.1.0, the first release. Not yet tested on real printers.** The automated tests pass on Linux, Windows and macOS in CI, against fake printers on loopback and reference files written by CUPS; **no real printer has been used** (network, raw 9100, USB), and the programs have not been tried by hand on Windows or macOS (see [what is verified](docs/README-full.md#what-is-verified)).
 
 ![The printer list, status, supplies and the queue](docs/screenshots/main-dark.png)
 

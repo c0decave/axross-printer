@@ -16,18 +16,18 @@
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| IPP/IPPS, raw 9100, LPD, mDNS, SNMP | construido y probado | construido en CI, no ejecutado a mano | construido en CI, no ejecutado a mano |
-| USB | `/dev/usb/lp*` o nusb | nusb (sin verificar) | `usbprint` (sin verificar, no compilado aquí) |
+| IPP/IPPS, raw 9100, LPD, mDNS, SNMP | construido y probado | las pruebas pasan en la CI, no ejecutado a mano | las pruebas pasan en la CI, no ejecutado a mano |
+| USB | `/dev/usb/lp*` o nusb | nusb (se compila en la CI, sin probar con ningún dispositivo: sin verificar) | `usbprint` (se compila en la CI, sin probar con ningún dispositivo: sin verificar) |
 | Ventana | X11 y Wayland | sí | sí |
 
 ## Instalación
 
 - `cargo build --release` da `target/release/axross-printer` y `axross-printer-gui`.
 - `axross-printer-gui --install-desktop-entry` añade la entrada del menú de aplicaciones (icono, id `io.github.c0decave.axross-printer`, nombres y descripción en cuatro idiomas); `--remove-desktop-entry` quita exactamente lo que escribió.
-- Archivos de versión (tras la primera versión): los programas sueltos para Linux, macOS y Windows, archivos con ambos, un AppImage y un DMG de la ventana; véase [RELEASING.md](RELEASING.md). Los paquetes de distribución se construyen con `--no-default-features --features system-certs` (sin comprobación de actualizaciones; actualiza el gestor de paquetes).
+- Archivos de versión (desde 0.1.0, en la página de versiones de GitHub): los programas sueltos para Linux, macOS y Windows, archivos con ambos, un AppImage y un DMG de la ventana; véase [RELEASING.md](RELEASING.md). Los paquetes de distribución se construyen con `--no-default-features --features system-certs` (sin comprobación de actualizaciones; actualiza el gestor de paquetes).
 - Los programas de macOS y la app no están firmados por Apple ni notarizados: Gatekeeper te pide que los permitas una vez (Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente). La firma que comprueban las actualizaciones es la del propio mantenedor y no depende de ello.
 - **Salir**: el botón «Salir», Ctrl+Q (Cmd+Q en macOS) y el botón de cerrar de la ventana hacen lo mismo; mientras haya trabajos de impresión en curso o en espera, la ventana pregunta antes: seguir esperando, cancelar los trabajos y salir, o salir de todos modos. Un trabajo en cola nunca se pierde sin esa pregunta. Un SIGTERM/SIGINT, «Salir» del Dock de macOS o «salir de todos modos» cierran el programa sin ella, pero entonces los trabajos sin terminar se nombran en el registro (warn) y el siguiente inicio dice cuáles se interrumpieron (y los muestra en el historial).
-- **Actualizaciones**: desactivadas por defecto: no se pregunta nada a GitHub. Acerca de › Actualizaciones: «Avisar cuando haya una» (una petición al día) o «Descargar e instalar por sí mismas» (nunca un reinicio); «Buscar actualizaciones…» pregunta una vez. `axross-printer update [--check]` hace lo mismo en la línea de comandos, solo cuando lo ejecutas. Una versión solo se acepta si su `SHA256SUMS` lleva una firma válida de la clave de versiones integrada en el programa y coinciden el SHA-256 del archivo y una ejecución del programa nuevo (`--self-test`); el programa antiguo queda como `<nombre>.previous`. `AXROSS_PRINTER_NO_UPDATE_CHECK=1` mantiene desactivadas las comprobaciones en segundo plano.
+- **Actualizaciones**: desactivadas por defecto: no se pregunta nada a GitHub. Acerca de › Actualizaciones: «Avisar cuando haya una» (una petición al día) o «Descargar e instalar por sí mismas» (nunca un reinicio); «Buscar actualizaciones…» pregunta una vez. `axross-printer update [--check]` hace lo mismo en la línea de comandos, solo cuando lo ejecutas. Una versión solo se acepta si su `SHA256SUMS` lleva una firma válida de la clave de versiones integrada en el programa y coinciden el SHA-256 del archivo y una ejecución del programa nuevo (`--self-test`); el programa antiguo se conserva como `<nombre>.previous` (la ventana lo quita cuando el nuevo lleva un minuto funcionando). `AXROSS_PRINTER_NO_UPDATE_CHECK=1` mantiene desactivadas las comprobaciones en segundo plano.
 
 ## Impresoras
 
@@ -110,10 +110,11 @@ La pestaña **Archivos** de la ventana es un pequeño gestor de archivos que sab
 
 ## Qué está verificado
 
+- Las pruebas automáticas pasan en la CI en Linux, Windows y macOS (algunas son de un solo sistema y en los demás se omiten). En Linux la CI imprime además en `ippeveprinter`, la impresora por software de CUPS. Nada de esto es una impresora real.
 - Verificado aquí: IPP, HTTP, fijación TLS, 9100, PJL, LPD, SNMP, fusión mDNS, planificador, analizador, renderizadores, flujos de la ventana y los presupuestos contra congelaciones, todo contra impresoras falsas en loopback (el crate testkit no se distribuye).
 - **PWG Raster y URF son idénticos byte a byte a archivos que escribió CUPS** (diseño de la cabecera, codificación de filas; véase `crates/axross-printer-raster/tests`). Las constantes PWG vienen de `cups/raster-stream.c`.
 - La salida PCLm se vuelve a renderizar con hayro; las etiquetas de PCL XL vienen de las tablas de dominio público de PCLParaphernalia. **PCLm, PCL XL, PCL 5 y PostScript son experimentales**: se comprueban con nuestros propios lectores y con un decodificador independiente escrito según las especificaciones (`scripts/xcheck/xcheck.py`, biblioteca estándar de Python), nunca con Ghostscript ni con una impresora.
-- **No verificado**: cualquier impresora real (IPP/AirPrint en red, raw 9100/PJL, USB), el código `usbprint` de Windows, nusb en macOS, mDNS en Windows y macOS, los OID de SNMP frente a la RFC 3805, PCL XL JPEG/RLE (no implementado: filas sin comprimir), color en PCL 5 (no implementado: blanco y negro).
+- **No verificado**: **cualquier impresora real** (IPP/AirPrint en red, raw 9100/PJL, LPD, USB; no se usó ninguna); el código `usbprint` de Windows y nusb en macOS con un dispositivo (la CI solo los compila y ejecuta las pruebas sin hardware); mDNS en una red real en Windows y macOS; la ventana y la línea de comandos usadas a mano en Windows y macOS; los OID de SNMP frente a la RFC 3805 (el servidor de la RFC no estaba accesible); PCL XL JPEG/RLE (no implementado: filas sin comprimir); color en PCL 5 (no implementado: blanco y negro).
 - Límites conocidos: sin tabla de peculiaridades, sin descubrimiento WSD, sin IPP-USB, sin SMB, sin lista de trabajos en la impresora para raw/LPD/USB, las impresoras basadas en el anfitrión (GDI/SPL/ZjStream) no se pueden manejar.
 
 ## Desarrollo

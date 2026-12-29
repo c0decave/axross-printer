@@ -16,18 +16,18 @@
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| IPP/IPPS, Raw 9100, LPD, mDNS, SNMP | gebaut und getestet | in CI gebaut, nicht von Hand gelaufen | in CI gebaut, nicht von Hand gelaufen |
-| USB | `/dev/usb/lp*` oder nusb | nusb (ungeprüft) | `usbprint` (ungeprüft, hier nicht kompiliert) |
+| IPP/IPPS, Raw 9100, LPD, mDNS, SNMP | gebaut und getestet | Tests laufen in der CI durch, nicht von Hand gelaufen | Tests laufen in der CI durch, nicht von Hand gelaufen |
+| USB | `/dev/usb/lp*` oder nusb | nusb (in CI gebaut, an keinem Gerät probiert: ungeprüft) | `usbprint` (in CI gebaut, an keinem Gerät probiert: ungeprüft) |
 | Fenster | X11 und Wayland | ja | ja |
 
 ## Installation
 
 - `cargo build --release` liefert `target/release/axross-printer` und `axross-printer-gui`.
 - `axross-printer-gui --install-desktop-entry` fügt den Eintrag im Anwendungsmenü hinzu (Symbol, App-ID `io.github.c0decave.axross-printer`, Namen und Beschreibung in vier Sprachen); `--remove-desktop-entry` entfernt genau das, was es geschrieben hat.
-- Release-Dateien (nach dem ersten Release): die Programme einzeln für Linux, macOS und Windows, Archive mit beiden, ein AppImage und ein DMG des Fensters; siehe [RELEASING.md](RELEASING.md). Distributionspakete bauen mit `--no-default-features --features system-certs` (keine Update-Prüfung; der Paketmanager aktualisiert).
+- Release-Dateien (ab 0.1.0, auf der Release-Seite bei GitHub): die Programme einzeln für Linux, macOS und Windows, Archive mit beiden, ein AppImage und ein DMG des Fensters; siehe [RELEASING.md](RELEASING.md). Distributionspakete bauen mit `--no-default-features --features system-certs` (keine Update-Prüfung; der Paketmanager aktualisiert).
 - Die macOS-Programme und die App sind nicht von Apple signiert und nicht notarisiert: Gatekeeper verlangt, dass du sie einmal erlaubst (Systemeinstellungen › Datenschutz & Sicherheit › Trotzdem öffnen). Die Signatur, die die Updates prüfen, ist die des Maintainers selbst und hängt nicht davon ab.
 - **Beenden**: Die Schaltfläche „Beenden“, Strg+Q (Cmd+Q auf macOS) und der Schließen-Knopf des Fensters tun dasselbe; solange Druckaufträge laufen oder warten, fragt das Fenster zuerst: weiter warten, Aufträge abbrechen und beenden oder trotzdem beenden. Ein wartender Auftrag geht nie ohne diese Frage verloren. Ein SIGTERM/SIGINT, „Beenden“ im macOS-Dock oder „trotzdem beenden“ beenden das Programm ohne sie, aber dann werden die unfertigen Aufträge im Log (warn) genannt, und der nächste Start sagt, welche unterbrochen wurden (und führt sie im Verlauf auf).
-- **Updates**: standardmäßig aus - GitHub wird nichts gefragt. Info › Updates: „Bescheid sagen, wenn eines erscheint“ (eine Anfrage am Tag) oder „Von selbst herunterladen und einspielen“ (nie ein Neustart); „Nach Updates suchen…“ fragt einmal. `axross-printer update [--check]` tut dasselbe in der Befehlszeile, nur wenn du es ausführst. Ein Release wird nur genommen, wenn sein `SHA256SUMS` eine gültige Signatur des im Programm eingebauten Release-Schlüssels trägt und die SHA-256 der Datei sowie ein Lauf des neuen Programms (`--self-test`) stimmen; das alte Programm bleibt als `<Name>.previous`. `AXROSS_PRINTER_NO_UPDATE_CHECK=1` hält die Prüfungen im Hintergrund aus.
+- **Updates**: standardmäßig aus - GitHub wird nichts gefragt. Info › Updates: „Bescheid sagen, wenn eines erscheint“ (eine Anfrage am Tag) oder „Von selbst herunterladen und einspielen“ (nie ein Neustart); „Nach Updates suchen…“ fragt einmal. `axross-printer update [--check]` tut dasselbe in der Befehlszeile, nur wenn du es ausführst. Ein Release wird nur genommen, wenn sein `SHA256SUMS` eine gültige Signatur des im Programm eingebauten Release-Schlüssels trägt und die SHA-256 der Datei sowie ein Lauf des neuen Programms (`--self-test`) stimmen; das alte Programm bleibt als `<Name>.previous` erhalten (das Fenster entfernt es, sobald das neue eine Minute gelaufen ist). `AXROSS_PRINTER_NO_UPDATE_CHECK=1` hält die Prüfungen im Hintergrund aus.
 
 ## Drucker
 
@@ -110,10 +110,11 @@ Der Reiter **Dateien** des Fensters ist ein kleiner Dateimanager, der weiß, was
 
 ## Was geprüft ist
 
+- Die automatischen Tests laufen in der CI unter Linux, Windows und macOS durch (einige gelten nur für ein System und werden sonst übersprungen). Unter Linux druckt die CI außerdem auf `ippeveprinter`, den Software-Drucker von CUPS. Nichts davon ist ein echter Drucker.
 - Hier geprüft: IPP, HTTP, TLS-Pinning, 9100, PJL, LPD, SNMP, mDNS-Zusammenführung, Planer, Scanner, Renderer, Abläufe des Fensters und die Budgets gegen das Einfrieren, alles gegen Fakes auf Loopback (die Testkit-Crate wird nicht ausgeliefert).
 - **PWG Raster und URF sind byte-identisch zu Dateien, die CUPS geschrieben hat** (Kopfaufbau, Zeilenkodierung; siehe `crates/axross-printer-raster/tests`). Die PWG-Konstanten stammen aus `cups/raster-stream.c`.
 - PCLm-Ausgabe lässt sich über hayro wieder rendern; die PCL-XL-Tags stammen aus den gemeinfreien Tabellen von PCLParaphernalia. **PCLm, PCL XL, PCL 5 und PostScript sind experimentell**: Sie sind gegen unsere eigenen Leser und gegen einen unabhängigen, nach den Spezifikationen geschriebenen Decoder geprüft (`scripts/xcheck/xcheck.py`, Python-Standardbibliothek), nie gegen Ghostscript oder einen Drucker.
-- **Nicht geprüft**: jeder echte Drucker (Netzwerk-IPP/AirPrint, Raw 9100/PJL, USB), der Windows-Code für `usbprint`, nusb unter macOS, mDNS unter Windows und macOS, die SNMP-OIDs gegen RFC 3805, PCL-XL-JPEG/RLE (nicht umgesetzt: rohe Zeilen), PCL-5-Farbe (nicht umgesetzt: Schwarzweiß).
+- **Nicht geprüft**: **jeder echte Drucker** (Netzwerk-IPP/AirPrint, Raw 9100/PJL, LPD, USB; keiner wurde benutzt); der Windows-Code für `usbprint` und nusb unter macOS mit einem Gerät (die CI baut sie nur und führt die Tests ohne Hardware aus); mDNS in einem echten Netz unter Windows und macOS; Fenster und Befehlszeile von Hand unter Windows und macOS; die SNMP-OIDs gegen RFC 3805 (der RFC-Server war nicht erreichbar); PCL-XL-JPEG/RLE (nicht umgesetzt: rohe Zeilen); PCL-5-Farbe (nicht umgesetzt: Schwarzweiß).
 - Bekannte Grenzen: keine Quirks-Tabelle, keine WSD-Suche, kein IPP-USB, kein SMB, keine druckerseitige Auftragsliste für Raw/LPD/USB, hostbasierte Drucker (GDI/SPL/ZjStream) lassen sich nicht ansteuern.
 
 ## Entwicklung
