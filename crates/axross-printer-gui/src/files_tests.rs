@@ -402,7 +402,9 @@ fn the_file_manager_is_given_an_absolute_path_never_an_option() {
         let t = crate::browser::reveal_target(Path::new(name));
         assert!(t.is_absolute() && !t.to_string_lossy().starts_with('-'), "{name}: {t:?}");
     }
-    assert_eq!(crate::browser::reveal_target(Path::new("/a/b")), PathBuf::from("/a/b"));
+    // (Windows: "/a/b" has no drive, so it is not absolute there)
+    let whole = if cfg!(windows) { "C:\\a\\b" } else { "/a/b" };
+    assert_eq!(crate::browser::reveal_target(Path::new(whole)), PathBuf::from(whole));
 }
 
 #[test]

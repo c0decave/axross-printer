@@ -784,8 +784,11 @@ fn help_and_messages_speak_the_chosen_language() {
     assert!(out(&t.run_lang(&["--help", "--lang", "es"], Some("pl"), None)).contains("USO"));
     // the system language, and German when it is none of the four
     assert!(out(&t.run_lang(&["--help"], None, Some("es_ES.UTF-8"))).contains("USO"));
-    assert!(out(&t.run_lang(&["--help"], None, Some("fr_FR.UTF-8"))).contains("AUFRUF"));
-    assert!(out(&t.run_lang(&["--help"], None, None)).contains("AUFRUF"));
+    // (Windows and macOS ask the system next, whose language the test does not choose)
+    if cfg!(target_os = "linux") {
+        assert!(out(&t.run_lang(&["--help"], None, Some("fr_FR.UTF-8"))).contains("AUFRUF"));
+        assert!(out(&t.run_lang(&["--help"], None, None)).contains("AUFRUF"));
+    }
     // a language the tool does not have is an error of the command line
     let o = t.run_lang(&["--help", "--lang", "xx"], None, None);
     assert_eq!(code(&o), 2);
