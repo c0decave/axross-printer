@@ -90,4 +90,15 @@
     <control>pointing</control>
     <control>keyboard</control>
   </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-29">
+      <description>
+        <p>The first release: print directly over IPP and IPPS, raw 9100, LPD and USB, with a window and a command line. Not yet tested on real printers.</p>
+        <p xml:lang="de">Das erste Release: direkt drucken über IPP und IPPS, Raw 9100, LPD und USB, mit Fenster und Befehlszeile. Noch nicht an echten Druckern getestet.</p>
+        <p xml:lang="pl">Pierwsze wydanie: drukowanie bezpośrednio przez IPP i IPPS, raw 9100, LPD i USB, z oknem i wierszem poleceń. Jeszcze nie testowane na prawdziwych drukarkach.</p>
+        <p xml:lang="es">La primera versión: imprime directamente por IPP e IPPS, raw 9100, LPD y USB, con ventana y línea de comandos. Aún sin probar en impresoras reales.</p>
+      </description>
+      <url type="details">https://github.com/c0decave/axross-printer/releases/tag/v0.1.0</url>
+    </release>
+  </releases>
 </component>
