@@ -10,5 +10,6 @@ authors.workspace = true
 
 [dependencies]
 log.workspace = true
-# also on Windows: the shared test child calls libc::exit
+
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true

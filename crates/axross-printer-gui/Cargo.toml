@@ -35,7 +35,6 @@ axross-printer-desktop.workspace = true
 axross-printer-update.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 egui = "0.37.0"
-libc.workspace = true
 log.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -48,6 +47,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 # whose Quit took Cmd+Q past the quit question, and the check that no menu item has it - src/macos_menu.rs)
 winit = { version = "0.30.13", default-features = false }
 objc2 = "0.5.3"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 axross-printer-testkit.workspace = true
