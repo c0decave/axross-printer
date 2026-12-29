@@ -228,7 +228,7 @@ Raw 9100/LPD/USB without IPP (no negotiation channel): language comes from, in o
 ### 5.3 Network exposure
 
 - Discovery is link-local multicast and opt-in unicast probes. mDNS announces nothing (browse only).
-- No listening sockets in the product (the fake servers are test-only).
+- No server in the product: nothing accepts connections (the fake servers are test-only). While discovery browses, mdns-sd is bound to UDP 5353 for the answers.
 
 ### 5.4 PJL and printer-control commands
 
