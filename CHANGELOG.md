@@ -6,8 +6,12 @@ axross-printer prints directly to network and USB printers.
 
 Languages: German, English, Polish, Spanish
 
+### Review 5
+- **Scanner**: the 1 GiB eexec budget counts only the bytes that are really decrypted (a clean job with many fonts and long pages is no longer reported as unchecked), and it is one budget for the whole job, not one per segment.
+- **Interrupted jobs**: the next start tells apart jobs that had not been started (not printed) from jobs that had (may have printed partly or completely: check the printer). Nothing is sent again by itself.
+
 ### Review 4
-- **Scanner**: an `eexec` section is decrypted and checked to its end, however long (in chunks, bounded memory). A budget of 1 GiB of eexec data per scan stops a file made of hundreds of long sections; what is beyond it is reported as a dynamic finding (refused in strict mode, a warning otherwise), never passed.
+- **Scanner**: an `eexec` section is decrypted and checked to its end, however long (in chunks, bounded memory). A budget of 1 GiB of eexec data per job stops a file made of hundreds of long sections; what is beyond it is reported as a dynamic finding (refused in strict mode, a warning otherwise), never passed.
 - **Windows**: the first-start rollback moves the running program aside, then puts the old one in its place; the aside file is removed at a later start.
 - **Quit by a signal**: SIGTERM, SIGINT, the macOS Dock's Quit and "quit anyway" log the unfinished print jobs by name (warn), and the next start says which jobs were interrupted (also in the history).
 - **Release**: the AlmaLinux build image is pinned by digest, a leftover pin marker fails the release, and the release key guard checks the key and `release.toml` in every spelling of the placeholder.
