@@ -665,3 +665,45 @@ fn an_identity_copied_from_the_plain_listener_does_not_stand_in_for_the_tls_endp
     e.store.update_alt("laser", |x| *x = entry(true)).unwrap();
     upgrade::switch(&e.ctx, "laser", &ipps.uri()).unwrap();
 }
+
+/// Two checks overlap: the one of the start (no discovery yet) is slow, the one asked for with
+/// discovery's answers stores its result meanwhile. The slow one must not take its place: a switch
+/// goes by the stored identity.
+#[test]
+fn a_slow_check_without_hints_does_not_replace_the_result_of_one_that_knew_more() {
+    axross_printer_core::use_english_for_tests();
+    let e = env("overlap");
+    let raw = Fake9100::start();
+    let ipps = FakeIpp::start(true);
+    ipps.set_identity(UUID, SERIAL);
+    e.save("laser", &raw.uri(), |p| p.language = Some(axross_printer_core::Language::Pclxl));
+    let o = opts(ports(&[ipps.port], closed_port(), raw.port, closed_port()));
+    let with_hints = UpgradeOpts { hints: vec![hint(UUID, &[&raw.uri(), &ipps.uri()])], force: true, ..o.clone() };
+    // what the better informed check stores
+    let known = advise(&e, "laser", &with_hints);
+    assert!(known.suggestion.as_ref().is_some_and(|s| s.needs_trust));
+    let better = e.store.load_alt("laser").unwrap();
+    assert!(!better.uuid.is_empty());
+    // the slow one begins (nothing stored yet), and hangs on the printer
+    e.store.update_alt("laser", |x| *x = Default::default()).unwrap();
+    ipps.set_mode(IppMode::Stall);
+    pin(&e, &ipps, CERT1); // (so that it gets past the certificate, to the answer that does not come)
+    let (store, ctx, o2) = (Store::at(&e.dir.join("cfg")), e.ctx.clone(), o.clone());
+    let slow = std::thread::spawn(move || {
+        let spec = resolve(&store, "laser").unwrap();
+        upgrade::advise(&spec, &ctx, &o2).unwrap()
+    });
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!slow.is_finished(), "it is to overlap");
+    let mut now = better.clone();
+    now.checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let stored = now.clone();
+    e.store.update_alt("laser", move |x| *x = now).unwrap();
+    let adv = slow.join().unwrap();
+    assert_eq!(e.store.load_alt("laser").unwrap(), stored, "the better result stays");
+    assert!(adv.suggestion.is_some(), "and is what the slow check answers with");
+    // a check asked for on purpose always replaces
+    ipps.set_mode(IppMode::Normal);
+    advise(&e, "laser", &UpgradeOpts { force: true, ..o });
+    assert_ne!(e.store.load_alt("laser").unwrap(), stored);
+}

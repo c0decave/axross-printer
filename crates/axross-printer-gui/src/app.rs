@@ -797,7 +797,7 @@ impl App {
                 }
                 Err(e) => log::debug!("the check for other protocols of {printer}: {e}"),
             },
-            Res::Switched { printer, result } => match result {
+            Res::Switched { printer, target, result } => match result {
                 Ok(new) => {
                     let uri = new.uri.clone();
                     if let Some(r) = self.row_mut(&printer) {
@@ -811,16 +811,10 @@ impl App {
                     self.send(Req::ListPrinters);
                     self.refresh(&printer);
                 }
+                // (the target comes with the answer, not from the row's advice: another check may have
+                // ended in between and replaced that, and the question would never be asked)
                 Err(e @ Error::Trust(_)) => {
-                    let target = self
-                        .row(&printer)
-                        .and_then(|r| r.advice.as_ref())
-                        .and_then(|a| a.suggestion.as_ref())
-                        .map(|s| s.target.clone());
-                    match target {
-                        Some(target) => self.failure(e, Retry::Switch { printer, target }, &t!("gui.what.switch")),
-                        None => self.say(false, format!("{}: {e}", t!("gui.what.switch"))),
-                    }
+                    self.failure(e, Retry::Switch { printer, target }, &t!("gui.what.switch"));
                 }
                 Err(e) => {
                     self.say(false, t!("gui.err.switch_failed", printer = printer.as_str(), error = e.to_string()))

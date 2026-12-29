@@ -185,6 +185,8 @@ pub enum Res {
     },
     Switched {
         printer: String,
+        /// What was to be switched to: a certificate question goes on with it.
+        target: String,
         result: Result<SavedPrinter, Error>,
     },
 }
@@ -473,7 +475,7 @@ fn handle(
         Req::Switch { printer, target, trust } => {
             let ctx = ctx_for(store, &trust, None);
             let result = axross_printer_engine::upgrade::switch(&ctx, &printer, &target);
-            send(Res::Switched { printer, result });
+            send(Res::Switched { printer, target, result });
         }
         Req::UpgradeChoice { printer, choice } => {
             use axross_printer_engine::upgrade as up;

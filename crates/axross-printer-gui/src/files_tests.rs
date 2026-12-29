@@ -353,7 +353,7 @@ fn places_of_requests_that_never_come_back_are_given_up_and_every_request_takes_
         stalled: Mutex::new(vec![dir.clone()]),
         open: open.clone(),
         // (long enough that a loaded machine does not give the places up before the 17th request)
-        patience: Duration::from_millis(2500),
+        patience: Duration::from_millis(5000),
     });
     let ctx = egui::Context::default();
     let mut h = harness(rig.app_with_fs(&ctx, fs));

@@ -1,9 +1,10 @@
 //! The notice "this printer also speaks IPPS - switch?" under egui_kittest,
 //! against fake printers on loopback.
 
-use crate::app::App;
+use crate::app::{App, Retry};
 use crate::testrig::Rig;
 use crate::ui_tests::{harness, pump};
+use crate::worker::{Req, Trust};
 use axross_printer_core::Language;
 use axross_printer_core::store::Store;
 use axross_printer_testkit::fake9100::Fake9100;
@@ -133,6 +134,23 @@ fn the_box_on_the_printer_page_turns_the_probing_off_and_on() {
     h.get_by_label("look for better protocols").click();
     assert!(pump(&mut h, 20, has_suggestion), "checked again at once");
     assert!(!store(&b).find("Laser").unwrap().unwrap().no_probe);
+}
+
+/// Two checks can overlap (the one of the start, and one with discovery's answers): the one that
+/// knows nothing may end between the switch and its certificate question.
+#[test]
+fn the_certificate_question_does_not_depend_on_the_last_check() {
+    let b = bench("upg-overlap", false);
+    let mut h = start(&b);
+    assert!(pump(&mut h, 10, |a| a.row("Laser").is_some_and(|r| r.info.is_some() || r.error.is_some())));
+    // (a switch goes by the stored result of the first check)
+    assert!(pump(&mut h, 20, |a| a.row("Laser").is_some_and(|r| r.advice.is_some())));
+    // (no advice on the row: a check without a suggestion was the last one)
+    h.state_mut().row_mut("Laser").unwrap().advice = None;
+    let target = b.ipps.uri();
+    h.state_mut().send(Req::Switch { printer: "Laser".into(), target: target.clone(), trust: Trust::default() });
+    assert!(pump(&mut h, 20, |a| a.trust.is_some()), "the user is asked");
+    assert!(matches!(&h.state().trust.as_ref().unwrap().retry, Retry::Switch { target: t, .. } if *t == target));
 }
 
 #[test]

@@ -845,11 +845,21 @@ pub fn advise(spec: &PrinterSpec, ctx: &Ctx, opts: &UpgradeOpts) -> Result<Advic
         fresh.snooze_uri = c.snooze_uri.clone();
         fresh.snooze_until = c.snooze_until;
     }
+    let mut kept = None;
     let e2 = fresh.clone();
-    if let Err(e) = store.update_alt(&spec.name, move |x| *x = e2) {
+    if let Err(e) = store.update_alt(&spec.name, |x| {
+        // (checks can overlap: one that was asked for on purpose, with discovery's answers, and
+        // stored its result while this one ran, knows more; this one does not take its place)
+        let stored_meanwhile = cached.as_ref() != Some(&*x) && x.checked >= now && !x.failed && x.uri == e2.uri;
+        if !opts.force && stored_meanwhile {
+            kept = Some(x.clone());
+        } else {
+            *x = e2;
+        }
+    }) {
         log::warn!("the probe result could not be saved: {e}");
     }
-    Ok(advice(&fresh, &saved, now))
+    Ok(advice(kept.as_ref().unwrap_or(&fresh), &saved, now))
 }
 
 /// A connection failed: look again at the next successful one.
