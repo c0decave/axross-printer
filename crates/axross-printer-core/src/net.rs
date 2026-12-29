@@ -113,12 +113,27 @@ fn is_timeout(e: &io::Error) -> bool {
     matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
 }
 
+/// The result of setting a socket's timeout. macOS answers "invalid argument" once the other side
+/// has closed the connection, although what it sent is still there to be read: a printer that
+/// answers and hangs up at once would count as unreachable, its answer unread. The read or write
+/// that follows cannot block then (it returns the rest, the end, or the real error).
+fn timeout_set(r: io::Result<()>) -> io::Result<()> {
+    timeout_set_on(cfg!(target_vendor = "apple"), r)
+}
+
+fn timeout_set_on(apple: bool, r: io::Result<()>) -> io::Result<()> {
+    match r {
+        Err(e) if apple && e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        r => r,
+    }
+}
+
 impl Read for TimedStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let start = std::time::Instant::now();
         loop {
             self.check()?;
-            self.sock.set_read_timeout(Some(self.deadline.slice(Duration::from_millis(250))))?;
+            timeout_set(self.sock.set_read_timeout(Some(self.deadline.slice(Duration::from_millis(250)))))?;
             match self.sock.read(buf) {
                 Err(e) if is_timeout(&e) => {
                     if self.idle.is_some_and(|i| start.elapsed() >= i) {
@@ -137,7 +152,7 @@ impl Write for TimedStream {
         let start = std::time::Instant::now();
         loop {
             self.check()?;
-            self.sock.set_write_timeout(Some(self.deadline.slice(Duration::from_millis(250))))?;
+            timeout_set(self.sock.set_write_timeout(Some(self.deadline.slice(Duration::from_millis(250)))))?;
             match self.sock.write(buf) {
                 Err(e) if is_timeout(&e) => {
                     if self.idle.is_some_and(|i| start.elapsed() >= i) {
@@ -179,5 +194,22 @@ pub fn map_io(e: io::Error, what: impl AsRef<str>) -> Error {
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Error::Timeout(what.to_string()),
         _ => Error::Unreachable(format!("{what}: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_connection_on_macos_is_still_read() {
+        if cfg!(unix) {
+            let einval = || Err(io::Error::from_raw_os_error(22));
+            assert!(timeout_set_on(true, einval()).is_ok());
+            assert!(timeout_set_on(false, einval()).is_err(), "only there");
+        }
+        let other = || Err(io::Error::new(io::ErrorKind::NotConnected, "gone"));
+        assert!(timeout_set_on(true, other()).is_err(), "only this error");
+        assert!(timeout_set_on(true, Ok(())).is_ok());
     }
 }
