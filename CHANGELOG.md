@@ -4,7 +4,7 @@ axross-printer prints directly to network and USB printers.
 
 How it was built, in detail: [development history](docs/HISTORY.md).
 
-## Unreleased (0.1.0)
+## 0.1.0 - 2026-12-30
 
 The first release. axross-printer prints **directly to the printer**, without CUPS, the Windows spooler or
 another print system: a window and a command line that share one engine, for Linux, macOS and Windows.

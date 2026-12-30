@@ -91,7 +91,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
-    <release version="0.1.0" date="2026-12-29">
+    <release version="0.1.0" date="2026-12-30">
       <description>
         <p>The first release: print directly over IPP and IPPS, raw 9100, LPD and USB, with a window and a command line. Not yet tested on real printers.</p>
         <p xml:lang="de">Das erste Release: direkt drucken über IPP und IPPS, Raw 9100, LPD und USB, mit Fenster und Befehlszeile. Noch nicht an echten Druckern getestet.</p>
