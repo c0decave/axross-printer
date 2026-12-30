@@ -803,6 +803,23 @@ fn a_new_program_closed_again_within_the_watch_is_not_a_failed_start() {
     assert_eq!(restart(&p, &sha256_of(&p).unwrap(), Duration::from_secs(5)), Ok(()));
 }
 
+/// A new program that vanished before *Restart now* (a virus scanner took it): a failed start, and
+/// the old one is put back.
+#[test]
+fn a_new_program_that_is_gone_at_restart_is_rolled_back() {
+    let dir = Scratch::new("update-gone");
+    let github = FakeGitHub::default();
+    let key = keypair();
+    let release = release(&github, &key);
+    let inst = linux(&dir);
+    let got = run(&release, &inst, &github, &[public(&key)], &dir.join("cache")).unwrap();
+    let installed = install(&got, |_, _, _| Ok(())).unwrap();
+    fs::remove_file(&inst.target).unwrap();
+    assert!(matches!(restart(&inst.target, &installed.sha256, Duration::ZERO), Err(RestartError::Failed(_))));
+    roll_back(&installed).unwrap();
+    assert_eq!(fs::read(&inst.target).unwrap(), b"the old axross-printer");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_another_update_changed_is_neither_started_nor_rolled_back_over() {

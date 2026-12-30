@@ -1329,7 +1329,9 @@ fn is_the_file(path: &Path, sha256: &[u8; 32]) -> bool {
 /// [`roll_back`] for [`RestartError::Failed`]. The caller closes this one
 /// after Ok.
 pub fn restart(path: &Path, sha256: &[u8; 32], wait: std::time::Duration) -> Result<(), RestartError> {
-    if !is_the_file(path, sha256) {
+    // (one that is gone - taken away by a virus scanner - is no other program: the start fails, and
+    // the old one is put back)
+    if path.exists() && !is_the_file(path, sha256) {
         return Err(RestartError::Changed("the new program changed since it was checked; not started".into()));
     }
     let mut command = std::process::Command::new(path);
