@@ -4,7 +4,7 @@
 
 Drucke **direkt auf dem Drucker**: IPP/IPPS (AirPrint, IPP Everywhere), Raw-Port 9100 mit PJL, LPD und USB. Kein CUPS, kein Windows-Spooler. Linux, macOS und Windows, als Befehlszeile und als egui-Fenster, die sich eine Engine teilen.
 
-**Status: 0.1.0, das erste Release. Noch nicht an echten Druckern getestet.** Die automatischen Tests laufen in der CI unter Linux, Windows und macOS durch, gegen Fake-Drucker auf Loopback und Referenzdateien, die CUPS geschrieben hat; **ein echter Drucker wurde noch nie benutzt** (Netzwerk, Raw 9100, USB), und unter Windows und macOS wurden die Programme noch nicht von Hand ausprobiert (siehe [was geprüft ist](docs/README-full_de.md#was-geprüft-ist)).
+**Status: 0.1.1 (2026-12-30). Noch nicht an echten Druckern getestet.** Die automatischen Tests laufen in der CI unter Linux, Windows und macOS durch, gegen Fake-Drucker auf Loopback und Referenzdateien, die CUPS geschrieben hat; **ein echter Drucker wurde noch nie benutzt** (Netzwerk, Raw 9100, USB), und unter Windows und macOS wurden die Programme noch nicht von Hand ausprobiert (siehe [was geprüft ist](docs/README-full_de.md#was-geprüft-ist)).
 
 ![Druckerliste, Status, Verbrauchsmaterial und die Warteschlange (auf Deutsch)](docs/screenshots/main-dark-de.png)
 

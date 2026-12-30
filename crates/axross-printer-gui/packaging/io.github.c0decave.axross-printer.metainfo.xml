@@ -111,6 +111,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.1" date="2026-12-30">
+      <description>
+        <p>Open PDFs, pictures and text files with the window; nothing is printed before your click. AXROSS_LANG goes before the language setting; Flatpak and Scoop installs say how to update.</p>
+        <p xml:lang="de">Öffne PDFs, Bilder und Textdateien mit dem Fenster; gedruckt wird erst nach deinem Klick. AXROSS_LANG gilt vor der Spracheinstellung; Flatpak und Scoop sagen dir, wie du aktualisierst.</p>
+        <p xml:lang="pl">Otwieraj w oknie pliki PDF, obrazy i tekst; nic nie zostanie wydrukowane bez twojego kliknięcia. AXROSS_LANG ma pierwszeństwo przed ustawieniem języka; instalacje Flatpak i Scoop mówią ci, jak je zaktualizować.</p>
+        <p xml:lang="es">Abre PDF, imágenes y archivos de texto con la ventana; no se imprime nada sin tu clic. AXROSS_LANG va antes que el ajuste de idioma; las instalaciones de Flatpak y Scoop te dicen cómo actualizar.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-30">
       <description>
         <p>The first release: print directly over IPP and IPPS, raw 9100, LPD and USB, with a window and a command line. Not yet tested on real printers.</p>

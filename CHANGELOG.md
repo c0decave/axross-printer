@@ -4,7 +4,7 @@ axross-printer prints directly to network and USB printers.
 
 How it was built, in detail: [development history](docs/HISTORY.md).
 
-## Unreleased (0.1.1)
+## 0.1.1 - 2026-12-30
 
 ### Changed
 - The language of the texts is chosen in this order: `--lang`, then `AXROSS_LANG`, then the setting, then the
@@ -14,6 +14,11 @@ How it was built, in detail: [development history](docs/HISTORY.md).
 - The window takes files on the command line (and from "Open with": PDF, JPEG, PNG, text). They open the print
   dialog; nothing is printed before you click.
 - PACKAGING.md for distributions; screenshots in the AppStream metadata.
+
+### Fixed
+- What follows `--` is no longer read as `--lang` or another option of the start.
+- A file whose name is not UTF-8 text is left out and named in the window, not looked for under another name.
+- More than 5000 files or folders in one drop: the window says how many were left out.
 
 ## 0.1.0 - 2026-12-30
 

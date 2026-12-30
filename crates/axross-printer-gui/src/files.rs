@@ -785,7 +785,11 @@ impl App {
                     Err(e) => Err(e),
                 });
             }
-            BRes::Classified { id: _, printer, files, dirs, errors, recursive } => {
+            BRes::Classified { id: _, printer, files, dirs, errors, recursive, left_out } => {
+                if left_out > 0 {
+                    let max = crate::browser::MAX_CLASSIFY;
+                    self.keep_notice(t!("gui.queue.cut", count = left_out, max = max));
+                }
                 self.classified(printer, files, dirs, errors, recursive)
             }
             BRes::Places(p) => self.files.places = p,

@@ -47,6 +47,11 @@ fn strip_lang(argv: &mut Vec<String>) {
     let mut out = Vec::with_capacity(argv.len());
     let mut it = std::mem::take(argv).into_iter();
     while let Some(a) = it.next() {
+        if a == "--" {
+            out.push(a);
+            out.extend(it);
+            break;
+        }
         if a == "--lang" {
             it.next();
         } else if !a.starts_with("--lang=") {
@@ -59,7 +64,7 @@ fn strip_lang(argv: &mut Vec<String>) {
 fn main() {
     let mut argv: Vec<String> = std::env::args().skip(1).collect();
     // the language: --lang, then AXROSS_LANG, then the setting, then the system's
-    let cli_lang = match i18n::lang_from_args(&argv) {
+    let cli_lang = match i18n::lang_from_args(argv.split(|a| a == "--").next().unwrap_or(&argv)) {
         Ok(l) => l,
         Err(msg) => {
             eprintln!("axross-printer: {msg}");

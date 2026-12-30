@@ -97,7 +97,7 @@ impl App {
             said.push(t!("gui.interrupted", count = waiting.len(), names = names_of(&waiting)));
         }
         // (not a toast: on a slow start, or under another message, nobody would see it)
-        self.lasting = Some(said.join(" "));
+        self.keep_notice(said.join(" "));
         self.show_history = true;
     }
 }

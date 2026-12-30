@@ -18,6 +18,8 @@ use std::time::Duration;
 
 /// Requests that may be waiting on the file system at once.
 pub const MAX_BLOCKED: usize = 12;
+/// The most files and folders one drop (or command line) brings.
+pub const MAX_CLASSIFY: usize = 5000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OpKind {
@@ -152,6 +154,8 @@ pub enum BRes {
         dirs: Vec<DirFiles>,
         errors: Vec<(PathBuf, String)>,
         recursive: bool,
+        /// How many of the given paths were over [`MAX_CLASSIFY`] and not looked at.
+        left_out: usize,
     },
     Places(Vec<Place>),
     Settings(Result<UiSettings, String>),
@@ -393,7 +397,8 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
                 return send(BRes::Note(too_many()));
             };
             let (mut files, mut dirs, mut errors) = (Vec::new(), Vec::new(), Vec::new());
-            for p in paths.into_iter().take(5000) {
+            let left_out = paths.len().saturating_sub(MAX_CLASSIFY);
+            for p in paths.into_iter().take(MAX_CLASSIFY) {
                 match std::fs::metadata(&p) {
                     Ok(m) if m.is_dir() => dirs.push(fsops::printable_in(sh.fs.as_ref(), &p, recursive, false)),
                     Ok(m) if m.is_file() => files.push(p),
@@ -401,7 +406,7 @@ fn handle(req: BReq, sh: &Arc<Shared>, send: &dyn Fn(BRes)) {
                     Err(e) => errors.push((p, e.to_string())),
                 }
             }
-            send(BRes::Classified { id, printer, files, dirs, errors, recursive });
+            send(BRes::Classified { id, printer, files, dirs, errors, recursive, left_out });
         }
         BReq::Places => {
             let Some(_slot) = Slot::take(sh) else { return };

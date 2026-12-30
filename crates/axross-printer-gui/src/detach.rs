@@ -73,7 +73,12 @@ pub fn decide(args: &[String], facts: &Facts) -> bool {
     if !cfg!(unix) || facts.child || facts.systemd || !facts.display {
         return false;
     }
-    if args.iter().any(|a| matches!(a.as_str(), "--foreground" | "-F" | "--debug" | "--help" | "-h" | "--version")) {
+    // (what follows `--` are file names, not options)
+    if args
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| matches!(a.as_str(), "--foreground" | "-F" | "--debug" | "--help" | "-h" | "--version"))
+    {
         return false;
     }
     facts.stdout_tty || facts.stderr_tty
@@ -300,6 +305,13 @@ pub fn spawn(_args: &[OsString]) -> Start {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_named_like_an_option_after_two_dashes_does_not_hold_the_window_in_the_terminal() {
+        let facts = super::Facts { child: false, stdout_tty: true, stderr_tty: true, display: true, systemd: false };
+        let args = ["--".to_string(), "--debug".to_string()];
+        assert_eq!(super::decide(&args, &facts), cfg!(unix));
+    }
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {

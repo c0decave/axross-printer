@@ -91,7 +91,22 @@ impl App {
             self.say(false, t!("gui.queue.add_first"));
             return;
         };
-        let files: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        // (the dialog, the queue and the engine take the name as text: one that is not UTF-8 would
+        // be looked for under another name - it is left out and said)
+        let (mut files, mut unreadable) = (Vec::new(), Vec::new());
+        for p in paths {
+            match p.into_os_string().into_string() {
+                Ok(s) => files.push(s),
+                Err(s) => unreadable.push(std::path::PathBuf::from(s)),
+            }
+        }
+        if let Some(first) = unreadable.first() {
+            let name = first.file_name().unwrap_or(first.as_os_str()).to_string_lossy().into_owned();
+            self.keep_notice(t!("gui.queue.not_utf8", count = unreadable.len(), name = name.as_str()));
+            if files.is_empty() {
+                return;
+            }
+        }
         self.selected = Some(printer.clone());
         match files.len() {
             0 => self.say(false, t!("gui.queue.nothing")),

@@ -133,6 +133,11 @@ fn can_show_window(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
         || ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
+/// The arguments before `--`: what follows it are files, whatever they look like.
+fn options(args: &[String]) -> &[String] {
+    args.split(|a| a == "--").next().unwrap_or(args)
+}
+
 /// A file named on the command line, as an absolute path.
 fn file_argument(a: &std::ffi::OsStr) -> std::path::PathBuf {
     std::path::absolute(a).unwrap_or_else(|_| a.into())
@@ -159,12 +164,13 @@ fn main() -> eframe::Result<()> {
     #[cfg(windows)]
     attach_to_the_terminal();
     let marker = detach::take_marker();
-    // (a file name need not be UTF-8: options are matched on a lossy copy, files are taken as given)
+    // (a file name need not be UTF-8, and `args()` panics on one: options are matched on a lossy copy, files
+    // keep their bytes up to `print_paths`, which leaves out and names those that are not UTF-8)
     let given: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut debug = false;
     // the language: --lang, then AXROSS_LANG, then the setting (read below), then the system's
-    let cli_lang = match axross_printer_core::i18n::lang_from_args(&args) {
+    let cli_lang = match axross_printer_core::i18n::lang_from_args(options(&args)) {
         Ok(l) => l,
         Err(msg) => {
             eprintln!("axross-printer-gui: {msg}");

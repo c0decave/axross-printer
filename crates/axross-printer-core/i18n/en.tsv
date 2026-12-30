@@ -37,7 +37,7 @@ gui.add.choose_language	choose the page language of this printer (the tool never
 gui.err.no_worker_job	could not start a worker for this job (out of threads?)
 gui.err.no_worker_preview	could not start a worker for the preview
 gui.err.unknown_option	unknown option {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [files]\n\nFiles are shown for printing; nothing is printed before your click.\n\nStarted from a terminal, the window goes to the background and the prompt comes back\n(its output: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   stay in the terminal\n--debug            stay in the terminal and log to it\n--lang xx          language of the texts: de, en, pl, es (before AXROSS_LANG; then the setting, the system language, else de)\n--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry\n--version           print the version\n--self-test         say that the program runs here (the updater runs it on a new program before it replaces this one)
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [files]\n\nFiles are shown for printing; nothing is printed before your click. After --, everything is a file name, also one that starts with -.\n\nStarted from a terminal, the window goes to the background and the prompt comes back\n(its output: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   stay in the terminal\n--debug            stay in the terminal and log to it\n--lang xx          language of the texts: de, en, pl, es (before AXROSS_LANG; then the setting, the system language, else de)\n--install-desktop-entry / --remove-desktop-entry   add or remove the application menu entry\n--version           print the version\n--self-test         say that the program runs here (the updater runs it on a new program before it replaces this one)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 hex digits)
 cli.err.replace_pin	--replace-pin needs --trust-fingerprint (the new fingerprint, compared by you)
 cli.err.strict_vs_off	--strict-scan and --no-scan-warnings contradict each other
@@ -507,6 +507,10 @@ gui.queue.nothing	nothing to print
 gui.queue.nothing_there	nothing to print there
 gui.queue.skipped.one	skipped {count} item: {first}
 gui.queue.skipped.other	skipped {count} items: {first}
+gui.queue.not_utf8.one	left out {count} file whose name is not readable text ({name}). Rename it to print it.
+gui.queue.not_utf8.other	left out {count} files whose names are not readable text (for example {name}). Rename them to print them.
+gui.queue.cut.one	Only the first {max} files and folders were taken; {count} more was left out.
+gui.queue.cut.other	Only the first {max} files and folders were taken; {count} more were left out.
 gui.queue.not_sent	not sent
 gui.queue.accepted	accepted as job {id}
 gui.queue.sent_job	sent, job {id}

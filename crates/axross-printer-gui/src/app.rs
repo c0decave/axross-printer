@@ -189,7 +189,7 @@ pub struct App {
     pub trust_queue: std::collections::VecDeque<TrustDialog>,
     pub toast: Option<(bool, String, Instant)>,
     /// A notice that stays until it is closed (a toast is gone after seconds, or when the next
-    /// one comes): the print jobs the last run did not finish.
+    /// one comes): the print jobs the last run did not finish, files that were left out.
     pub lasting: Option<String>,
     pub history: Vec<Entry>,
     pub show_history: bool,
@@ -298,6 +298,17 @@ impl App {
 
     pub fn say(&mut self, ok: bool, text: impl Into<String>) {
         self.toast = Some((ok, text.into(), Instant::now()));
+    }
+
+    /// Add to the notice that stays until it is closed.
+    pub(crate) fn keep_notice(&mut self, text: String) {
+        match self.lasting.as_mut() {
+            Some(l) => {
+                l.push(' ');
+                l.push_str(&text);
+            }
+            None => self.lasting = Some(text),
+        }
     }
 
     pub fn row(&self, name: &str) -> Option<&PrinterRow> {

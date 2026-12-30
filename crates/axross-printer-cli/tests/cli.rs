@@ -926,3 +926,13 @@ fn the_man_pages_name_every_option() {
     }
     assert!(page.starts_with(".\\\" SPDX") || page.contains("TH AXROSS-PRINTER 1"));
 }
+
+/// What follows `--` is not an option: `--lang` there chooses no language and needs no value.
+#[test]
+fn after_two_dashes_lang_is_no_option() {
+    let t = T::new("lang-dashes");
+    let o = t.run_lang(&["printers", "--", "--lang"], Some("en"), None);
+    assert!(!err(&o).contains("--lang needs a value"), "{}", err(&o));
+    let o = t.run_lang(&["--help", "--", "--lang", "es"], Some("en"), None);
+    assert!(out(&o).contains("USAGE"), "{}", out(&o));
+}

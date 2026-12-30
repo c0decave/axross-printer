@@ -37,7 +37,7 @@ gui.add.choose_language	elige el lenguaje de página de esta impresora (el progr
 gui.err.no_worker_job	no se pudo iniciar un proceso de trabajo para este trabajo (¿sin hilos?)
 gui.err.no_worker_preview	no se pudo iniciar un proceso de trabajo para la vista previa
 gui.err.unknown_option	opción desconocida {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [archivos]\n\nLos archivos se muestran para imprimir; no se imprime nada sin tu clic.\n\nIniciada desde un terminal, la ventana pasa a segundo plano y vuelve el indicador de comandos\n(su salida: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   quedarse en el terminal\n--debug            quedarse en el terminal y registrar en él\n--lang xx          idioma de los textos: de, en, pl, es (antes que AXROSS_LANG; luego el ajuste, el idioma del sistema, si no de)\n--install-desktop-entry / --remove-desktop-entry   añadir o quitar la entrada del menú de aplicaciones\n--version           muestra la versión\n--self-test         indica que el programa funciona aquí (el actualizador lo ejecuta en un programa nuevo antes de que sustituya a este)
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [archivos]\n\nLos archivos se muestran para imprimir; no se imprime nada sin tu clic. Después de --, todo es un nombre de archivo, aunque empiece por -.\n\nIniciada desde un terminal, la ventana pasa a segundo plano y vuelve el indicador de comandos\n(su salida: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   quedarse en el terminal\n--debug            quedarse en el terminal y registrar en él\n--lang xx          idioma de los textos: de, en, pl, es (antes que AXROSS_LANG; luego el ajuste, el idioma del sistema, si no de)\n--install-desktop-entry / --remove-desktop-entry   añadir o quitar la entrada del menú de aplicaciones\n--version           muestra la versión\n--self-test         indica que el programa funciona aquí (el actualizador lo ejecuta en un programa nuevo antes de que sustituya a este)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 dígitos hexadecimales)
 cli.err.replace_pin	--replace-pin necesita --trust-fingerprint (la nueva huella, comparada por ti)
 cli.err.strict_vs_off	--strict-scan y --no-scan-warnings se contradicen
@@ -507,6 +507,10 @@ gui.queue.nothing	nada que imprimir
 gui.queue.nothing_there	ahí no hay nada que imprimir
 gui.queue.skipped.one	se omitió {count} elemento: {first}
 gui.queue.skipped.other	se omitieron {count} elementos: {first}
+gui.queue.not_utf8.one	Se ha omitido {count} archivo cuyo nombre no es texto legible ({name}). Cámbiale el nombre para imprimirlo.
+gui.queue.not_utf8.other	Se han omitido {count} archivos cuyos nombres no son texto legible (por ejemplo, {name}). Cámbiales el nombre para imprimirlos.
+gui.queue.cut.one	Solo se han tomado los primeros {max} archivos y carpetas; se ha omitido {count} más.
+gui.queue.cut.other	Solo se han tomado los primeros {max} archivos y carpetas; se han omitido {count} más.
 gui.queue.not_sent	no enviado
 gui.queue.accepted	aceptado como trabajo {id}
 gui.queue.sent_job	enviado, trabajo {id}

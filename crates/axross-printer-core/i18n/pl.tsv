@@ -37,7 +37,7 @@ gui.add.choose_language	wybierz język opisu strony tej drukarki (program nigdy 
 gui.err.no_worker_job	nie udało się uruchomić wątku roboczego dla tego zadania (brak wątków?)
 gui.err.no_worker_preview	nie udało się uruchomić wątku roboczego dla podglądu
 gui.err.unknown_option	nieznana opcja {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [pliki]\n\nPliki są pokazywane do wydruku; nic nie zostanie wydrukowane bez twojego kliknięcia.\n\nUruchomione z terminala, okno przechodzi w tło, a znak zachęty wraca\n(jego wyjście: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   pozostań w terminalu\n--debug            pozostań w terminalu i loguj do niego\n--lang xx          język tekstów: de, en, pl, es (przed AXROSS_LANG; potem ustawienie, język systemu, w przeciwnym razie de)\n--install-desktop-entry / --remove-desktop-entry   dodaj lub usuń wpis w menu aplikacji\n--version           wypisz wersję\n--self-test         powiedz, że program tu działa (aktualizator uruchamia to na nowym programie, zanim zastąpi on ten)
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [pliki]\n\nPliki są pokazywane do wydruku; nic nie zostanie wydrukowane bez twojego kliknięcia. Po -- wszystko jest nazwą pliku, także jeśli zaczyna się od -.\n\nUruchomione z terminala, okno przechodzi w tło, a znak zachęty wraca\n(jego wyjście: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   pozostań w terminalu\n--debug            pozostań w terminalu i loguj do niego\n--lang xx          język tekstów: de, en, pl, es (przed AXROSS_LANG; potem ustawienie, język systemu, w przeciwnym razie de)\n--install-desktop-entry / --remove-desktop-entry   dodaj lub usuń wpis w menu aplikacji\n--version           wypisz wersję\n--self-test         powiedz, że program tu działa (aktualizator uruchamia to na nowym programie, zanim zastąpi on ten)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 cyfry szesnastkowe)
 cli.err.replace_pin	--replace-pin wymaga --trust-fingerprint (nowego odcisku, porównanego przez ciebie)
 cli.err.strict_vs_off	--strict-scan i --no-scan-warnings wykluczają się
@@ -527,6 +527,14 @@ gui.queue.skipped.one	pominięto {count} element: {first}
 gui.queue.skipped.few	pominięto {count} elementy: {first}
 gui.queue.skipped.many	pominięto {count} elementów: {first}
 gui.queue.skipped.other	pominięto {count} elementu: {first}
+gui.queue.not_utf8.one	Pominięto {count} plik o nazwie, która nie jest czytelnym tekstem ({name}). Zmień jego nazwę, aby go wydrukować.
+gui.queue.not_utf8.few	Pominięto {count} pliki o nazwach, które nie są czytelnym tekstem (np. {name}). Zmień ich nazwy, aby je wydrukować.
+gui.queue.not_utf8.many	Pominięto {count} plików o nazwach, które nie są czytelnym tekstem (np. {name}). Zmień ich nazwy, aby je wydrukować.
+gui.queue.not_utf8.other	Pominięto {count} plików o nazwach, które nie są czytelnym tekstem (np. {name}). Zmień ich nazwy, aby je wydrukować.
+gui.queue.cut.one	Przyjęto tylko pierwsze {max} plików i folderów; pominięto jeszcze {count}.
+gui.queue.cut.few	Przyjęto tylko pierwsze {max} plików i folderów; pominięto jeszcze {count}.
+gui.queue.cut.many	Przyjęto tylko pierwsze {max} plików i folderów; pominięto jeszcze {count}.
+gui.queue.cut.other	Przyjęto tylko pierwsze {max} plików i folderów; pominięto jeszcze {count}.
 gui.queue.not_sent	nie wysłano
 gui.queue.accepted	przyjęto jako zadanie {id}
 gui.queue.sent_job	wysłano, zadanie {id}

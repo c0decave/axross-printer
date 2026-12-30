@@ -772,3 +772,42 @@ fn a_file_given_at_the_start_is_shown_and_not_printed() {
     assert!(h.state().print.as_ref().is_some_and(|p| p.job.is_none()) && h.state().queue.is_empty());
     assert!(printer.jobs().is_empty());
 }
+
+/// A name that is not UTF-8 cannot be taken as text: it is left out and named, the others are shown.
+#[cfg(unix)]
+#[test]
+fn a_file_name_that_is_not_utf8_is_left_out_and_named() {
+    use std::os::unix::ffi::OsStrExt;
+    let rig = Rig::new("not-utf8");
+    let printer = FakeIpp::start(false);
+    rig.save("laser", &printer.uri(), |_| {});
+    let good = rig.file("good.pdf", &sample_pdf(1));
+    let bad = rig.dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.pdf"));
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 20, |a| !a.printers.is_empty()));
+    h.state_mut().print_paths(vec![bad.clone()], None);
+    assert!(h.state().print.is_none(), "a dialog for a file that cannot be read");
+    h.state_mut().print_paths(vec![bad, good.clone().into()], None);
+    let p = h.state().print.as_ref().expect("the other file's dialog");
+    assert!(p.path == good && p.batch.is_none());
+    let said = h.state().lasting.clone().unwrap_or_default();
+    assert!(said.contains("caf\u{fffd}.pdf"), "{said}");
+}
+
+/// More files than one drop takes: the window says how many were left out.
+#[test]
+fn a_cut_at_5000_files_is_said() {
+    let rig = Rig::new("cut");
+    let printer = FakeIpp::start(false);
+    rig.save("laser", &printer.uri(), |_| {});
+    let pdf = std::path::PathBuf::from(rig.file("one.pdf", &sample_pdf(1)));
+    let ctx = egui::Context::default();
+    let mut h = harness(rig.app(&ctx));
+    assert!(pump(&mut h, 20, |a| !a.printers.is_empty()));
+    h.state_mut().drop_paths(vec![pdf; 5003], None);
+    assert!(pump(&mut h, 30, |a| a.print.is_some()));
+    assert_eq!(h.state().print.as_ref().unwrap().batch.as_ref().map(Vec::len), Some(5000));
+    let said = h.state().lasting.clone().unwrap_or_default();
+    assert!(said.contains("5000") && said.contains(" 3 "), "{said}");
+}

@@ -4,7 +4,7 @@
 
 Drukuj **bezpośrednio na drukarce**: IPP/IPPS (AirPrint, IPP Everywhere), port raw 9100 z PJL, LPD i USB. Bez CUPS, bez bufora wydruku Windows. Linux, macOS i Windows, jako wiersz poleceń i okno egui, które dzielą jeden silnik.
 
-**Status: 0.1.0, pierwsze wydanie. Jeszcze nie testowane na prawdziwych drukarkach.** Testy automatyczne przechodzą w CI w Linuksie, Windows i macOS, na fałszywych drukarkach w pętli zwrotnej i plikach wzorcowych zapisanych przez CUPS; **nie użyto jeszcze żadnej prawdziwej drukarki** (sieć, raw 9100, USB), a w Windows i macOS programów nie wypróbowano ręcznie (zobacz [co jest sprawdzone](docs/README-full_pl.md#co-jest-sprawdzone)).
+**Status: 0.1.1 (2026-12-30). Jeszcze nie testowane na prawdziwych drukarkach.** Testy automatyczne przechodzą w CI w Linuksie, Windows i macOS, na fałszywych drukarkach w pętli zwrotnej i plikach wzorcowych zapisanych przez CUPS; **nie użyto jeszcze żadnej prawdziwej drukarki** (sieć, raw 9100, USB), a w Windows i macOS programów nie wypróbowano ręcznie (zobacz [co jest sprawdzone](docs/README-full_pl.md#co-jest-sprawdzone)).
 
 ![Lista drukarek, stan, materiały eksploatacyjne i kolejka (po polsku)](docs/screenshots/main-dark-pl.png)
 
@@ -29,7 +29,7 @@ Drukuj **bezpośrednio na drukarce**: IPP/IPPS (AirPrint, IPP Everywhere), port 
 11. **Przeglądarka plików stworzona do drukowania**: miejsca, zakładki, wyszukiwanie w podfolderach (nigdy nie blokuje, można je zatrzymać), kopiowanie/przenoszenie/zmiana nazwy/usuwanie, podgląd pierwszej strony; upuść pliki na drukarkę albo zaznacz wiele i drukuj jako partię: jedno zadanie na plik w kolejce, w której jeden błąd nigdy nie zatrzymuje pozostałych.
 12. **Szuka lepszego protokołu, nigdy nie przełącza za twoimi plecami**: po udanym połączeniu program sprawdza (w tle, w ograniczonym czasie, najwyżej raz dziennie), czy *ta sama* drukarka, potwierdzona przez UUID, numer seryjny lub MAC, a nigdy samym adresem, obsługuje też IPPS lub inny lepszy protokół, i go proponuje: wiersz `info:`, powiadomienie w oknie z przyciskami Przełącz / Nie teraz / Nigdy. Stary adres zostaje jako zapasowy; nowy certyfikat nadal przechodzi przez pytanie o zaufanie; zwykłe `ipp://` jest tylko wspominane.
 13. **Bez telemetrii, bez serwera**: nic nie czeka na połączenia; tylko podczas szukania drukarek program słucha ich odpowiedzi mDNS (UDP 5353, sieć lokalna; zapora może o to zapytać). Jedyny ruch idzie do drukarek, które podasz lub znajdziesz w sieci lokalnej - oraz, tylko jeśli to włączysz lub o to poprosisz, jedno zapytanie dziennie do GitHuba o nowe wydania (podpisane; domyślnie wyłączone).
-14. **Cztery języki**: niemiecki, angielski, polski i hiszpański, w oknie, w wierszu poleceń (łącznie z `--help`) i w dokumentacji. Decyduje język systemu (niemiecki, jeśli to żaden z czterech); Zastępują go, w tej kolejności, `--lang xx`, `AXROSS_LANG` i ustawienia, a ustawienia przełączają od razu.
+14. **Cztery języki**: niemiecki, angielski, polski i hiszpański, w oknie, w wierszu poleceń (łącznie z `--help`) i w dokumentacji. Decyduje język systemu (niemiecki, jeśli to żaden z czterech); zastępują go, w tej kolejności, `--lang xx`, `AXROSS_LANG` i ustawienia, a ustawienia przełączają od razu.
 
 ### Wysyłanie gotowego pliku `.ps`, `.pcl` lub `.prn`
 

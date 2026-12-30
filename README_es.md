@@ -4,7 +4,7 @@
 
 Imprime **directamente en la impresora**: IPP/IPPS (AirPrint, IPP Everywhere), puerto raw 9100 con PJL, LPD y USB. Sin CUPS, sin el spooler de Windows. Linux, macOS y Windows, como línea de comandos y como ventana egui que comparten un único motor.
 
-**Estado: 0.1.0, la primera versión. Aún sin probar en impresoras reales.** Las pruebas automáticas pasan en la CI en Linux, Windows y macOS, con impresoras falsas en loopback y archivos de referencia escritos por CUPS; **no se ha usado ninguna impresora real** (red, raw 9100, USB), y en Windows y macOS no se han probado los programas a mano (véase [qué está verificado](docs/README-full_es.md#qué-está-verificado)).
+**Estado: 0.1.1 (2026-12-30). Aún sin probar en impresoras reales.** Las pruebas automáticas pasan en la CI en Linux, Windows y macOS, con impresoras falsas en loopback y archivos de referencia escritos por CUPS; **no se ha usado ninguna impresora real** (red, raw 9100, USB), y en Windows y macOS no se han probado los programas a mano (véase [qué está verificado](docs/README-full_es.md#qué-está-verificado)).
 
 ![La lista de impresoras, el estado, los consumibles y la cola (en español)](docs/screenshots/main-dark-es.png)
 
@@ -29,7 +29,7 @@ Imprime **directamente en la impresora**: IPP/IPPS (AirPrint, IPP Everywhere), p
 11. **Un explorador de archivos pensado para imprimir**: lugares, marcadores, búsqueda en subcarpetas (nunca bloquea, se puede detener), copiar/mover/renombrar/eliminar, una vista previa de la primera página; suelta archivos sobre una impresora, o selecciona muchos e imprímelos como lote: un trabajo por archivo en una cola en la que un fallo nunca detiene a los demás.
 12. **Busca un protocolo mejor, nunca cambia a tus espaldas**: tras una conexión correcta el programa comprueba (en segundo plano, con límites, como mucho una vez al día) si la *misma* impresora, demostrado por UUID, número de serie o MAC y nunca solo por la dirección, también habla IPPS u otro protocolo mejor, y lo sugiere: una línea `info:`, un aviso en la ventana con Cambiar / Ahora no / Nunca. La dirección antigua se conserva como respaldo; un certificado nuevo sigue pasando por la pregunta de confianza; el `ipp://` sin cifrar solo se menciona.
 13. **Sin telemetría, sin servidor**: nada espera conexiones; solo mientras busca impresoras escucha sus respuestas mDNS (UDP 5353, red local; puede que el cortafuegos te pregunte). El único tráfico va a impresoras que nombras o encuentras en la red local - y, solo si lo activas o lo pides, una petición al día a GitHub por versiones nuevas (firmadas; desactivado por defecto).
-14. **Cuatro idiomas**: alemán, inglés, polaco y español, en la ventana, en la línea de comandos (incluido `--help`) y en la documentación. Decide el idioma del sistema (alemán si no es ninguno de los cuatro); Lo anulan, por este orden, `--lang xx`, `AXROSS_LANG` y los ajustes, y los ajustes cambian al instante.
+14. **Cuatro idiomas**: alemán, inglés, polaco y español, en la ventana, en la línea de comandos (incluido `--help`) y en la documentación. Decide el idioma del sistema (alemán si no es ninguno de los cuatro); lo anulan, por este orden, `--lang xx`, `AXROSS_LANG` y los ajustes, y los ajustes cambian al instante.
 
 ### Enviar un archivo `.ps`, `.pcl` o `.prn` ya preparado
 

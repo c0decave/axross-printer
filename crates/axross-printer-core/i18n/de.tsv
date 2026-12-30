@@ -37,7 +37,7 @@ gui.add.choose_language	wähle die Seitenbeschreibungssprache dieses Druckers (d
 gui.err.no_worker_job	für diesen Auftrag ließ sich kein Arbeitsprozess starten (keine Threads mehr?)
 gui.err.no_worker_preview	für die Vorschau ließ sich kein Arbeitsprozess starten
 gui.err.unknown_option	unbekannte Option {opt}
-gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [Dateien]\n\nDateien: werden zum Drucken angezeigt; gedruckt wird erst nach deinem Klick.\n\nAus einem Terminal gestartet, geht das Fenster in den Hintergrund, und die Eingabeaufforderung kommt zurück\n(seine Ausgabe: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   im Terminal bleiben\n--debug            im Terminal bleiben und dorthin protokollieren\n--lang xx          Sprache der Texte: de, en, pl, es (vor AXROSS_LANG; danach die Einstellung, die Systemsprache, sonst de)\n--install-desktop-entry / --remove-desktop-entry   den Eintrag im Anwendungsmenü hinzufügen oder entfernen\n--version           die Version ausgeben\n--self-test         sagen, dass das Programm hier läuft (der Updater führt das bei einem neuen Programm aus, bevor es dieses ersetzt)
+gui.help	axross-printer-gui [--foreground|-F] [--debug] [--lang xx] [Dateien]\n\nDateien: werden zum Drucken angezeigt; gedruckt wird erst nach deinem Klick. Nach -- ist alles ein Dateiname, auch wenn er mit - beginnt.\n\nAus einem Terminal gestartet, geht das Fenster in den Hintergrund, und die Eingabeaufforderung kommt zurück\n(seine Ausgabe: ~/.local/state/axross-printer/detached.log).\n-F, --foreground   im Terminal bleiben\n--debug            im Terminal bleiben und dorthin protokollieren\n--lang xx          Sprache der Texte: de, en, pl, es (vor AXROSS_LANG; danach die Einstellung, die Systemsprache, sonst de)\n--install-desktop-entry / --remove-desktop-entry   den Eintrag im Anwendungsmenü hinzufügen oder entfernen\n--version           die Version ausgeben\n--self-test         sagen, dass das Programm hier läuft (der Updater führt das bei einem neuen Programm aus, bevor es dieses ersetzt)
 cli.err.trust_fp	--trust-fingerprint: SHA256:AB:CD:... (64 Hexadezimalziffern)
 cli.err.replace_pin	--replace-pin braucht --trust-fingerprint (den neuen Fingerabdruck, von dir verglichen)
 cli.err.strict_vs_off	--strict-scan und --no-scan-warnings widersprechen sich
@@ -507,6 +507,10 @@ gui.queue.nothing	nichts zu drucken
 gui.queue.nothing_there	dort gibt es nichts zu drucken
 gui.queue.skipped.one	{count} Element übersprungen: {first}
 gui.queue.skipped.other	{count} Elemente übersprungen: {first}
+gui.queue.not_utf8.one	{count} Datei ausgelassen: ihr Name ist kein lesbarer Text ({name}). Benenne sie um, um sie zu drucken.
+gui.queue.not_utf8.other	{count} Dateien ausgelassen: ihre Namen sind kein lesbarer Text (zum Beispiel {name}). Benenne sie um, um sie zu drucken.
+gui.queue.cut.one	Nur die ersten {max} Dateien und Ordner wurden übernommen; {count} weitere wurde ausgelassen.
+gui.queue.cut.other	Nur die ersten {max} Dateien und Ordner wurden übernommen; {count} weitere wurden ausgelassen.
 gui.queue.not_sent	nicht gesendet
 gui.queue.accepted	als Auftrag {id} angenommen
 gui.queue.sent_job	gesendet, Auftrag {id}

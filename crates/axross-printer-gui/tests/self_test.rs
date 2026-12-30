@@ -25,3 +25,14 @@ fn the_self_test_answers_as_the_updater_expects() {
         format!("axross-printer-gui {} ok", env!("CARGO_PKG_VERSION"))
     );
 }
+
+/// After `--` come file names: `--lang` there chooses no language and needs no value.
+#[test]
+fn after_two_dashes_lang_is_a_file_name() {
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_axross-printer-gui"))
+        .args(["--self-test", "--", "--lang"])
+        .env("AXROSS_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
