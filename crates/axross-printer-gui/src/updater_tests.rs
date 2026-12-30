@@ -15,7 +15,6 @@ use axross_printer_update::testing::{FakeGitHub, Key, PROGRAM, Scratch, install_
 use axross_printer_update::{LATEST_URL, Product, UpdateMode, Version, Web};
 #[cfg(unix)]
 use egui_kittest::Harness;
-#[cfg(unix)]
 use egui_kittest::kittest::Queryable;
 use std::path::Path;
 use std::sync::Arc;
