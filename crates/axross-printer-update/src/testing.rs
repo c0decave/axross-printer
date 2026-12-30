@@ -172,3 +172,17 @@ pub fn install_of(product: Product, dir: &Path) -> Install {
     }
     detect(product, "linux", "x86_64", &target, None, None)
 }
+
+/// A shell script at `path`, to be run by a test. Written by a process of its own: a file this one
+/// held open for writing while another test started a program cannot be run for a moment ("Text
+/// file busy").
+#[cfg(unix)]
+pub fn write_script(path: &Path, body: &str) {
+    let done = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .arg(body)
+        .status()
+        .unwrap();
+    assert!(done.success());
+}

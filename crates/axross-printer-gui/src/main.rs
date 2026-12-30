@@ -132,6 +132,13 @@ impl App {
     }
 }
 
+/// Whether a window can be shown at all here. Without a display (a start over ssh) a watched first
+/// start says nothing about the new program: it stays to be watched.
+fn can_show_window(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    cfg!(any(windows, target_os = "macos"))
+        || ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|k| env(k).is_some_and(|v| !v.is_empty()))
+}
+
 /// The `--help` text, in the language in use.
 fn help() -> String {
     format!("{}\n", t!("gui.help"))
@@ -234,13 +241,17 @@ fn main() -> eframe::Result<()> {
     {
         use axross_printer_update::{FirstStart, Install, Product, Version, first_start};
         let install = Install::current(Product::Gui);
-        if install.can_update()
+        if can_show_window(&|k| std::env::var_os(k))
+            && install.can_update()
             && let FirstStart::RolledBack(old) = first_start(&install.target, Version::current())
         {
             eprintln!(
                 "axross-printer-gui: {}",
                 t!("gui.update.start_rolled_back", version = Version::current().to_string())
             );
+            // (the terminal that started this is told the start went well: the old program
+            // replaces this process and cannot say it)
+            detach::signal_ready(&marker);
             let mut command = std::process::Command::new(&old);
             command.args(std::env::args_os().skip(1));
             #[cfg(unix)]
@@ -329,4 +340,20 @@ fn fake_window(marker: &detach::Marker) {
     detach::signal_ready(marker);
     std::thread::sleep(std::time::Duration::from_secs(secs));
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::can_show_window;
+
+    #[test]
+    fn the_first_start_is_only_watched_where_a_window_can_be_shown() {
+        let none = |_: &str| None;
+        assert_eq!(can_show_window(&none), cfg!(any(windows, target_os = "macos")));
+        for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+            assert!(can_show_window(&|k| (k == name).then(|| "1".into())), "{name}");
+        }
+        let empty = |_: &str| Some(std::ffi::OsString::new());
+        assert_eq!(can_show_window(&empty), cfg!(any(windows, target_os = "macos")));
+    }
 }
