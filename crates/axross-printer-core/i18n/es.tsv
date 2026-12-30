@@ -1000,6 +1000,10 @@ cli.update.in_place	{name} {version} está colocado; funciona desde el próximo 
 cli.update.saved	{name} {version} está comprobado, pero no se puede escribir en la carpeta de este programa. El nuevo programa es {path}: ponlo en lugar de este.
 cli.err.update_usage	uso: axross-printer update [--check]
 gui.quit.cancelling	Cancelando los trabajos; después se sale…
+gui.quit.restart_body.one	{count} trabajo de impresión sigue en curso o en espera. La versión nueva arranca cuando termine.
+gui.quit.restart_body.other	{count} trabajos de impresión siguen en curso o en espera. La versión nueva arranca cuando terminen.
+gui.quit.cancel_restart	Cancelar los trabajos y reiniciar
+gui.quit.restart_cancelling	Cancelando los trabajos; después se reinicia…
 gui.update.notice.replaced	axross-printer fue actualizado entretanto por otra copia: reinícialo para usar el nuevo
 gui.update.start_rolled_back	axross-printer-gui {version} no dibujó su ventana en el primer inicio: se devolvió el programa antiguo y se ejecuta en su lugar
 cli.update.refused	{version} ya no arrancó aquí: este comando no la vuelve a colocar. Borra {path} para intentarlo de nuevo.

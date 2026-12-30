@@ -39,6 +39,8 @@ pub struct QuitState {
     pub allow: bool,
     /// The jobs were cancelled: quit as soon as they ended (or after the grace time).
     pub cancelling: Option<Instant>,
+    /// The jobs were cancelled for *Restart now*: the new program starts when they ended.
+    pub cancelling_for_restart: bool,
 }
 
 impl App {
@@ -106,6 +108,13 @@ impl App {
     /// The question: keep waiting (the focus on it: Enter or Escape keep the window), cancel the
     /// jobs and quit, or quit anyway.
     pub(crate) fn quit_dialog(&mut self, ctx: &egui::Context) {
+        self.restart_dialog(ctx);
+        // (the new version is up and the window was kept for its jobs: it goes when they ended)
+        if self.updater.handed_over() && !self.quit.allow && !self.quit.asking && self.unfinished_jobs() == 0 {
+            self.quit.allow = true;
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            return;
+        }
         // (cancelled jobs: quit when they ended, or when the grace time is over)
         if let Some(since) = self.quit.cancelling {
             if self.unfinished_jobs() == 0 || since.elapsed() >= CANCEL_GRACE {
@@ -181,6 +190,54 @@ impl App {
                 self.quit.cancelling = None;
             }
             None => {}
+        }
+    }
+
+    /// *Restart now*: the new program is started only when no print job is unfinished - it must
+    /// find nothing half done, and this window must not be left to send beside it. With jobs, asked
+    /// first: keep waiting, or cancel them and restart (never a restart over a job).
+    fn restart_dialog(&mut self, ctx: &egui::Context) {
+        // (a quit asked for meanwhile wins)
+        if self.quit.asking {
+            self.updater.restart_put_off();
+        }
+        if !self.updater.restart_asked() {
+            self.quit.cancelling_for_restart = false;
+            return;
+        }
+        let jobs = self.unfinished_jobs();
+        if jobs == 0 {
+            self.updater.restart_now(ctx);
+            return;
+        }
+        let p = if self.dark { crate::theme::DARK } else { crate::theme::LIGHT };
+        let cancelling = self.quit.cancelling_for_restart;
+        let (mut wait, mut cancel) = (false, false);
+        egui::Modal::new(egui::Id::unique("axp-restart-ask")).show(ctx, |ui| {
+            ui.set_max_width(440.0);
+            ui.label(RichText::new(t!("gui.quit.title")).strong().color(p.ink));
+            ui.add_space(6.0);
+            ui.label(t!("gui.quit.restart_body", count = jobs));
+            if cancelling {
+                ui.label(RichText::new(t!("gui.quit.restart_cancelling")).color(p.muted));
+            }
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let button = ui.button(t!("gui.quit.wait"));
+                if ui.memory(|m| m.focused().is_none()) {
+                    button.request_focus();
+                }
+                wait = button.clicked();
+                cancel = !cancelling && ui.button(t!("gui.quit.cancel_restart")).clicked();
+            });
+            wait |= ui.input(|i| i.key_pressed(Key::Escape));
+        });
+        if wait {
+            self.updater.restart_put_off();
+            self.quit.cancelling_for_restart = false;
+        } else if cancel {
+            self.cancel_all_jobs();
+            self.quit.cancelling_for_restart = true;
         }
     }
 }

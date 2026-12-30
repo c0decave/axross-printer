@@ -4,11 +4,19 @@
 //! program that does not start - nothing is put in place.
 
 use crate::app::App;
+#[cfg(unix)]
+use crate::queue::{ItemState, QItem};
 use crate::testrig::Rig;
 use crate::ui_tests::{harness, pump};
 use crate::updater::{Source, Stage, Updater};
+#[cfg(unix)]
+use axross_printer_update::Installed;
 use axross_printer_update::testing::{FakeGitHub, Key, PROGRAM, Scratch, install_of, keypair, public, release_named};
 use axross_printer_update::{LATEST_URL, Product, UpdateMode, Version, Web};
+#[cfg(unix)]
+use egui_kittest::Harness;
+#[cfg(unix)]
+use egui_kittest::kittest::Queryable;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -190,7 +198,6 @@ fn the_setting_is_off_by_default_and_chosen_in_the_about_window() {
     let mut h = harness(rig.app(&ctx));
     assert!(pump(&mut h, 5, |a: &App| !a.printers.is_empty() || a.history.is_empty()));
     assert_eq!(h.state().settings.update_mode, "off");
-    use egui_kittest::kittest::Queryable;
     h.get_by_label("About").click();
     h.step();
     h.step();
@@ -200,4 +207,213 @@ fn the_setting_is_off_by_default_and_chosen_in_the_about_window() {
     assert_eq!(h.state().settings.update_mode, "notify");
     // saved to settings.toml by the worker
     assert!(pump(&mut h, 5, |_| { rig.store().load_settings().is_ok_and(|s| s.update_mode == "notify") }));
+}
+
+#[test]
+fn asking_again_keeps_restart_now_and_the_saved_file() {
+    axross_printer_core::use_english_for_tests();
+    let dir = Scratch::new("gui-update-again");
+    let github = Arc::new(FakeGitHub::default());
+    let key = keypair();
+    gui_release(&github, &key);
+    let mut u = updater(&dir, github.clone(), &key, |_, _, _| Ok(()));
+    let ctx = egui::Context::default();
+    until_rest(&mut u, &ctx, UpdateMode::Install);
+    assert!(matches!(u.stage, Stage::Ready(_)), "{:?}", u.stage);
+    let asked = github.asked().len();
+    u.check(&ctx);
+    until_rest(&mut u, &ctx, UpdateMode::Off);
+    assert!(matches!(u.stage, Stage::Ready(_)), "{:?}", u.stage);
+    assert_eq!(github.asked().len(), asked);
+    u.stage = Stage::Saved(dir.join("x"), Version(99, 0, 0));
+    u.check(&ctx);
+    assert!(matches!(u.stage, Stage::Saved(..)), "{:?}", u.stage);
+}
+
+/// A window whose update put `body` (a script) in place, ready for *Restart now*, the Updates window
+/// open. Returns the script's path.
+#[cfg(unix)]
+fn ready(h: &mut Harness<'static, App>, dir: &Path, body: &str) -> std::path::PathBuf {
+    let target = dir.join("axross-printer-gui");
+    let body = format!("echo \"$@\" >> '{}'\n{body}", dir.join("started").display());
+    axross_printer_update::testing::write_script(&target, &body);
+    let previous = dir.join("axross-printer-gui.previous");
+    std::fs::write(&previous, b"the old axross-printer").unwrap();
+    let hex = axross_printer_update::testing::sha(&std::fs::read(&target).unwrap());
+    let sha256 = std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
+    let u = &mut h.state_mut().updater;
+    *u = Updater::with_source(install_of_kept(dir), Source { keys: vec![public(&keypair())], ..Source::default() });
+    u.stage = Stage::Ready(Installed { path: target.clone(), previous, sha256, version: Version(99, 0, 0) });
+    u.open = true;
+    h.run_steps(3);
+    target
+}
+
+/// [`install_of`] without writing over the program there.
+#[cfg(unix)]
+fn install_of_kept(dir: &Path) -> axross_printer_update::Install {
+    let target = dir.join("axross-printer-gui");
+    axross_printer_update::detect(Product::Gui, "linux", "x86_64", &target, None, None)
+}
+
+#[cfg(unix)]
+fn started(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("started")).unwrap_or_default()
+}
+
+/// Frames until `done`, at most 20 s; whether the window was asked to close on the way.
+#[cfg(unix)]
+fn frames_until(h: &mut Harness<'static, App>, done: impl Fn(&App, bool) -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut closed = false;
+    loop {
+        h.step();
+        closed |= h
+            .output()
+            .viewport_output
+            .values()
+            .any(|v| v.commands.iter().any(|c| matches!(c, egui::ViewportCommand::Close)));
+        if done(h.state(), closed) {
+            return closed;
+        }
+        assert!(Instant::now() < end, "{:?}", h.state().updater.stage);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(unix)]
+fn waiting_job(h: &mut Harness<'static, App>) {
+    let id = h.state_mut().id();
+    h.state_mut().queue.push(QItem {
+        id,
+        batch: 1,
+        path: "/nonexistent/doc.pdf".into(),
+        name: "doc.pdf".into(),
+        printer: "nowhere".into(),
+        opts: Default::default(),
+        // (asked about: the queue does not send it anywhere)
+        state: ItemState::Asking,
+        fraction: 0.0,
+        job: None,
+        note: String::new(),
+        warnings: Vec::new(),
+        details: false,
+        as_is: None,
+    });
+}
+
+#[cfg(unix)]
+fn click(h: &mut Harness<'static, App>, label: &str) {
+    h.get_by_label(label).click();
+    h.step();
+    h.step();
+}
+
+#[cfg(unix)]
+fn app_window(rig: &Rig) -> Harness<'static, App> {
+    let mut h = harness(rig.app(&egui::Context::default()));
+    h.run_steps(3);
+    h
+}
+
+#[cfg(unix)]
+#[test]
+fn restart_now_with_a_job_asks_first_and_starts_nothing_until_the_job_is_gone() {
+    let rig = Rig::new("restart-jobs");
+    let dir = Scratch::new("gui-restart-jobs");
+    let mut h = app_window(&rig);
+    ready(&mut h, &dir, "exit 0");
+    waiting_job(&mut h);
+    click(&mut h, "Restart now");
+    h.get_by_label("Cancel the jobs and restart");
+    std::thread::sleep(Duration::from_millis(300));
+    h.run_steps(3);
+    assert!(matches!(h.state().updater.stage, Stage::Ready(_)) && started(&dir).is_empty());
+    click(&mut h, "Keep waiting");
+    assert!(!h.state().updater.restart_asked() && h.state().unfinished_jobs() == 1);
+    assert!(started(&dir).is_empty());
+    // (a quit asked for while this question stands takes its place: no restart after it)
+    click(&mut h, "Restart now");
+    let ctx = h.ctx.clone();
+    h.state_mut().request_quit(&ctx);
+    h.run_steps(3);
+    assert!(h.state().quit.asking && !h.state().updater.restart_asked());
+    click(&mut h, "Keep waiting");
+    click(&mut h, "Restart now");
+    h.get_by_label("Cancel the jobs and restart").click();
+    assert!(frames_until(&mut h, |_, closed| closed), "not closed");
+    assert_eq!(h.state().unfinished_jobs(), 0);
+    assert_eq!(started(&dir), "--after-update\n", "started once");
+    // nothing was left for the new program to find half done
+    eframe::App::on_exit(h.state_mut(), None);
+    assert!(!rig.dir.join("cfg/interrupted.toml").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn restart_now_without_jobs_starts_at_once_and_closes() {
+    let rig = Rig::new("restart-idle");
+    let dir = Scratch::new("gui-restart-idle");
+    let mut h = app_window(&rig);
+    ready(&mut h, &dir, "exit 0");
+    click(&mut h, "Restart now");
+    assert!(frames_until(&mut h, |_, closed| closed));
+    assert_eq!(started(&dir), "--after-update\n");
+}
+
+/// A job added while the new program's start is watched: the window stays for it when asked to, and
+/// goes when it ended - it is never cut off and the new program never gets it.
+#[cfg(unix)]
+#[test]
+fn a_job_added_while_the_new_program_starts_keeps_this_window_until_it_ended() {
+    let rig = Rig::new("restart-late-job");
+    let dir = Scratch::new("gui-restart-late-job");
+    let mut h = app_window(&rig);
+    ready(&mut h, &dir, "exit 0");
+    click(&mut h, "Restart now");
+    waiting_job(&mut h);
+    frames_until(&mut h, |a, _| a.updater.handed_over());
+    h.run_steps(3);
+    assert_eq!(h.state().unfinished_jobs(), 1);
+    h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
+    h.step();
+    assert!(h.state().quit.asking, "closed over a job");
+    h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.clear();
+    h.run_steps(2);
+    click(&mut h, "Keep waiting");
+    h.state_mut().queue[0].state = ItemState::Done;
+    assert!(frames_until(&mut h, |_, closed| closed), "the old window stays for good");
+}
+
+/// A new program that fails: rolled back, this window goes on with its jobs - none is sent again.
+#[cfg(unix)]
+#[test]
+fn a_failed_restart_keeps_the_window_and_its_queue_as_they_were() {
+    let rig = Rig::new("restart-failed");
+    let dir = Scratch::new("gui-restart-failed");
+    let mut h = app_window(&rig);
+    let target = ready(&mut h, &dir, "exit 3");
+    click(&mut h, "Restart now");
+    waiting_job(&mut h);
+    frames_until(&mut h, |a, _| matches!(a.updater.stage, Stage::Failed(_)));
+    assert_eq!(std::fs::read(&target).unwrap(), b"the old axross-printer");
+    assert_eq!((h.state().queue.len(), h.state().unfinished_jobs()), (1, 1));
+    assert!(!h.state().updater.handed_over());
+}
+
+#[cfg(unix)]
+#[test]
+fn restart_now_after_another_update_neither_rolls_back_nor_refuses() {
+    let rig = Rig::new("restart-changed");
+    let dir = Scratch::new("gui-restart-changed");
+    let mut h = app_window(&rig);
+    let target = ready(&mut h, &dir, "exit 0");
+    std::fs::write(&target, b"v3 by another update").unwrap();
+    click(&mut h, "Restart now");
+    frames_until(&mut h, |a, _| matches!(a.updater.stage, Stage::Failed(_)));
+    let Stage::Failed(why) = &h.state().updater.stage else { unreachable!() };
+    assert!(why.contains("another copy"), "{why}");
+    assert_eq!(std::fs::read(&target).unwrap(), b"v3 by another update");
+    assert!(dir.join("axross-printer-gui.previous").exists());
+    assert!(axross_printer_update::refused(&target).is_empty());
 }

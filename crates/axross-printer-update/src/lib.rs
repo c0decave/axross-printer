@@ -91,6 +91,8 @@ const MAX_ASSETS: usize = 200;
 const MAX_SUMS_LINES: usize = 500;
 const MAX_NOTES: usize = 20_000;
 const CHUNK: usize = 64 * 1024;
+/// The longest one file may take to come.
+pub const MAX_FETCH_TIME: Duration = Duration::from_secs(15 * 60);
 /// Set to 1 / true / yes / on: no check at the start, whatever the setting.
 pub const NO_CHECK_ENV: &str = "AXROSS_PRINTER_NO_UPDATE_CHECK";
 const USER_AGENT: &str = concat!("axross-printer/", env!("CARGO_PKG_VERSION"));
@@ -466,6 +468,15 @@ fn built_by_cargo(exe: &Path) -> bool {
         .any(|dir| dir.file_name().is_some_and(|n| n == "deps" || n == "build") && dir.parent().is_some_and(profile))
 }
 
+/// Whether *dir* is where the AppImage runtime puts an image: its mount (`.mount_*`) or, with
+/// `APPIMAGE_EXTRACT_AND_RUN`, its unpacked copy. So that `APPDIR=/` set by hand does not make a
+/// plain binary an AppImage, whose file the updater would then replace.
+fn runtime_mount(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| {
+        n.to_string_lossy().starts_with(".mount_") || n.to_string_lossy().starts_with("appimage_extracted_")
+    })
+}
+
 /// How the program at *exe* runs. *appimage* / *appdir*: the AppImage
 /// runtime's `APPIMAGE` and `APPDIR` - an AppImage only when the program
 /// runs from inside `APPDIR` and `APPIMAGE` names an absolute
@@ -501,6 +512,7 @@ pub fn detect(
         // (from / on: absolute on Linux - and so also in the tests on any system)
         && image.has_root()
         && image.to_string_lossy().ends_with(".AppImage")
+        && runtime_mount(&dir)
         && exe.starts_with(&dir)
     {
         return install(Kind::AppImage, &image);
@@ -575,6 +587,19 @@ pub fn fetch_into(
     sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
     cancel: &AtomicBool,
 ) -> Result<u64, String> {
+    fetch_within(MAX_FETCH_TIME, fetch, url, max, sink, cancel)
+}
+
+/// [`fetch_into`] with its time bound given (the tests': none at all).
+fn fetch_within(
+    time: Duration,
+    fetch: &dyn Fetch,
+    url: &str,
+    max: u64,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    cancel: &AtomicBool,
+) -> Result<u64, String> {
+    let started = std::time::Instant::now();
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let host = allowed_url(&url)?.to_string();
@@ -616,6 +641,10 @@ pub fn fetch_into(
                 return Err(format!("{host}: the file is larger than {max} bytes"));
             }
             sink(&buf[..n])?;
+            // (each read has its own time-out; a server sending a byte at a time does not hold the thread for hours)
+            if started.elapsed() > time {
+                return Err(format!("{host}: the download took too long"));
+            }
         }
     }
     Err(format!("more than {MAX_REDIRECTS} redirects"))
@@ -1185,7 +1214,11 @@ pub fn install(
             return Err(format!("{} is a folder: move it away to update", previous.display()));
         }
         Ok(_) => {
-            let _ = fs::remove_file(&previous);
+            // (Windows: after an update in this very session the running program is `.previous`
+            // and cannot be removed, only renamed: moved aside)
+            if fs::remove_file(&previous).is_err() && cfg!(windows) {
+                let _ = rename_over(&previous, &aside_of(target));
+            }
         }
         Err(_) => {}
     }
@@ -1242,7 +1275,6 @@ pub const KEEP_PREVIOUS_SECS: u64 = 60;
 /// crash): `.axross-printer-update-*` in `folder` an hour old (up
 /// to 512 MiB each, kept for good).
 pub fn cleanup_downloads(folder: &Path) {
-    cleanup_asides(folder);
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -1268,13 +1300,37 @@ pub fn cleanup_downloads(folder: &Path) {
 /// name and takes over when this one ends.
 pub const RESTART_ARGS: [&str; 1] = ["--after-update"];
 
+/// Why [`restart`] did not start the program.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RestartError {
+    /// The file there is not the one that was checked and put in place (another update, a package):
+    /// nothing was started, and nothing is to be rolled back or refused.
+    Changed(String),
+    /// The program checked was started and did not stay.
+    Failed(String),
+}
+
+impl fmt::Display for RestartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RestartError::Changed(why) | RestartError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Whether the file at *path* is the one with this SHA-256.
+fn is_the_file(path: &Path, sha256: &[u8; 32]) -> bool {
+    sha256_of(path).is_ok_and(|d| d == *sha256)
+}
+
 /// Start the program at *path* when it is still the file checked, and
-/// watch its start for up to *wait*: Ok when it still runs after *wait*,
-/// Err when it ended before - then [`roll_back`]. The caller closes this
-/// one after Ok.
-pub fn restart(path: &Path, sha256: &[u8; 32], wait: std::time::Duration) -> Result<(), String> {
-    if sha256_of(path).map_err(|e| e.to_string())? != *sha256 {
-        return Err("the new program changed since it was checked; not started".into());
+/// watch its start for up to *wait*: Ok when it still runs after *wait*
+/// (or ended well: closed by the user), Err when it failed before - then
+/// [`roll_back`] for [`RestartError::Failed`]. The caller closes this one
+/// after Ok.
+pub fn restart(path: &Path, sha256: &[u8; 32], wait: std::time::Duration) -> Result<(), RestartError> {
+    if !is_the_file(path, sha256) {
+        return Err(RestartError::Changed("the new program changed since it was checked; not started".into()));
     }
     let mut command = std::process::Command::new(path);
     command
@@ -1282,13 +1338,14 @@ pub fn restart(path: &Path, sha256: &[u8; 32], wait: std::time::Duration) -> Res
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    let mut child = command.spawn().map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut child = command.spawn().map_err(|e| RestartError::Failed(format!("{}: {e}", path.display())))?;
     // (a program that is still there after *wait* has started)
     let end = std::time::Instant::now() + wait;
     loop {
         match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
-                return Err(format!("the new program ended at its start ({status})"));
+                return Err(RestartError::Failed(format!("the new program ended at its start ({status})")));
             }
             Ok(None) if std::time::Instant::now() < end => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1299,8 +1356,13 @@ pub fn restart(path: &Path, sha256: &[u8; 32], wait: std::time::Duration) -> Res
 }
 
 /// The old program (`.previous`) put back in place of the new one, which
-/// did not start.
+/// did not start. Only over that very program: after another update the file there is a different
+/// one (and `.previous` is the one that failed, or older) - nothing is renamed or refused then.
 pub fn roll_back(installed: &Installed) -> Result<(), String> {
+    let _lock = Lock::take(&installed.path)?;
+    if installed.path.exists() && !is_the_file(&installed.path, &installed.sha256) {
+        return Err(format!("{} is not the program that was put in place", installed.path.display()));
+    }
     // (never put in place by itself again)
     refuse(&installed.path, installed.version);
     if !fs::symlink_metadata(&installed.previous).is_ok_and(|m| m.file_type().is_file()) {
@@ -1444,6 +1506,7 @@ pub fn first_start(target: &Path, current: Version) -> FirstStart {
 /// against a file system that behaves like Windows.
 pub(crate) trait RollbackFs {
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()>;
+    fn copy(&self, from: &Path, to: &Path) -> std::io::Result<()>;
 }
 
 pub(crate) struct RealFs;
@@ -1451,6 +1514,10 @@ pub(crate) struct RealFs;
 impl RollbackFs for RealFs {
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         rename_over(from, to)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        fs::copy(from, to).map(drop)
     }
 }
 
@@ -1478,24 +1545,27 @@ pub(crate) fn put_previous_back(fs: &dyn RollbackFs, target: &Path, previous: &P
     if fs.rename(previous, target).is_ok() {
         return true;
     }
-    let _ = fs.rename(&aside, target);
+    if fs.rename(&aside, target).is_err() {
+        // (neither rename went: a copy, so that a program is at its path whatever happens)
+        let _ = fs.copy(previous, target);
+    }
     false
 }
 
-/// The program that was moved aside by a rollback (`<name>.broken-<pid>` beside *folder*'s
-/// programs), once it no longer runs: removed when it can be, kept for the next start when not.
-pub fn cleanup_asides(folder: &Path) {
+/// The program that was moved aside (`<target's name>.broken-<pid>` beside it), once it no longer
+/// runs: removed when it can be, kept for the next start when not. Only this program's own name:
+/// the folder may be the user's Downloads.
+pub fn cleanup_asides(target: &Path) {
+    let (Some(folder), Some(name)) = (target.parent(), target.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}{ASIDE}", name.to_string_lossy());
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some((stem, pid)) = name.rsplit_once(ASIDE) else {
-            continue;
-        };
-        if stem.starts_with("axross-printer")
-            && !pid.is_empty()
-            && pid.bytes().all(|b| b.is_ascii_digit())
+        let found = entry.file_name().to_string_lossy().into_owned();
+        if found.strip_prefix(&prefix).is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
             && entry.file_type().is_ok_and(|t| t.is_file())
         {
             let _ = fs::remove_file(entry.path());

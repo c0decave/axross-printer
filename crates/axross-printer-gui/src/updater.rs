@@ -68,6 +68,8 @@ pub struct Updater {
     not_by_itself: Option<String>,
     /// Frames seen (the first start's watch ends after the first).
     frames: u32,
+    /// *Restart now* was pressed: started once no print job is unfinished (quit.rs asks).
+    restart_asked: Option<Installed>,
     /// The new program is up: this one closes.
     close: bool,
     /// ... and nothing is left to watch: its close is no question.
@@ -132,6 +134,7 @@ impl Updater {
             quiet: false,
             swept: false,
             keep_previous: Arc::new(AtomicBool::new(false)),
+            restart_asked: None,
             close: false,
             handed_over: false,
             source,
@@ -245,6 +248,28 @@ impl Updater {
         self.stage = Stage::Idle;
     }
 
+    /// Whether *Restart now* waits to be carried out.
+    pub(crate) fn restart_asked(&self) -> bool {
+        self.restart_asked.is_some()
+    }
+
+    /// *Restart now* taken back (keep waiting).
+    pub(crate) fn restart_put_off(&mut self) {
+        self.restart_asked = None;
+    }
+
+    /// *Restart now* carried out: the caller saw that no print job is unfinished.
+    pub(crate) fn restart_now(&mut self, ctx: &egui::Context) {
+        if let Some(installed) = self.restart_asked.take() {
+            self.restart(ctx, installed);
+        }
+    }
+
+    /// The new program is up and this one is to go.
+    pub(crate) fn handed_over(&self) -> bool {
+        self.handed_over
+    }
+
     /// What the start check found, once.
     pub fn take_notice(&mut self) -> Option<String> {
         self.notice.take()
@@ -258,6 +283,10 @@ impl Updater {
     pub fn check(&mut self, ctx: &egui::Context) {
         // (no usable release key pinned - none, or only weak ones: nothing could be verified, nothing is fetched)
         if self.busy() || !update::usable_key(&self.source.keys) {
+            return;
+        }
+        // (a program in place, or kept in the cache: what it offers - *Restart now* - stays)
+        if matches!(self.stage, Stage::Ready(_) | Stage::Saved(..)) {
             return;
         }
         self.stage = Stage::Checking;
@@ -324,19 +353,24 @@ impl Updater {
         self.rx = Some(rx);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = update::restart(&installed.path, &installed.sha256, Duration::from_secs(8)).map_err(|why| {
-                match update::roll_back(&installed) {
-                    Ok(()) => {
-                        t!("gui.update.rolled_back", why = why.to_string(), version = Version::current().to_string())
-                    }
+            let result = match update::restart(&installed.path, &installed.sha256, Duration::from_secs(8)) {
+                Ok(()) => Ok(()),
+                // (another update put a different program there meanwhile: nothing is rolled back
+                // or refused; it runs from the next start)
+                Err(update::RestartError::Changed(why)) => {
+                    log::warn!("{why}");
+                    Err(t!("gui.update.notice.replaced"))
+                }
+                Err(update::RestartError::Failed(why)) => Err(match update::roll_back(&installed) {
+                    Ok(()) => t!("gui.update.rolled_back", why = why, version = Version::current().to_string()),
                     Err(e) => t!(
                         "gui.update.not_rolled_back",
-                        why = why.to_string(),
-                        reason = e.to_string(),
+                        why = why,
+                        reason = e,
                         path = installed.previous.display().to_string()
                     ),
-                }
-            });
+                }),
+            };
             let _ = tx.send(Done::Restarted(result));
             ctx.request_repaint();
         });
@@ -445,6 +479,7 @@ impl Updater {
                         update::cleanup_downloads(folder);
                     }
                     update::cleanup_downloads(&update::cache_dir());
+                    update::cleanup_asides(&target);
                     if update::previous_of(&target).exists() {
                         // (this program has run a while - not only drawn a frame: the one it
                         // replaced may go; until then it is there to be put back)
@@ -579,7 +614,8 @@ impl Updater {
                     path = installed.path.display().to_string()
                 ));
                 if ui.button(t!("gui.update.restart")).clicked() {
-                    self.restart(ui.ctx(), installed.clone());
+                    self.restart_asked = Some(installed.clone());
+                    ui.ctx().request_repaint();
                 }
             }
             Stage::Restarting(installed) => {

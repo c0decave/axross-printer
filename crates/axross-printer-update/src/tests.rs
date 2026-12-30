@@ -66,7 +66,7 @@ fn happy_a_signed_release_replaces_the_program_and_keeps_the_old_one_until_the_n
 fn restart_checks_the_file(done: &Installed) {
     let mut wrong = done.sha256;
     wrong[0] ^= 1;
-    assert!(restart(&done.path, &wrong, Duration::ZERO).unwrap_err().contains("changed"));
+    assert!(restart(&done.path, &wrong, Duration::ZERO).unwrap_err().to_string().contains("changed"));
 }
 
 #[test]
@@ -288,6 +288,26 @@ fn edge_how_the_program_runs_picks_the_file() {
     assert_eq!(image.kind, Kind::AppImage);
     assert_eq!(image.target, Path::new("/opt/u/Apps/axross-printer-1.0.0-x86_64.AppImage"));
     assert_eq!(name(&image).as_deref(), Some("axross-printer-gui-1.2.3-x86_64.AppImage"));
+    // APPDIR=/ set by hand is no runtime mount: the binary
+    let root = detect(
+        Product::Gui,
+        "linux",
+        "x86_64",
+        Path::new("/opt/amp/axross-printer-gui"),
+        Some("/opt/u/x.AppImage".into()),
+        Some("/".into()),
+    );
+    assert_eq!(root.kind, Kind::Binary);
+    // the unpacked copy of APPIMAGE_EXTRACT_AND_RUN
+    let unpacked = detect(
+        Product::Gui,
+        "linux",
+        "x86_64",
+        Path::new("/tmp/appimage_extracted_ab/usr/bin/axross-printer-gui"),
+        Some("/opt/u/x.AppImage".into()),
+        Some("/tmp/appimage_extracted_ab".into()),
+    );
+    assert_eq!(unpacked.kind, Kind::AppImage);
     // APPIMAGE set by hand, the program not inside APPDIR: the binary
     let hand = detect(
         Product::Cli,
@@ -406,11 +426,8 @@ fn the_self_test_runs_the_new_program() {
 #[cfg(unix)]
 #[test]
 fn a_new_program_that_ends_at_its_start_is_rolled_back() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = Scratch::new("update-rollback");
-    let target = dir.join("axross-printer");
-    fs::write(&target, "#!/bin/sh\nexit 3\n").unwrap();
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+    let target = script(&dir, "axross-printer", "exit 3");
     let previous = previous_of(&target);
     fs::write(&previous, b"the old axross-printer").unwrap();
     let installed = Installed {
@@ -421,14 +438,12 @@ fn a_new_program_that_ends_at_its_start_is_rolled_back() {
     };
     let wait = std::time::Duration::from_secs(5);
     let err = restart(&target, &installed.sha256, wait).unwrap_err();
-    assert!(err.contains("ended"), "{err}");
+    assert!(err.to_string().contains("ended"), "{err}");
     roll_back(&installed).unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"the old axross-printer");
     assert!(!previous.exists());
     // one that still runs after the wait has started
-    let slow = dir.join("slow");
-    fs::write(&slow, "#!/bin/sh\nsleep 3\n").unwrap();
-    fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+    let slow = script(&dir, "slow", "sleep 3");
     let short = std::time::Duration::from_millis(500);
     assert_eq!(restart(&slow, &sha256_of(&slow).unwrap(), short), Ok(()));
 }
@@ -656,6 +671,12 @@ impl WinFs {
 }
 
 impl RollbackFs for WinFs {
+    fn copy(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        let mut files = self.files.lock().unwrap();
+        let c = files.get(from).cloned().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        files.insert(to.to_path_buf(), c);
+        Ok(())
+    }
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind};
         self.log.lock().unwrap().push(format!("{} -> {}", from.display(), to.display()));
@@ -699,6 +720,7 @@ fn windows_the_rollback_puts_the_running_program_back_when_the_second_step_fails
     // ... but the aside program must be moved back too, which is refused as well here: so the
     // rollback reports failure and the program is still on disk under one of its names
     assert!(!put_previous_back(&fs, &target, &previous, true));
+    assert_eq!(fs.content(&target).as_deref(), Some("old"), "a copy: a program is at the path");
     let files = fs.files.lock().unwrap();
     assert!(files.values().any(|c| c == "new") && files.values().any(|c| c == "old"), "{files:?}");
     drop(files);
@@ -724,13 +746,19 @@ fn unix_the_rollback_is_one_plain_rename() {
 #[test]
 fn the_aside_files_of_a_rollback_are_removed_at_a_later_start() {
     let dir = Scratch::new("update-asides");
-    let keep =
-        ["axross-printer-gui.exe", "axross-printer-gui.exe.previous", "other.broken-12", "axross-printer.broken-x"];
-    let gone = ["axross-printer-gui.exe.broken-4242", "axross-printer.broken-7"];
+    let keep = [
+        "axross-printer-gui.exe",
+        "axross-printer-gui.exe.previous",
+        "other.broken-12",
+        // (another program's, a folder of downloads holds it)
+        "axross-printer-1.0.0-x86_64.AppImage.broken-5",
+        "axross-printer-gui.exe.broken-x",
+    ];
+    let gone = ["axross-printer-gui.exe.broken-4242", "axross-printer-gui.exe.broken-7"];
     for n in keep.iter().chain(gone.iter()) {
         fs::write(dir.path().join(n), b"x").unwrap();
     }
-    cleanup_downloads(dir.path());
+    cleanup_asides(&dir.join("axross-printer-gui.exe"));
     let left = leftovers(dir.path());
     for n in keep {
         assert!(left.contains(&n.to_string()), "{n} stays: {left:?}");
@@ -749,4 +777,51 @@ fn the_real_first_start_rolls_back_on_this_platform() {
     fs::write(first_start_of(&target), "99.0.0\nstarting\n").unwrap();
     assert_eq!(first_start(&target, Version(99, 0, 0)), FirstStart::RolledBack(target.clone()));
     assert_eq!(fs::read(&target).unwrap(), b"old");
+}
+
+#[test]
+fn a_download_that_takes_too_long_is_given_up() {
+    let github = FakeGitHub::default();
+    github.set(LATEST_URL, ok(b"some bytes"));
+    let run = |time| fetch_within(time, &github, LATEST_URL, 1000, &mut |_| Ok(()), &AtomicBool::new(false));
+    assert!(run(Duration::ZERO).unwrap_err().contains("took too long"));
+    assert_eq!(run(MAX_FETCH_TIME), Ok(10));
+}
+
+#[cfg(unix)]
+fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(name);
+    crate::testing::write_script(&p, body);
+    p
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_program_closed_again_within_the_watch_is_not_a_failed_start() {
+    let dir = Scratch::new("update-closed");
+    let p = script(&dir, "closed", "exit 0");
+    assert_eq!(restart(&p, &sha256_of(&p).unwrap(), Duration::from_secs(5)), Ok(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_another_update_changed_is_neither_started_nor_rolled_back_over() {
+    let dir = Scratch::new("update-other");
+    let github = FakeGitHub::default();
+    let key = keypair();
+    let release = release(&github, &key);
+    let inst = linux(&dir);
+    let got = run(&release, &inst, &github, &[public(&key)], &dir.join("cache")).unwrap();
+    let installed = install(&got, |_, _, _| Ok(())).unwrap();
+    fs::write(&inst.target, b"v3 by another update").unwrap();
+    assert!(matches!(restart(&inst.target, &installed.sha256, Duration::ZERO), Err(RestartError::Changed(_))));
+    assert!(roll_back(&installed).unwrap_err().contains("not the program"));
+    assert_eq!(fs::read(&inst.target).unwrap(), b"v3 by another update");
+    assert!(refused(&inst.target).is_empty());
+    assert_eq!(fs::read(&installed.previous).unwrap(), b"the old axross-printer");
+    // while another copy puts a program in place, nothing is put back
+    fs::write(&inst.target, PROGRAM).unwrap();
+    fs::write(beside(&inst.target, ".update-lock"), "").unwrap();
+    assert!(roll_back(&installed).unwrap_err().contains("another axross-printer"));
+    assert_eq!(fs::read(&inst.target).unwrap(), PROGRAM);
 }

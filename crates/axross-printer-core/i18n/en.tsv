@@ -1000,6 +1000,10 @@ cli.update.in_place	{name} {version} is in place; it runs from the next start on
 cli.update.saved	{name} {version} is checked, but this program's folder cannot be written. The new program is {path}: put it in place of this one.
 cli.err.update_usage	usage: axross-printer update [--check]
 gui.quit.cancelling	Cancelling the jobs, then quitting…
+gui.quit.restart_body.one	{count} print job is running or waiting. The new version starts once it has ended.
+gui.quit.restart_body.other	{count} print jobs are running or waiting. The new version starts once they have ended.
+gui.quit.cancel_restart	Cancel the jobs and restart
+gui.quit.restart_cancelling	Cancelling the jobs, then restarting…
 gui.update.notice.replaced	axross-printer was updated by another copy meanwhile: restart it to use the new one
 gui.update.start_rolled_back	axross-printer-gui {version} did not draw its window at its first start: the old program was put back and runs instead
 cli.update.refused	{version} did not start here before: it is not put in place again by this command. Delete {path} to try it again.
