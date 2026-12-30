@@ -413,3 +413,21 @@ fn the_scan_for_written_texts_finds_them() {
     assert_eq!(literal_args("(if a { \"Yes\" } else { t!(\"k\") })", 0), ["Yes"]);
     assert!(literal_is_allowed("•") && literal_is_allowed("Ctrl+C") && !literal_is_allowed("Open file"));
 }
+
+// ------------------------------------------------------------------------------ what a question says
+
+/// "Keep waiting" takes the restart back: the question before *Restart now* says so, and which
+/// button to press again, in every language.
+#[test]
+fn the_restart_question_says_what_keep_waiting_does() {
+    for l in ["en", "de", "es", "pl"] {
+        let file = format!("{}/../axross-printer-core/i18n/{l}.tsv", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(file).unwrap();
+        let of = |key: &str| text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('\t')).unwrap();
+        let bodies: Vec<&str> = text.lines().filter(|line| line.starts_with("gui.quit.restart_body.")).collect();
+        assert!(!bodies.is_empty());
+        for body in bodies {
+            assert!(body.contains(of("gui.quit.wait")) && body.contains(of("gui.update.restart")), "{l}: {body}");
+        }
+    }
+}

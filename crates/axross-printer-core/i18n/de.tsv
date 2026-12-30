@@ -1000,8 +1000,8 @@ cli.update.in_place	{name} {version} ist eingespielt; es läuft ab dem nächsten
 cli.update.saved	{name} {version} ist geprüft, aber in den Ordner dieses Programms kann nicht geschrieben werden. Das neue Programm ist {path}: leg es an die Stelle dieses Programms.
 cli.err.update_usage	Aufruf: axross-printer update [--check]
 gui.quit.cancelling	Breche die Aufträge ab, dann wird beendet…
-gui.quit.restart_body.one	{count} Druckauftrag läuft oder wartet. Die neue Version startet, sobald er beendet ist.
-gui.quit.restart_body.other	{count} Druckaufträge laufen oder warten. Die neue Version startet, sobald sie beendet sind.
+gui.quit.restart_body.one	{count} Druckauftrag läuft oder wartet. Lässt du diese Frage offen, startet die neue Version, sobald er beendet ist. Nach „Weiter warten“ drückst du erneut „Jetzt neu starten“.
+gui.quit.restart_body.other	{count} Druckaufträge laufen oder warten. Lässt du diese Frage offen, startet die neue Version, sobald sie beendet sind. Nach „Weiter warten“ drückst du erneut „Jetzt neu starten“.
 gui.quit.cancel_restart	Aufträge abbrechen und neu starten
 gui.quit.restart_cancelling	Aufträge werden abgebrochen, dann Neustart…
 gui.update.notice.replaced	axross-printer wurde inzwischen von einer anderen Kopie aktualisiert: starte es neu, um das neue zu nutzen

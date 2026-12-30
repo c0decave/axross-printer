@@ -1048,10 +1048,10 @@ cli.update.in_place	{name} {version} jest na miejscu; działa od następnego uru
 cli.update.saved	{name} {version} jest sprawdzony, ale do folderu tego programu nie da się zapisać. Nowy program to {path}: wstaw go w miejsce tego.
 cli.err.update_usage	użycie: axross-printer update [--check]
 gui.quit.cancelling	Anuluję zlecenia, potem zakończę…
-gui.quit.restart_body.one	{count} zlecenie druku trwa lub czeka. Nowa wersja uruchomi się, gdy się zakończy.
-gui.quit.restart_body.few	{count} zlecenia druku trwają lub czekają. Nowa wersja uruchomi się, gdy się zakończą.
-gui.quit.restart_body.many	{count} zleceń druku trwa lub czeka. Nowa wersja uruchomi się, gdy się zakończą.
-gui.quit.restart_body.other	{count} zlecenia druku trwa lub czeka. Nowa wersja uruchomi się, gdy się zakończą.
+gui.quit.restart_body.one	{count} zlecenie druku trwa lub czeka. Zostaw to pytanie otwarte, a nowa wersja uruchomi się, gdy się zakończy. Po wybraniu „Czekaj dalej” naciśnij ponownie „Uruchom ponownie teraz”.
+gui.quit.restart_body.few	{count} zlecenia druku trwają lub czekają. Zostaw to pytanie otwarte, a nowa wersja uruchomi się, gdy się zakończą. Po wybraniu „Czekaj dalej” naciśnij ponownie „Uruchom ponownie teraz”.
+gui.quit.restart_body.many	{count} zleceń druku trwa lub czeka. Zostaw to pytanie otwarte, a nowa wersja uruchomi się, gdy się zakończą. Po wybraniu „Czekaj dalej” naciśnij ponownie „Uruchom ponownie teraz”.
+gui.quit.restart_body.other	{count} zlecenia druku trwa lub czeka. Zostaw to pytanie otwarte, a nowa wersja uruchomi się, gdy się zakończą. Po wybraniu „Czekaj dalej” naciśnij ponownie „Uruchom ponownie teraz”.
 gui.quit.cancel_restart	Anuluj zlecenia i uruchom ponownie
 gui.quit.restart_cancelling	Anuluję zlecenia, potem uruchomię ponownie…
 gui.update.notice.replaced	axross-printer został w międzyczasie zaktualizowany przez inną kopię: uruchom go ponownie, by użyć nowego
