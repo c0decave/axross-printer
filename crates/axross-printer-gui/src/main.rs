@@ -63,15 +63,9 @@ use eframe::egui;
 
 pub use app::App;
 
-/// `--lang xx` of this run (it wins over the setting).
-pub(crate) static CLI_LANG: std::sync::OnceLock<Option<axross_printer_core::i18n::Lang>> = std::sync::OnceLock::new();
-
-/// Switch the language of the window now (the Settings list): the command line's `--lang` still wins.
+/// Switch the language of the window now (the Settings list): `--lang` and `AXROSS_LANG` still win.
 pub(crate) fn apply_language(setting: Option<&str>) {
-    let cli = CLI_LANG.get().copied().flatten();
-    let over = cli.map(|l| l.code().to_string()).or_else(|| setting.map(str::to_string));
-    let (lang, _) = axross_printer_core::i18n::detect(over.as_deref());
-    axross_printer_core::i18n::set_lang(lang);
+    axross_printer_core::i18n::choose(setting);
 }
 
 impl eframe::App for App {
@@ -139,6 +133,11 @@ fn can_show_window(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
         || ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
+/// A file named on the command line, as an absolute path.
+fn file_argument(a: &std::ffi::OsStr) -> std::path::PathBuf {
+    std::path::absolute(a).unwrap_or_else(|_| a.into())
+}
+
 /// The `--help` text, in the language in use.
 fn help() -> String {
     format!("{}\n", t!("gui.help"))
@@ -160,9 +159,11 @@ fn main() -> eframe::Result<()> {
     #[cfg(windows)]
     attach_to_the_terminal();
     let marker = detach::take_marker();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // (a file name need not be UTF-8: options are matched on a lossy copy, files are taken as given)
+    let given: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut debug = false;
-    // the language: --lang, then the setting (read below), then AXROSS_LANG and the system
+    // the language: --lang, then AXROSS_LANG, then the setting (read below), then the system's
     let cli_lang = match axross_printer_core::i18n::lang_from_args(&args) {
         Ok(l) => l,
         Err(msg) => {
@@ -170,14 +171,21 @@ fn main() -> eframe::Result<()> {
             std::process::exit(2);
         }
     };
-    let _ = CLI_LANG.set(cli_lang);
     axross_printer_core::init_language(cli_lang, None);
     let mut skip_value = false;
-    for a in &args {
+    let mut only_files = false;
+    // (files to print: shown in the print dialog once the window is up, printed only on the user's click)
+    let mut files: Vec<std::path::PathBuf> = vec![];
+    for (a, raw) in args.iter().zip(&given) {
+        if only_files {
+            files.push(file_argument(raw));
+            continue;
+        }
         if std::mem::take(&mut skip_value) {
             continue;
         }
         match a.as_str() {
+            "--" => only_files = true,
             "--lang" => skip_value = true,
             o if o.starts_with("--lang=") => {}
             "--foreground" | "-F" | "--after-update" => {}
@@ -202,10 +210,11 @@ fn main() -> eframe::Result<()> {
                 return Ok(());
             }
             "--install-desktop-entry" | "--remove-desktop-entry" => {}
-            o => {
+            o if o.starts_with('-') => {
                 eprintln!("axross-printer-gui: {}", t!("gui.err.unknown_option", opt = o));
                 std::process::exit(2);
             }
+            _ => files.push(file_argument(raw)),
         }
     }
     if let Some(first) = args.first()
@@ -290,7 +299,7 @@ fn main() -> eframe::Result<()> {
             }
         },
     };
-    // the language of the setting (the command line's --lang still wins)
+    // the language of the setting (--lang and AXROSS_LANG still win)
     crate::apply_language(
         axross_printer_core::Store::at(&store_dir).load_settings().ok().and_then(|s| s.language).as_deref(),
     );
@@ -315,7 +324,8 @@ fn main() -> eframe::Result<()> {
                 move || ctx.request_repaint()
             });
             let w = worker::start(ctx.clone(), store_dir.clone());
-            let a = App::new(&ctx, w, store_dir.clone());
+            let mut a = App::new(&ctx, w, store_dir.clone());
+            a.open_files = files;
             // (the window is up: a parent waiting in the terminal may go)
             detach::signal_ready(&marker);
             Ok(Box::new(a))

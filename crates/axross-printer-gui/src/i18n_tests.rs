@@ -393,6 +393,12 @@ fn child_live_switch() {
             assert_eq!(h.query_all_by_label("Add printer").count(), 0, "{lang:?}: still English");
         }
     }
+    // the list of the Settings window does not go over the --lang of this run
+    i18n::start(axross_printer_core::CATALOGS, Some(Lang::De), Some("pl"));
+    crate::apply_language(Some("es"));
+    h.step();
+    h.step();
+    assert!(h.query_all_by_label("Einstellungen").count() >= 1, "the list went over --lang");
 }
 
 #[test]

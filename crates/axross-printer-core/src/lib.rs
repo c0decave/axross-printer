@@ -34,11 +34,10 @@ mod i18n_tests;
 /// tool: the other crates use `axross_printer_core::t!` and call [`init_language`] once.
 pub const CATALOGS: i18n::Catalogs = i18n_catalogs!("../i18n");
 
-/// Choose the language (`--lang`, then the setting, then `AXROSS_LANG` and the system) and load the
-/// catalogs. Call once at the start of a program, before the first text.
+/// Choose the language (`--lang`, then `AXROSS_LANG`, then the setting, then the system's) and load
+/// the catalogs. Call once at the start of a program, before the first text.
 pub fn init_language(cli: Option<i18n::Lang>, setting: Option<&str>) -> i18n::Lang {
-    let over = cli.map(|l| l.code().to_string()).or_else(|| setting.map(str::to_string));
-    i18n::init(CATALOGS, over.as_deref())
+    i18n::start(CATALOGS, cli, setting)
 }
 
 /// The language for a test that compares texts: English, loaded once for the whole test process.

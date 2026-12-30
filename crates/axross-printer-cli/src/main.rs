@@ -58,7 +58,7 @@ fn strip_lang(argv: &mut Vec<String>) {
 
 fn main() {
     let mut argv: Vec<String> = std::env::args().skip(1).collect();
-    // the language: --lang, then the setting, then AXROSS_LANG and the system
+    // the language: --lang, then AXROSS_LANG, then the setting, then the system's
     let cli_lang = match i18n::lang_from_args(&argv) {
         Ok(l) => l,
         Err(msg) => {

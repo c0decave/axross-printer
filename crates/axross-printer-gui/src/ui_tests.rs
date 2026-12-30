@@ -743,3 +743,32 @@ fn the_setting_and_the_printers_own_choice_decide_when_the_box_is_not_ticked() {
     assert!(pump(&mut h, 5, |a| a.row("psprn").is_some_and(|r| r.saved.as_is == Some(false))));
     assert!(!plan_line(&mut h).contains("as it is"));
 }
+
+/// A file named on the command line opens the print dialog once the printers are there, and nothing
+/// is sent to the printer's queue before the user's click.
+#[test]
+fn a_file_given_at_the_start_is_shown_and_not_printed() {
+    let rig = Rig::new("open-file");
+    let printer = FakeIpp::start(false);
+    let pdf = rig.file("given.pdf", &sample_pdf(1));
+    let ctx = egui::Context::default();
+    let mut app = rig.app(&ctx);
+    app.open_files = vec![pdf.clone().into()];
+    let mut h = harness(app);
+    // no printer yet: the file waits
+    for _ in 0..20 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.state().print.is_none() && h.state().open_files.len() == 1);
+    rig.save("laser", &printer.uri(), |_| {});
+    h.state().send(crate::worker::Req::ListPrinters);
+    assert!(pump(&mut h, 20, |a| a.print.as_ref().is_some_and(|p| p.path == pdf)), "no print dialog");
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.state().print.as_ref().is_some_and(|p| p.job.is_none()) && h.state().queue.is_empty());
+    assert!(printer.jobs().is_empty());
+}

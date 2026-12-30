@@ -49,8 +49,13 @@ pub fn update_with(
     let mut say = |text: String| writeln!(out, "{text}").map_err(|e| Error::Local(e.to_string()));
     say(t!("cli.update.this", version = source.current.to_string()))?;
     // (a distribution's package, or a build without the updater: the package manager updates it - GitHub is not asked)
-    if install.kind == update::Kind::Packaged {
-        say(t!("cli.update.not_here", why = install.why_not().unwrap_or_default().as_str()))?;
+    if install.externally_managed() {
+        let text = match install.kind {
+            update::Kind::Flatpak => t!("cli.update.flatpak", url = update::FLATPAK_PAGE),
+            update::Kind::Scoop => t!("cli.update.scoop"),
+            _ => t!("cli.update.not_here", why = install.why_not().unwrap_or_default().as_str()),
+        };
+        say(text)?;
         return Ok(0);
     }
     if !update::usable_key(source.keys) {
@@ -238,5 +243,24 @@ mod tests {
         assert_eq!(r.unwrap(), 0);
         assert!(said.contains("package manager"), "{said}");
         assert!(quiet.asked().is_empty());
+    }
+
+    #[test]
+    fn flatpak_and_scoop_are_told_how_to_update() {
+        axross_printer_core::use_english_for_tests();
+        let dir = Scratch::new("cli-update-managed");
+        let (github, key) = (FakeGitHub::default(), keypair());
+        let keys = [public(&key)];
+        let cache = dir.join("cache");
+        for (kind, how) in [(Kind::Flatpak, "flatpak update"), (Kind::Scoop, "scoop update axross-printer")] {
+            let mut install = install_of(Product::Cli, &dir);
+            install.kind = kind;
+            for check_only in [true, false] {
+                let (r, said) = say(&install, &source(&github, &keys, &cache, |_, _, _| Ok(())), check_only);
+                assert_eq!(r.unwrap(), 0);
+                assert!(said.contains(how), "{said}");
+            }
+        }
+        assert!(github.asked().is_empty());
     }
 }

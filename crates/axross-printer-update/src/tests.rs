@@ -842,3 +842,33 @@ fn a_program_another_update_changed_is_neither_started_nor_rolled_back_over() {
     assert!(roll_back(&installed).unwrap_err().contains("another axross-printer"));
     assert_eq!(fs::read(&inst.target).unwrap(), PROGRAM);
 }
+
+/// Flatpak and Scoop keep their installs up to date: told apart from a downloaded program, which is.
+#[test]
+fn flatpak_and_scoop_installs_are_not_replaced() {
+    let id = std::ffi::OsStr::new("io.github.c0decave.axross-printer");
+    let flatpak = Path::new("/app/lib/axross-printer/axross-printer-gui");
+    assert_eq!(managed("linux", flatpak, Some(id)), Some(Kind::Flatpak));
+    assert_eq!(managed("linux", flatpak, None), None);
+    // (a download run from a terminal inside another Flatpak)
+    assert_eq!(managed("linux", Path::new("/home/u/axross-printer"), Some(id)), None);
+    for exe in ["axross-printer.exe", "axross-printer-gui.exe"] {
+        let scoop = format!("/c/Users/u/scoop/apps/axross-printer/0.1.1/{exe}");
+        assert_eq!(managed("windows", Path::new(&scoop), None), Some(Kind::Scoop));
+    }
+    for other in ["/c/Users/u/Downloads/axross-printer.exe", "/c/apps/axross-printer/1/axross-printer.exe"] {
+        assert_eq!(managed("windows", Path::new(other), None), None, "{other}");
+    }
+    // (Scoop in a folder of any name: its install.json beside the program)
+    let dir = Scratch::new("update-scoop");
+    let version = dir.join("apps").join("axross-printer").join("0.1.1");
+    fs::create_dir_all(&version).unwrap();
+    fs::write(version.join("install.json"), "{}").unwrap();
+    assert_eq!(managed("windows", &version.join("axross-printer.exe"), None), Some(Kind::Scoop));
+    for kind in [Kind::Flatpak, Kind::Scoop] {
+        let mut install = linux(&dir);
+        install.kind = kind;
+        assert!(install.externally_managed() && !install.can_update());
+        assert_eq!(asset_name(&install, Version(99, 0, 0)), None);
+    }
+}

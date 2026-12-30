@@ -4,6 +4,17 @@ axross-printer prints directly to network and USB printers.
 
 How it was built, in detail: [development history](docs/HISTORY.md).
 
+## Unreleased (0.1.1)
+
+### Changed
+- The language of the texts is chosen in this order: `--lang`, then `AXROSS_LANG`, then the setting, then the
+  system's language, else German. Before, the setting went before `AXROSS_LANG`.
+- The Flatpak and a Scoop install are treated as packaged: "Check for updates" and `axross-printer update` do not
+  try to replace the program there and say how to update it.
+- The window takes files on the command line (and from "Open with": PDF, JPEG, PNG, text). They open the print
+  dialog; nothing is printed before you click.
+- PACKAGING.md for distributions; screenshots in the AppStream metadata.
+
 ## 0.1.0 - 2026-12-30
 
 The first release. axross-printer prints **directly to the printer**, without CUPS, the Windows spooler or

@@ -18,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"
@@ -28,18 +28,18 @@ authors = ["c0decave"]
 # Every dependency goes through the supply-chain gate (security/supply-chain-cargo.toml):
 # reviewed per version, at least 14 days old, no git sources.
 [workspace.dependencies]
-axross-printer-core = { path = "crates/axross-printer-core", version = "0.1.0" }
-axross-printer-ipp = { path = "crates/axross-printer-ipp", version = "0.1.0" }
-axross-printer-raw = { path = "crates/axross-printer-raw", version = "0.1.0" }
-axross-printer-discover = { path = "crates/axross-printer-discover", version = "0.1.0" }
-axross-printer-usb = { path = "crates/axross-printer-usb", version = "0.1.0" }
-axross-printer-raster = { path = "crates/axross-printer-raster", version = "0.1.0" }
-axross-printer-render = { path = "crates/axross-printer-render", version = "0.1.0" }
-axross-printer-engine = { path = "crates/axross-printer-engine", version = "0.1.0" }
-axross-printer-diag = { path = "crates/axross-printer-diag", version = "0.1.0" }
-axross-printer-desktop = { path = "crates/axross-printer-desktop", version = "0.1.0" }
-axross-printer-update = { path = "crates/axross-printer-update", version = "0.1.0", default-features = false }
-axross-printer-testkit = { path = "crates/axross-printer-testkit", version = "0.1.0" }
+axross-printer-core = { path = "crates/axross-printer-core", version = "0.1.1" }
+axross-printer-ipp = { path = "crates/axross-printer-ipp", version = "0.1.1" }
+axross-printer-raw = { path = "crates/axross-printer-raw", version = "0.1.1" }
+axross-printer-discover = { path = "crates/axross-printer-discover", version = "0.1.1" }
+axross-printer-usb = { path = "crates/axross-printer-usb", version = "0.1.1" }
+axross-printer-raster = { path = "crates/axross-printer-raster", version = "0.1.1" }
+axross-printer-render = { path = "crates/axross-printer-render", version = "0.1.1" }
+axross-printer-engine = { path = "crates/axross-printer-engine", version = "0.1.1" }
+axross-printer-diag = { path = "crates/axross-printer-diag", version = "0.1.1" }
+axross-printer-desktop = { path = "crates/axross-printer-desktop", version = "0.1.1" }
+axross-printer-update = { path = "crates/axross-printer-update", version = "0.1.1", default-features = false }
+axross-printer-testkit = { path = "crates/axross-printer-testkit", version = "0.1.1" }
 libc = "0.2.191"
 log = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -63,11 +63,31 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.c0decave.axross-printer.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Printers, status, supplies and the queue</caption>
+      <caption xml:lang="de">Drucker, Status, Verbrauchsmaterial und die Warteschlange</caption>
+      <caption xml:lang="pl">Drukarki, stan, materiały i kolejka</caption>
+      <caption xml:lang="es">Impresoras, estado, consumibles y la cola</caption>
+      <image type="source">https://raw.githubusercontent.com/c0decave/axross-printer/v0.1.0/docs/screenshots/main-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The print dialog with a page preview</caption>
+      <caption xml:lang="de">Der Druckdialog mit Seitenvorschau</caption>
+      <caption xml:lang="pl">Okno drukowania z podglądem strony</caption>
+      <caption xml:lang="es">El diálogo de impresión con vista previa</caption>
+      <image type="source">https://raw.githubusercontent.com/c0decave/axross-printer/v0.1.0/docs/screenshots/print-dark.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/c0decave/axross-printer</url>
   <url type="bugtracker">https://github.com/c0decave/axross-printer/issues</url>
   <url type="vcs-browser">https://github.com/c0decave/axross-printer</url>
   <provides>
     <binary>axross-printer-gui</binary>
+    <mediatype>application/pdf</mediatype>
+    <mediatype>image/jpeg</mediatype>
+    <mediatype>image/png</mediatype>
+    <mediatype>text/plain</mediatype>
     <binary>axross-printer</binary>
   </provides>
   <categories>

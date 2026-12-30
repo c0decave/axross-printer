@@ -513,7 +513,11 @@ impl Updater {
                 ui.set_max_width(420.0);
                 ui.label(t!("gui.update.this_is", version = Version::current().to_string()));
                 if let Some(why) = self.install.why_not() {
-                    ui.label(t!("gui.update.not_here", why = why.as_str()));
+                    ui.label(match self.install.kind {
+                        update::Kind::Flatpak => t!("cli.update.flatpak", url = update::FLATPAK_PAGE),
+                        update::Kind::Scoop => t!("cli.update.scoop"),
+                        _ => t!("gui.update.not_here", why = why.as_str()),
+                    });
                     ui.hyperlink_to(t!("gui.update.releases"), update::RELEASES_PAGE);
                     return;
                 }

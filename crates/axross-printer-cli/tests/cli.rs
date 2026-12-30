@@ -813,6 +813,11 @@ fn the_saved_setting_chooses_the_language_unless_the_command_line_says_otherwise
     assert!(out(&o).contains("brak zapisanych drukarek"), "{}", out(&o));
     let o = t.run_lang(&["printers", "--lang", "en"], None, Some("de_DE.UTF-8"));
     assert!(out(&o).contains("no saved printers"), "{}", out(&o));
+    // AXROSS_LANG goes before the setting; a value that names none of the four does not
+    let o = t.run_lang(&["printers"], Some("es"), Some("de_DE.UTF-8"));
+    assert!(out(&o).contains("no hay impresoras guardadas"), "{}", out(&o));
+    let o = t.run_lang(&["printers"], Some("fr"), Some("de_DE.UTF-8"));
+    assert!(out(&o).contains("brak zapisanych drukarek"), "{}", out(&o));
 }
 
 #[test]

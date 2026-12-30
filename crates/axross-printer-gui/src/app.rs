@@ -198,6 +198,9 @@ pub struct App {
     pub started: Instant,
     pub poll_every: Duration,
     pub dropped: Option<String>,
+    /// Files named on the command line, waiting for the list of printers: they open the print
+    /// dialog as dropped files do.
+    pub open_files: Vec<std::path::PathBuf>,
     pub settings: axross_printer_core::Settings,
     /// settings.toml was damaged: what stays in force instead, until the user saves again.
     pub settings_warning: Option<String>,
@@ -258,6 +261,7 @@ impl App {
             started: Instant::now(),
             poll_every: Duration::from_secs(20),
             dropped: None,
+            open_files: Vec::new(),
             settings: Default::default(),
             settings_warning: None,
             show_settings: false,
@@ -534,6 +538,7 @@ impl App {
                 {
                     self.check_upgrade(&n, false);
                 }
+                self.open_the_files_given();
             }
             Res::Printers(Err(e)) => self.say(false, t!("gui.err.printer_list", error = e.to_string())),
             Res::Info { printer, result } => match result {
@@ -832,6 +837,21 @@ impl App {
     }
 
     // ------------------------------------------------------------ dialogs
+
+    /// The files of the command line, once there is a printer to show them for: one opens the print
+    /// dialog, several a batch. Nothing is sent before the user's click.
+    fn open_the_files_given(&mut self) {
+        if self.open_files.is_empty() {
+            return;
+        }
+        if self.printers.is_empty() {
+            // (kept: the dialog opens once a printer is added)
+            self.say(false, t!("gui.queue.add_first"));
+            return;
+        }
+        let files = std::mem::take(&mut self.open_files);
+        self.drop_paths(files, None);
+    }
 
     pub fn open_print(&mut self, path: Option<String>) {
         let printer = self.selected.clone().or_else(|| self.printers.first().map(|p| p.saved.name.clone()));
