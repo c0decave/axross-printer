@@ -4,7 +4,7 @@
 
 Drukuj **bezpośrednio na drukarce**: IPP/IPPS (AirPrint, IPP Everywhere), port raw 9100 z PJL, LPD i USB. Bez CUPS, bez bufora wydruku Windows. Linux, macOS i Windows, jako wiersz poleceń i okno egui, które dzielą jeden silnik.
 
-**Status: 0.1.1 (2026-12-30). Jeszcze nie testowane na prawdziwych drukarkach.** Testy automatyczne przechodzą w CI w Linuksie, Windows i macOS, na fałszywych drukarkach w pętli zwrotnej i plikach wzorcowych zapisanych przez CUPS; **nie użyto jeszcze żadnej prawdziwej drukarki** (sieć, raw 9100, USB), a w Windows i macOS programów nie wypróbowano ręcznie (zobacz [co jest sprawdzone](docs/README-full_pl.md#co-jest-sprawdzone)).
+**Status: 0.1.1 (2026-12-31). Jeszcze nie testowane na prawdziwych drukarkach.** Testy automatyczne przechodzą w CI w Linuksie, Windows i macOS, na fałszywych drukarkach w pętli zwrotnej i plikach wzorcowych zapisanych przez CUPS; **nie użyto jeszcze żadnej prawdziwej drukarki** (sieć, raw 9100, USB), a w Windows i macOS programów nie wypróbowano ręcznie (zobacz [co jest sprawdzone](docs/README-full_pl.md#co-jest-sprawdzone)).
 
 ![Lista drukarek, stan, materiały eksploatacyjne i kolejka (po polsku)](docs/screenshots/main-dark-pl.png)
 

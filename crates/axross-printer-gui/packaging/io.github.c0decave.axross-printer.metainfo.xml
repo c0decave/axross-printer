@@ -111,7 +111,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
-    <release version="0.1.1" date="2026-12-30">
+    <release version="0.1.1" date="2026-12-31">
       <description>
         <p>Open PDFs, pictures and text files with the window; nothing is printed before your click. AXROSS_LANG goes before the language setting; Flatpak and Scoop installs say how to update.</p>
         <p xml:lang="de">Öffne PDFs, Bilder und Textdateien mit dem Fenster; gedruckt wird erst nach deinem Klick. AXROSS_LANG gilt vor der Spracheinstellung; Flatpak und Scoop sagen dir, wie du aktualisierst.</p>

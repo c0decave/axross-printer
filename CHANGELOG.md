@@ -4,7 +4,7 @@ axross-printer prints directly to network and USB printers.
 
 How it was built, in detail: [development history](docs/HISTORY.md).
 
-## 0.1.1 - 2026-12-30
+## 0.1.1 - 2026-12-31
 
 ### Changed
 - The language of the texts is chosen in this order: `--lang`, then `AXROSS_LANG`, then the setting, then the
